@@ -1,0 +1,110 @@
+# KOF XI para Windows. El juego lee estas opciones al arrancar.
+[escritorio]
+mostrar_consola = false
+pantalla_completa = true
+mostrar_overlay = true
+# Ruta desde la carpeta del juego, o ruta absoluta con barras /.
+archivo_overlay = "overlays/kofxi.png"
+
+# F2 abre Controllers, System y Cheats. Aquí se guardan los ajustes de ambos jugadores.
+[jugador]
+cheat_cpu_stop = false
+cheat_judge = 0
+cheat_ldm_any = false
+cheat_p1_health = false
+cheat_p1_ko = false
+cheat_p1_super = false
+cheat_p1_tag = false
+cheat_p2_health = false
+cheat_p2_ko = false
+cheat_p2_super = false
+cheat_p2_tag = false
+cheat_round_time = 0
+cheat_stage = 1
+cheat_time_stop = false
+cheat_vs_limit = 1
+filter = 'smooth'
+fps = false
+present = 'vsync'
+same_chars = false
+scale = 1
+textures = 'bilinear'
+unlock_bosses = false
+volume = 6
+
+[mandos]
+deadzone = 20
+trigger_ramp = 1
+version = 1
+
+[teclado_p1]
+a = 'key:Z'
+b = 'key:X'
+c = 'key:C'
+coin = 'key:5'
+dpad_down = 'key:Down'
+dpad_left = 'key:Left'
+dpad_right = 'key:Right'
+dpad_up = 'key:Up'
+service = 'key:9'
+start = 'key:Return'
+test = 'key:F3'
+x = 'key:A'
+y = 'key:S'
+
+[mando_p1]
+a = 'button:x'
+b = 'button:a'
+c = 'button:rightshoulder'
+coin = 'button:back'
+dpad_down = 'button:dpdown'
+dpad_left = 'button:dpleft'
+dpad_right = 'button:dpright'
+dpad_up = 'button:dpup'
+service = 'button:leftstick'
+start = 'button:start'
+test = 'button:rightstick'
+x = 'button:y'
+y = 'button:b'
+
+[teclado_p2]
+a = 'key:U'
+b = 'key:O'
+c = 'key:P'
+coin = 'key:6'
+dpad_down = 'key:K'
+dpad_left = 'key:J'
+dpad_right = 'key:L'
+dpad_up = 'key:I'
+service = 'key:F4'
+start = 'key:2'
+test = 'key:F5'
+x = 'key:N'
+y = 'key:M'
+
+[mando_p2]
+a = 'button:a'
+b = 'button:b'
+c = 'button:rightshoulder'
+coin = 'button:leftshoulder'
+dpad_down = 'button:dpdown'
+dpad_left = 'button:dpleft'
+dpad_right = 'button:dpright'
+dpad_up = 'button:dpup'
+service = 'button:leftstick'
+start = 'button:start'
+test = 'button:rightstick'
+x = 'button:x'
+y = 'button:y'
+
+# El ejecutable usa estos datos para cargar el juego.
+[game]
+id = "kofxi"
+title = "The King of Fighters XI (Atomiswave)"
+region = "JP"
+
+[binary]
+path = "extracted/kofxi_payload.bin"
+load_address = 0x8C010000
+link_address = 0x8C010000
+entry = 0x8C010000

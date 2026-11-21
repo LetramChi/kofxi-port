@@ -1,0 +1,46 @@
+# Compilar KOF XI 8.3 para Windows x64
+
+Extrae **kofxi-port-source.zip**. La carpeta **kofxi-port** contiene el proyecto del juego, el código de DreamRecomp y libchdr, la serie de parches hasta 0083 y el código de los cambios de Windows. El directorio recomp/games/kofxi conserva el TOML completo del traductor, los 4.298 puntos de entrada adicionales y symbols.tsv. El TOML distribuido para jugar conserva únicamente las opciones y los datos de arranque.
+
+## Requisitos
+
+CMake 3.24 o superior, Ninja, Git, GNU patch, Python 3, un compilador C++20 x64, SDL3 3.2.30 para tu compilador y Vulkan SDK con glslc. El EXE distribuido se construyó con LLVM-MinGW UCRT 20250826. Para compilar en Visual Studio, usa la consola x64 de desarrollo y el SDK de SDL3 para MSVC.
+
+1. Prepara tu propia ROM con **Prepare_KOF_XI.cmd** en el kit de juego. Si recibiste solo el ZIP de fuentes, ejecuta el mismo preparador desde **packaging/windows** y selecciona tu ROM. El payload se generará en **packaging/windows/config/extracted**.
+2. Copia **config/extracted/kofxi_payload.bin** del kit a **recomp/games/kofxi/extracted/kofxi_payload.bin** del proyecto. Crea el directorio «extracted» si hace falta.
+3. Abre PowerShell en la carpeta **kofxi-port**, ajusta la ruta de SDL3 y ejecuta estos comandos.
+
+~~~powershell
+cmake -S recomp -B build/windows -G Ninja -DCMAKE_BUILD_TYPE=Release -DDREAM_RENDERER=ON -DDREAM_DEV_INTERPRETER=ON -DDREAM_BUILD_TESTS=OFF -DDREAM_WERROR=OFF "-DSDL3_DIR=D:/SDK/SDL3/cmake"
+cmake --build build/windows --target kofxi_boot --parallel 4
+~~~
+
+4. Copia **build/windows/games/kofxi/kofxi_boot.exe** a la **raíz del kit de juego preparado**, al mismo nivel que las carpetas config, data y saves. Coloca allí también las DLL de tu compilador. El kit LLVM-MinGW usa SDL3.dll, libc++.dll y libunwind.dll. Abre kofxi_boot.exe desde esa raíz para probar el cambio.
+
+**LLVM-MinGW.** Selecciona Clang y Clang++ x86_64 del toolchain, SDL3 para MinGW y agrega la opción de CMake **-DCMAKE_EXE_LINKER_FLAGS="-Wl,--stack,16777216 -ldbghelp"**. Para compilar desde Linux, usa el toolchain cruzado de Windows, pon en PATH una compilación nativa de **dream-translate** y proporciona glslc nativo y las bibliotecas del destino. La configuración debe indicar «Vulkan backend enabled» y «SDL3 playback enabled».
+
+## Archivos que conviene editar
+
+| Cambio | Archivos |
+|---|---|
+| Modo de pantalla y atajos de Windows | recomp/patches/0081-desktop-menu-and-display-mode.patch y recomp/windows_ui/ |
+| Presentación del cuadro en Vulkan | recomp/patches/0083-present-rendered-pixels-from-gpu-buffer.patch |
+| Caché de texturas Vulkan | recomp/patches/0082-track-cached-texture-pages.patch y recomp/tests/test_texture_cache.cpp |
+| Menú unificado | recomp/patches/0080-unified-player-menu.patch y recomp/tests/test_system_menu.cpp |
+| Arranque directo y consola | recomp/windows_ui/portable_win.cpp y CMakeLists.txt |
+| Lectura y escritura del TOML | recomp/windows_ui/portable_profile.cpp y recomp/patches/0079-portable-toml-and-launch.patch |
+| PNG y presentación | recomp/windows_ui/player_display.cpp y recomp/patches/0077-windows-display-and-arcade-input.patch |
+
+CMake crea su copia parcheada de DreamRecomp en el directorio de compilación. Si cambias un parche, vuelve a configurar antes de construir. Para comprobar la navegación y la persistencia del perfil, compila también los destinos **kofxi_system_menu_tests** y **kofxi_portable_profile_tests**. La segunda prueba recibe la ruta de un directorio vacío de prueba.
+
+El destino opcional **kofxi_texture_capture_bench** mide el seguimiento de VRAM en capturas locales del combate. Recibe uno o varios archivos capture.bin con sus dos archivos contiguos .vram y .vram.regs. La receta y las condiciones de la medición están en **docs/research/runtime/kofxi-windows-display-vram-2026-11-20.md**.
+
+## Versiones de partida
+
+| Componente | Revisión |
+|---|---|
+| Proyecto KOF XI | afd247e8052dc2f5d90be78bd1a51f885fdc31f4 |
+| DreamRecomp | 51a148c7bf9191fa8593e707c4996cf887076b33 |
+| libchdr | 8e7b8bd32bc676b7e5c6b42fe7d2daca986c4a0d |
+
+El kit incluye el código de compilación y sus dependencias de proyecto. La ROM, el payload de uso local, la BIOS y las partidas personales se preparan en cada instalación. En los ZIP históricos, la Fase 6 aporta DreamRecomp, libchdr y el parche 0076, y la Fase 7 añade el parche de controles y overlay sobre el proyecto base.
