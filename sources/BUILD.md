@@ -1,6 +1,6 @@
-# Compilar KOF XI 8.4 para Windows x64
+# Compilar KOF XI 8.5 para Windows x64
 
-Extrae **kofxi-port-source.zip**. La carpeta **kofxi-port** contiene el proyecto del juego, el código de DreamRecomp y libchdr, la serie de parches hasta 0094 y el código de los cambios de Windows. El directorio recomp/games/kofxi conserva el TOML completo del traductor, los 4.313 puntos de entrada adicionales y symbols.tsv. El TOML distribuido para jugar conserva únicamente las opciones y los datos de arranque.
+Extrae **kofxi-port-source.zip**. La carpeta **kofxi-port** contiene el proyecto del juego, el código de DreamRecomp y libchdr, la serie de parches hasta 0097 y el código de los cambios de Windows. El directorio recomp/games/kofxi conserva el TOML completo del traductor, los 4.313 puntos de entrada adicionales y symbols.tsv. El TOML distribuido para jugar conserva únicamente las opciones y los datos de arranque.
 
 ## Requisitos
 
@@ -34,6 +34,11 @@ cmake --build build/windows --target kofxi_boot --parallel 4
 | Memoria de texturas por bloques y anillo de subida | recomp/patches/0091-texture-memory-pool.patch (KOFXI_TEXTURE_POOL=0 vuelve al método anterior) |
 | Audio: colchón de 60 ms y registro de cortes | recomp/patches/0089-audio-starve-count.patch y recomp/patches/0092-audio-cushion.patch (KOFXI_AUDIO_MS cambia el colchón) |
 | Ventana minimizada y avisos "subóptimo" del swapchain | recomp/patches/0094-swapchain-suboptimal.patch |
+| Cambio ventana / pantalla completa (sin esperar a Windows, reutiliza la swapchain, línea "cambio de modo" en el log) | recomp/patches/0095-mode-change-and-capture.patch (KOFXI_SYNC_WINDOW=1 y KOFXI_OLD_SWAPCHAIN=0 vuelven al método anterior para comparar) |
+| Audio en pausa limpia durante el cambio de modo, hasta que el ritmo se normaliza | recomp/patches/0095-mode-change-and-capture.patch y recomp/patches/0096-mode-change-audio-settle-and-sink-guard.patch |
+| CONTROLLERS: la página KEYBOARD solo acepta teclas, la del mando solo botones y ejes; Supr desasigna | recomp/patches/0095-mode-change-and-capture.patch y recomp/tests/test_controllers_order.cpp |
+| Ritmo de 60 fps (tiempo en pausa dentro de la lambda del vblank) | recomp/patches/0097-pacing-paused-for-lifetime.patch |
+| Diagnóstico de escrituras sobre memoria del host (guarda del Sink y punto de parada de hardware) | recomp/devices/kofxi_watch.cpp y recomp/patches/0096-mode-change-audio-settle-and-sink-guard.patch (KOFXI_WATCH_SINK=1 solo el hilo del juego, 2 todos los hilos) |
 | Salto de espera del juego (idle skip) | recomp/devices/kofxi_idle.cpp y recomp/scripts/apply_idle_hooks.py |
 | Guardado y carga de estado (base del rollback) | recomp/devices/kofxi_state.cpp y recomp/patches/0087-mem-write-watch.patch |
 | DSP de audio predecodificado | recomp/patches/0085-aica-dsp-predecode.patch |

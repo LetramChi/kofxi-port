@@ -1,6 +1,6 @@
-# KOF XI Fase 8.4 · Resultados
+# KOF XI Fase 8.5 · Resultados
 
-Pruebas en Windows sobre hardware real: laptop con Ryzen 9 6900HX, RTX 3070 Ti Laptop (driver 32.0.16.2114), Radeon 680M integrada (driver 31.0.14084.6002) y pantalla de 165 Hz, enchufada a la corriente. Las corridas automáticas usan 10.000 cuadros del modo demo con monedas y pulsaciones programadas.
+Pruebas en Windows sobre hardware real. Equipo principal: laptop con Ryzen 9 6900HX, RTX 3070 Ti Laptop (driver 32.0.16.2114), Radeon 680M integrada (driver 31.0.14084.6002) y pantalla de 165 Hz, enchufada a la corriente. Desde la 8.5 también un portátil con Core i5-1135G7 e Intel Iris Xe (driver 27.20.100.9466, pantalla de 59 Hz), probado con batería. Las corridas automáticas usan 10.000 cuadros del modo demo con monedas y pulsaciones programadas.
 
 ## Fidelidad
 
@@ -27,8 +27,27 @@ El módulo de guardado y carga de estado, base del rollback futuro, se probó re
 
 Dos sesiones manuales de 29 y 57 minutos con mando, pantalla completa y overlay terminaron sin cierres. La memoria se mantuvo entre 455 y 480 MB. Salir del SYSTEM MENU de la placa (F3) reinicia el juego dentro de la misma ventana, como en la placa real. Al minimizar y restaurar la ventana se rehace la cadena de pantalla 13 veces en vez de 919.
 
+## Fase 8.5: equipos con gráfica integrada y cambio de modo
+
+**Intel Iris Xe (i5-1135G7, con batería).** La huella fue idéntica a la referencia. Sin límite de velocidad corrió a 1,6–2,2 veces el tiempo real; con ritmo normal, 59,78 fps de promedio en una sesión manual de 12 minutos y 0 cortes de audio fuera de los cambios de modo. Dibujar un cuadro cuesta 1,5–4 ms de los 16,7 disponibles.
+
+**Cambio entre ventana y pantalla completa.** La pausa la pone el driver al rehacer la cadena de pantalla, no Windows (4–9 ms). Medido con 10 cambios automáticos:
+
+| | Antes (8.4) | 8.5 |
+|---|---:|---:|
+| Pausa por cambio, RTX 3070 Ti (peor / promedio) | 48–62 / 29 ms | 47–57 / 28–30 ms |
+| Pausa por cambio, Iris Xe (peor / promedio) | 236 / 172 ms | 165–229 / 111–129 ms |
+| Cortes de audio en 10 cambios, Iris Xe | 5 | 0 |
+| Cortes de audio en 10 cambios, RTX 3070 Ti | 0 | 0 |
+
+En Intel, al entrar a pantalla completa el driver vuelve a pausar 2 o 3 cuadros después de rehacer la cadena; la 8.5 mantiene el audio en pausa limpia hasta que pasan 4 cuadros normales, en vez de dejar que se quede sin muestras.
+
+**Ritmo.** La espera entre cuadros acumulaba el tiempo en pausa en una variable de un bloque que terminaba antes de que corriera el juego; la lambda del vblank la seguía leyendo y escribiendo en un hueco de la pila que después ocupaba el audio. No tenía efectos visibles hasta que cambió ese objeto: en una versión de prueba, el juego dejó de esperar y corrió al ritmo de la pantalla (2,7x a 165 Hz). Corregido en el parche 0097: 60,05 s de reloj por 60 s de juego en ambos equipos, y la guarda del audio intacta en todas las corridas.
+
+**CONTROLLERS.** La página KEYBOARD solo acepta teclas y la del mando solo botones o ejes (antes guardaba lo otro, que el juego nunca leía). Supr deja una fila sin asignar y la fila vacía se conserva al guardar.
+
 ## Menú
 
-menu.png, system.png, cheats.png y controllers.png muestran el menú de esta versión. Pasaron las pruebas del menú (kofxi_system_menu_tests), incluida la que comprueba que cada fila de CONTROLLERS asigna su control.
+menu.png, system.png, cheats.png y controllers.png muestran el menú de esta versión. Pasaron las pruebas del menú (kofxi_system_menu_tests): 8 casos, incluidos el orden de CONTROLLERS, desasignar con Supr, cancelar con Esc y conservar una fila vacía en el archivo.
 
-SHA-256 del EXE distribuido: **acf40806146194d7cf272ac13a0d802dd803ec0f5e1cc23b7cd518a076766e91**.
+SHA-256 del EXE distribuido: **c97600f8c9bc60858f75fbcafde0c1c0b033c0a904b5e836ddc601362a4a273e**.
