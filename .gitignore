@@ -1,0 +1,13 @@
+# Archivos de cada instalacion: no se suben al repositorio.
+__pycache__/
+/saves/
+/logs/
+/data/
+/roms/
+/nvram/
+/config/extracted/
+/respaldo_*/
+/*.zip
+/kofxi_boot_*.exe
+/probar_*.ps1
+/jugar_*.ps1

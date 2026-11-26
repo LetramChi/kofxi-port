@@ -4,17 +4,35 @@ Open **kofxi_boot.exe** in the root of the game folder, next to **SDL3.dll**, **
 
 ## Game Menu
 
-**F2** or **Select + RB** opens the main menu and pauses the game. The initial screen has three entries:
+**F2** or **Select + RB** opens the main menu and pauses the game. The main screen lists:
 
 | Entry | Functions |
 |---|---|
-| Controllers | Choose P1 or P2 and keyboard or gamepad. You can remap buttons, adjust the deadzone, and reset bindings. |
-| System | All bosses, duplicate characters, stage, win limit, display mode, scale, filters, presentation, FPS, volume, reset, and exit game. |
-| Cheats | Life, super, and TAG per player, LDM with any character, CPU STOP, round time, TIME STOP, and JUDGEMENT. |
+| Resume Game | Closes the menu and returns to the game. The cursor starts here, so **F2** then **Enter** resumes at once. |
+| System | Display mode, scale, filter, textures, presentation (vsync), **GPU** (auto / integrated / dedicated), **overlay** on/off, FPS counter, and master volume. |
+| Controllers | Choose P1 or P2 and keyboard or gamepad. Remap buttons (listed as Start, Coin, A–E, directions, Service, Test), adjust the deadzone, and reset bindings. |
+| Cheats | Game rules at the top (all bosses, duplicate characters, stage, win limit), then life, super and TAG per player, LDM with any character, CPU STOP, round time, TIME STOP, and JUDGEMENT. |
+| Reset Game | Restarts the ROM. Requires a second press to confirm. |
+| Exit Game | Closes the game. Requires a second press to confirm. |
 
-Navigate with the arrow keys or D-pad. **Enter** or the bottom gamepad button opens a section. **Esc** or the right button returns to the main menu. From the main screen, **Esc** resumes the game. **F2** also closes the menu. While binding a button, **Esc** cancels the capture. To return to the frontend, select **System → Exit Game**. **Reset Game** requires two confirmation presses. **F1** is left unbound. You can reserve **Start + Select** to exit from RetroFE or CoinOPS. **Select** on its own still inserts a coin upon release.
+Navigate with the arrow keys or D-pad. **Enter** or the bottom gamepad button opens a section. **Esc** or the right button returns to the main menu, with the cursor on the section you left. From the main screen, **Esc** resumes the game. **F2** also closes the menu. While binding a button, **Esc** cancels the capture. You can reserve **Start + Select** to exit from RetroFE or CoinOPS. **Select** on its own still inserts a coin upon release.
 
-Changes in Controllers and options in System and Cheats are saved to **config/kofxi.toml**. Scale takes effect on the next launch. The port's mode selector and the two rematch cheats have been removed. Profiles from earlier versions may retain those keys on disk until you run the preparation script.
+Changes in Controllers and options in System and Cheats are saved to **config/kofxi.toml**. Scale and GPU take effect on the next launch.
+
+### Keys
+
+| Key | Function |
+|---|---|
+| F2 | Main menu (Select + RB on a gamepad). |
+| F3 | Board TEST (P1): opens the Atomiswave system menu. Leaving it restarts the game, as on the real board. |
+| F4 / F5 | Board SERVICE / TEST for P2. P1 SERVICE is on **9**. |
+| F8 | Show or hide the overlay (fullscreen only). |
+| F9 | Mute without changing the saved volume. |
+| F10 | FPS counter. |
+| F11 / Alt + Enter | Fullscreen or windowed. **Ctrl + F11** captures the presented frame. |
+| F12 | Screenshot. |
+
+Board keys are defaults and can be remapped in Controllers. F1, F6 and F7 are free.
 
 ## Preparation
 
@@ -59,3 +77,5 @@ The long **[functions]** list and **symbols.tsv** are located in the sources und
 ## Performance with Vulkan
 
 In **F2 → System → Scale**, **1x** uses the internal 640 x 480 resolution even when playing in fullscreen. The port scales the image to fit the monitor. You can check the FPS and relative game speed with **F10**.
+
+On laptops with two GPUs, **System → GPU** chooses the integrated or dedicated one (the `KOFXI_GPU` environment variable, `integrada` or `dedicada`, overrides it for one session). At 640 x 480 the game is limited by the CPU, not the GPU: an integrated Radeon 680M runs it as fast as an RTX 3070 Ti. Results for this release are in **tests/RESULTS.md**.

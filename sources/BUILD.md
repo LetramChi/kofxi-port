@@ -1,6 +1,6 @@
-# Compilar KOF XI 8.3 para Windows x64
+# Compilar KOF XI 8.4 para Windows x64
 
-Extrae **kofxi-port-source.zip**. La carpeta **kofxi-port** contiene el proyecto del juego, el código de DreamRecomp y libchdr, la serie de parches hasta 0083 y el código de los cambios de Windows. El directorio recomp/games/kofxi conserva el TOML completo del traductor, los 4.298 puntos de entrada adicionales y symbols.tsv. El TOML distribuido para jugar conserva únicamente las opciones y los datos de arranque.
+Extrae **kofxi-port-source.zip**. La carpeta **kofxi-port** contiene el proyecto del juego, el código de DreamRecomp y libchdr, la serie de parches hasta 0094 y el código de los cambios de Windows. El directorio recomp/games/kofxi conserva el TOML completo del traductor, los 4.313 puntos de entrada adicionales y symbols.tsv. El TOML distribuido para jugar conserva únicamente las opciones y los datos de arranque.
 
 ## Requisitos
 
@@ -28,8 +28,19 @@ cmake --build build/windows --target kofxi_boot --parallel 4
 | Caché de texturas Vulkan | recomp/patches/0082-track-cached-texture-pages.patch y recomp/tests/test_texture_cache.cpp |
 | Menú unificado | recomp/patches/0080-unified-player-menu.patch y recomp/tests/test_system_menu.cpp |
 | Arranque directo y consola | recomp/windows_ui/portable_win.cpp y CMakeLists.txt |
+| Menú F2 (RESUME, SYSTEM, CONTROLLERS, CHEATS, RESET y EXIT con confirmación, GPU y OVERLAY) | recomp/patches/0088-menu-reset-exit-home.patch, recomp/tests/test_system_menu.cpp y recomp/tests/test_controllers_order.cpp |
+| Ajuste OVERLAY y su persistencia | recomp/patches/0093-overlay-setting.patch |
+| Elección de GPU (KOFXI_GPU y System → GPU) | recomp/patches/0090-gpu-select.patch |
+| Memoria de texturas por bloques y anillo de subida | recomp/patches/0091-texture-memory-pool.patch (KOFXI_TEXTURE_POOL=0 vuelve al método anterior) |
+| Audio: colchón de 60 ms y registro de cortes | recomp/patches/0089-audio-starve-count.patch y recomp/patches/0092-audio-cushion.patch (KOFXI_AUDIO_MS cambia el colchón) |
+| Ventana minimizada y avisos "subóptimo" del swapchain | recomp/patches/0094-swapchain-suboptimal.patch |
+| Salto de espera del juego (idle skip) | recomp/devices/kofxi_idle.cpp y recomp/scripts/apply_idle_hooks.py |
+| Guardado y carga de estado (base del rollback) | recomp/devices/kofxi_state.cpp y recomp/patches/0087-mem-write-watch.patch |
+| DSP de audio predecodificado | recomp/patches/0085-aica-dsp-predecode.patch |
 | Lectura y escritura del TOML | recomp/windows_ui/portable_profile.cpp y recomp/patches/0079-portable-toml-and-launch.patch |
 | PNG y presentación | recomp/windows_ui/player_display.cpp y recomp/patches/0077-windows-display-and-arcade-input.patch |
+
+La lista **extra** de recomp/games/kofxi/kofxi.toml incluye desde la 8.4 los 15 bloques 0x8c064470–0x8c0645e4, que antes corrían en el intérprete de respaldo durante el juego.
 
 CMake crea su copia parcheada de DreamRecomp en el directorio de compilación. Si cambias un parche, vuelve a configurar antes de construir. Para comprobar la navegación y la persistencia del perfil, compila también los destinos **kofxi_system_menu_tests** y **kofxi_portable_profile_tests**. La segunda prueba recibe la ruta de un directorio vacío de prueba.
 
