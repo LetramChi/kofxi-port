@@ -13,3 +13,8 @@ __pycache__/
 /probar_*.ps1
 /jugar_*.ps1
 !/jugar_red.ps1
+# macOS y Linux
+/build/
+/kofxi_boot
+.DS_Store
+/diagnostics/results/

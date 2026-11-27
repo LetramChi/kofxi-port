@@ -79,6 +79,53 @@ If you are importing Flycast unlocks, place the **kofxi.zip.nvmem** and **kofxi.
 py -3 tools/prepare.py --roms "D:/Arcade/roms/kofxi.zip" --guardados "D:/Arcade/nvram" --bios "D:/Arcade/roms/awbios.zip"
 ~~~
 
+## macOS and Linux
+
+The Windows files stay as they are. On macOS and Linux the same kit builds a native `kofxi_boot` from `sources/` on your machine, because the build translates the program from your own ROM. Tested on macOS 26 (Apple M2 Pro). **The Linux path has not been compiled or tested yet.**
+
+~~~sh
+./jugar.sh /path/to/kofxi.zip   # first run: prepares the data, builds (a few minutes) and plays
+./jugar.sh                      # afterwards
+~~~
+
+On macOS you can also double-click **KOF_XI.command**. Without a path, and with no ROM in **roms**, a file dialog asks for it.
+
+| Windows | macOS / Linux |
+|---|---|
+| `Prepare_KOF_XI.cmd` | `./preparar.sh [kofxi.zip]` |
+| `kofxi_boot.exe` | `./jugar.sh` |
+| `jugar_red.ps1 -Anfitrion` | `./jugar_red.sh --anfitrion` |
+| `jugar_red.ps1 -Invitado <IP>` | `./jugar_red.sh --invitado <IP>` |
+| `diagnostics/repetir_sesion.ps1` | `./diagnostics/repetir_sesion.sh <file.inputs>` |
+| (shipped already built) | `./compilar.sh [--limpio]` |
+
+**Requirements.** macOS: Xcode command line tools and [Homebrew](https://brew.sh); the scripts offer to install the missing packages (`cmake ninja sdl3 vulkan-headers vulkan-loader molten-vk shaderc gpatch python`). Linux: a C++20 compiler (clang preferred), CMake 3.24+, Ninja, GNU patch, Python 3.11+, SDL3, the Vulkan loader and headers, and `glslc`.
+
+On a Mac keyboard the function keys may need **Fn** (for example **Fn + F2**); macOS also uses F11 for the desktop, so use **Option + Enter** for fullscreen.
+
+The port changes are in **unix/port.patch**, applied to a copy of the sources under **build/unix**.
+
+### Netplay between a Mac or Linux PC and Windows
+
+The other side uses this same kit version on Windows, unchanged, with data prepared from the same ROM. A macOS or Linux build can never be byte-identical to `kofxi_boot.exe`, so in the connection check it presents the fingerprint of the **kofxi_boot.exe** in the kit folder. That declares compatibility; it does not prove it. The memory comparison every 120 frames still reports **DESYNC DETECTED** if the two games drift apart. The scripts refuse netplay if that EXE is not the one this port was made for.
+
+What was checked: the macOS build replayed a 3,276-frame session recorded on Windows x64 with an earlier build and matched its RAM, VRAM, CPU and sound memory hashes at all 7 checkpoints; two macOS instances played with simulated latency without differences. **A live session against a Windows PC is still pending.** The F2 → Netplay menu has not been tried on macOS; use the script first.
+
+**Playing far apart.** Netplay needs the host to be reachable on UDP port 7000.
+
+- Easiest: install [Tailscale](https://tailscale.com) on both PCs, put them on the same tailnet (or share the host machine with the other account), and use the host's `100.x.y.z` address.
+- Alternative: forward UDP 7000 on the host's router to the host PC and give the guest the public IP. This does not work behind carrier-grade NAT.
+
+Both sides should raise the input delay, and the host chooses the rollback limit. Start with delay 3 and rollback 8; with a ping above about 200 ms try delay 4 or 5.
+
+~~~sh
+./jugar_red.sh --anfitrion --retraso 3 --ventana 8     # Mac hosts
+~~~
+
+~~~powershell
+powershell -ExecutionPolicy Bypass -File .\jugar_red.ps1 -Invitado 100.64.0.10 -Retraso 3   # Windows joins
+~~~
+
 ## Which files to keep
 
 | Location | Purpose |
