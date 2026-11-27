@@ -1,6 +1,7 @@
 # Archivos de cada instalacion: no se suben al repositorio.
 __pycache__/
 /saves/
+/saves_red/
 /logs/
 /data/
 /roms/
@@ -11,3 +12,4 @@ __pycache__/
 /kofxi_boot_*.exe
 /probar_*.ps1
 /jugar_*.ps1
+!/jugar_red.ps1

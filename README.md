@@ -12,6 +12,7 @@ Open **kofxi_boot.exe** in the root of the game folder, next to **SDL3.dll**, **
 | System | Display mode, scale, filter, textures, presentation (vsync), **GPU** (auto / integrated / dedicated), **overlay** on/off, FPS counter, and master volume. |
 | Controllers | Choose P1 or P2 and keyboard or gamepad. Remap buttons (listed as Start, Coin, A–E, directions, Service, Test), adjust the deadzone, and reset bindings. The KEYBOARD page only accepts keys and the GAMEPAD page only accepts buttons and sticks. |
 | Cheats | Game rules at the top (all bosses, duplicate characters, stage, win limit), then life, super and TAG per player, LDM with any character, CPU STOP, round time, TIME STOP, and JUDGEMENT. |
+| Netplay | Play against another PC over the local network (beta). See **Netplay** below. |
 | Reset Game | Restarts the ROM. Requires a second press to confirm. |
 | Exit Game | Closes the game. Requires a second press to confirm. |
 
@@ -34,6 +35,40 @@ Changes in Controllers and options in System and Cheats are saved to **config/ko
 
 Board keys are defaults and can be remapped in Controllers. F1, F6 and F7 are free.
 
+## Netplay (LAN, beta)
+
+Two PCs on the same home network can play a versus match with rollback netcode ([GekkoNet](https://github.com/HeatXD/GekkoNet)). Both PCs need **the same version**: the same `kofxi_boot.exe` and the same game data prepared from the same ROM. If either differs, the connection is refused with a message. So far netplay has been tested on a home LAN only, not over the internet.
+
+**Before you play.** Map your controls on each PC in **F2 → Controllers** as **player 1** and close the screen to save them. In netplay every player uses the player 1 controls of their own PC, even the one who appears as player 2. Controls are not sent to the other PC.
+
+**Connecting from the menu.**
+
+1. Find the IP of the host PC: open PowerShell and run `ipconfig`, then look for the IPv4 address (for example `192.168.1.20`).
+2. On the host PC: **F2 → Netplay**, set **Mode** to **HOST (PLAYER 1)** and choose **WAIT FOR PLAYER 2**.
+3. On the other PC: **F2 → Netplay**, set **Mode** to **JOIN (PLAYER 2)**, enter the host's IP in **Host IP** and choose **CONNECT**. On the keyboard, type the digits and dots. On a gamepad, press the bottom button on Host IP, change each character with Up/Down, move with Left/Right and press the bottom button again to finish.
+4. The host sends its save memories to the guest, both games restart in netplay mode and boot by themselves to the versus character select. The host is player 1 and the guest is player 2.
+
+The first time, Windows Firewall may ask for permission: allow **private networks**. Netplay uses UDP port **7000** on both PCs. If they cannot see each other, both PCs must be on the same network (the first three numbers of the IP must match, for example `192.168.1.x`).
+
+| Option | Meaning |
+|---|---|
+| Input Delay | Frames of input delay, 0–6 (default 2). 2 hides the latency of a home network so rollback is almost never needed. |
+| Max Rollback | Most frames the game may rewind to correct a late input, 4–8 (default 6). Only the host chooses it. |
+| Leave Netplay | Ends the session and restarts the game offline with your own save memories. Requires a second press. |
+
+**During a session.** The bottom right corner shows your player, the ping, the input delay and the rollback frames. **F2 does not pause in netplay**: the game keeps running for both players and your controls are released while the menu is open. Cheats are disabled. The same corner shows **OPPONENT DISCONNECTED** if the other player closes the game or loses the connection, and **DESYNC DETECTED** if the two games ever drift apart. Use **F2 → Netplay → Leave Netplay** to go back to offline play.
+
+**Save memories.** The guest plays with a copy of the host's save memories in **saves_red**. Your own **saves** folder is never changed by netplay, and nothing played online is saved.
+
+**Script alternative.** **jugar_red.ps1** starts the same session from PowerShell and prints the connection messages:
+
+~~~powershell
+powershell -ExecutionPolicy Bypass -File .\jugar_red.ps1 -Anfitrion              # host, player 1
+powershell -ExecutionPolicy Bypass -File .\jugar_red.ps1 -Invitado 192.168.1.20  # guest, player 2
+~~~
+
+**Reports.** Each session writes a log, the confirmed inputs and a per-frame memory trace to **logs/red** with the date and time in the name (about 1 MB every 10 minutes). If you get a desync, send the `.log`, `.inputs` and `.trace` files from both PCs. **diagnostics/repetir_sesion.ps1** replays a recorded session offline to check it.
+
 ## Preparation
 
 With Python **3.11 or later**, place **kofxi.zip** in **roms** or next to the EXE and run **Prepare_KOF_XI.cmd**. You can also drag and drop the ZIP onto the CMD or select it in the file dialog. Once the installation is prepared, simply open the EXE.
@@ -51,8 +86,9 @@ py -3 tools/prepare.py --roms "D:/Arcade/roms/kofxi.zip" --guardados "D:/Arcade/
 | `config/kofxi.toml` | Desktop, controls, game, and cheat configuration. The small `game` and `binary` blocks tell the executable which program to load and where to boot. |
 | `config/extracted/kofxi_payload.bin` and `data/` | Prepared program and cartridge used by the EXE. |
 | `saves/` | Active port save memories, including `console.bin` and `aw_bios_flash.bin`. Keep this folder to preserve your profile. |
+| `saves_red/` | Copy of the host's save memories for the last netplay session. Created by netplay; it can be deleted. |
 | `overlays/` | PNG bezels/frames. The configuration selects one by its path. |
-| `logs/` | Last session report and startup messages. |
+| `logs/` | Last session report and startup messages. Netplay sessions are kept in `logs/red`. |
 | `sources/` | Buildable source code, recompiler data, and instructions in `BUILD.md`. |
 | `diagnostics/` and `tests/` | Combat test using a copy of the profile, results for this release, and menu screenshots. |
 

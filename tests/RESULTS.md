@@ -1,12 +1,38 @@
-# KOF XI Fase 8.5 · Resultados
+# KOF XI Fase 9.0 · Resultados
+
+## Fase 9.0: juego en red LAN (beta)
+
+Rollback con GekkoNet entre dos PCs de la misma red de casa. Anfitrión (jugador 1): laptop con Ryzen 9 6900HX y RTX 3070 Ti. Invitado (jugador 2): portátil con Core i5-1135G7 e Intel Iris Xe. Retraso de entrada 2 y rollback máximo 6. Cada sesión deja en logs/red las entradas confirmadas y un rastro con un hash de 1/16 de la RAM por cuadro (la parte medida rota cada cuadro); los rastros de los dos PCs se compararon cuadro a cuadro.
+
+| Sesión | Cuadros | Rastros iguales | Comprobaciones de sincronía | Rollbacks | Ping promedio |
+|---|---:|---:|---:|---:|---:|
+| Con jugar_red.ps1 | 37.844 (10,5 min) | todos | 316 sin diferencias | 0 | 21–38 ms |
+| Desde F2 → NETPLAY | 28.741 (8 min) | todos | 240 sin diferencias | 1 (5 cuadros, 13,7 ms) | 23–33 ms |
+
+**Repetición.** Repetir sin red las entradas grabadas de la primera sesión dio el mismo rastro que la partida en vivo en los 4.294 cuadros repetidos: la emulación es determinista entre los dos equipos.
+
+**Costo del rollback.** En el Iris Xe, re-simular un cuadro cuesta 2–3 ms. En una prueba automática con 3 cuadros de rollback en cada cuadro, el portátil se mantuvo en 60 fps. Durante la re-simulación el DSP de audio sigue su curso sin rebobinarse y los canales avanzan sin mezclar, para que el sonido no se repita.
+
+**Errores encontrados en las pruebas y corregidos en esta versión.**
+
+- Al entrar desde F2 → NETPLAY, el juego se relanzaba con la línea de órdenes del proceso anterior, incluido su --flash: cada PC cargaba su propia partida guardada en vez de la copia de la sesión, y la desincronización aparecía en el cuadro 240. Ahora el relanzamiento repite la línea de órdenes original y, en red, la flash de consola siempre sale de la carpeta de la sesión y nunca se escribe (parche 0103).
+- Con el menú F2 abierto en el anfitrión (RTX 3070 Ti), el invitado bajaba a media velocidad: los menús se mezclaban con el cuadro directamente sobre memoria de la GPU. Ahora se dibujan en memoria normal; con el menú abierto 4,5 s en el anfitrión, el invitado no esperó ningún cuadro.
+- La repetición de una sesión usaba las partidas guardadas propias en vez de las de la sesión.
+
+**Pendiente.** Solo se probó en red local. Faltan el aviso grande cuando el rival se va, una pantalla de IP más clara (lista de partidas en la red, IPs recientes) y una partida guardada en la selección de personajes para no esperar el arranque.
+
+SHA-256 del EXE distribuido: **d377e3b736ae944445cde7bd777b0c1a33bdaa338be5ec874a3fa3e2ca9037d8**.
+
+## Fase 8.5 y anteriores
+
 
 Pruebas en Windows sobre hardware real. Equipo principal: laptop con Ryzen 9 6900HX, RTX 3070 Ti Laptop (driver 32.0.16.2114), Radeon 680M integrada (driver 31.0.14084.6002) y pantalla de 165 Hz, enchufada a la corriente. Desde la 8.5 también un portátil con Core i5-1135G7 e Intel Iris Xe (driver 27.20.100.9466, pantalla de 59 Hz), probado con batería. Las corridas automáticas usan 10.000 cuadros del modo demo con monedas y pulsaciones programadas.
 
-## Fidelidad
+### Fidelidad
 
 Cada versión se comparó con una huella de referencia: un hash de la CPU, la RAM, la VRAM y la memoria de sonido cada dos cuadros, 4.821 puntos por corrida. La versión 8.4 dio la misma huella que la referencia sin límite de velocidad y también a 60 fps con audio y vsync. La imagen dibujada fue idéntica píxel a píxel a la versión anterior en los 9.615 cuadros.
 
-## Rendimiento
+### Rendimiento
 
 | Medida (10.000 cuadros sin límite de velocidad) | Antes de las optimizaciones | 8.4 |
 |---|---:|---:|
@@ -19,15 +45,15 @@ Con ritmo normal (audio y vsync), en ambas GPUs: 59,9 fps de promedio, percentil
 
 Mejoras de esta fase: salto de la espera del juego, DSP de audio predecodificado, memoria de texturas por bloques con anillo de subida compartido, colchón de audio de 60 ms y 15 bloques del juego que corrían en el intérprete y ahora están traducidos.
 
-## Guardado de estado
+### Guardado de estado
 
 El módulo de guardado y carga de estado, base del rollback futuro, se probó rebobinando 1, 7, 60 y 300 cuadros: 47 de 47 pruebas dieron un estado idéntico byte a byte tras re-simular. Con seguimiento de escritura de Windows, guardar tarda unos 0,12 ms y cargar unos 0,2 ms. El módulo está inactivo salvo que se use.
 
-## Sesiones de juego
+### Sesiones de juego
 
 Dos sesiones manuales de 29 y 57 minutos con mando, pantalla completa y overlay terminaron sin cierres. La memoria se mantuvo entre 455 y 480 MB. Salir del SYSTEM MENU de la placa (F3) reinicia el juego dentro de la misma ventana, como en la placa real. Al minimizar y restaurar la ventana se rehace la cadena de pantalla 13 veces en vez de 919.
 
-## Fase 8.5: equipos con gráfica integrada y cambio de modo
+### Fase 8.5: equipos con gráfica integrada y cambio de modo
 
 **Intel Iris Xe (i5-1135G7, con batería).** La huella fue idéntica a la referencia. Sin límite de velocidad corrió a 1,6–2,2 veces el tiempo real; con ritmo normal, 59,78 fps de promedio en una sesión manual de 12 minutos y 0 cortes de audio fuera de los cambios de modo. Dibujar un cuadro cuesta 1,5–4 ms de los 16,7 disponibles.
 
@@ -46,8 +72,8 @@ En Intel, al entrar a pantalla completa el driver vuelve a pausar 2 o 3 cuadros 
 
 **CONTROLLERS.** La página KEYBOARD solo acepta teclas y la del mando solo botones o ejes (antes guardaba lo otro, que el juego nunca leía). Supr deja una fila sin asignar y la fila vacía se conserva al guardar.
 
-## Menú
+### Menú
 
 menu.png, system.png, cheats.png y controllers.png muestran el menú de esta versión. Pasaron las pruebas del menú (kofxi_system_menu_tests): 8 casos, incluidos el orden de CONTROLLERS, desasignar con Supr, cancelar con Esc y conservar una fila vacía en el archivo.
 
-SHA-256 del EXE distribuido: **c97600f8c9bc60858f75fbcafde0c1c0b033c0a904b5e836ddc601362a4a273e**.
+SHA-256 del EXE de la 8.5: c97600f8c9bc60858f75fbcafde0c1c0b033c0a904b5e836ddc601362a4a273e.

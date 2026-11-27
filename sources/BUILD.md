@@ -1,6 +1,6 @@
-# Compilar KOF XI 8.5 para Windows x64
+# Compilar KOF XI 9.0 para Windows x64
 
-Extrae **kofxi-port-source.zip**. La carpeta **kofxi-port** contiene el proyecto del juego, el código de DreamRecomp y libchdr, la serie de parches hasta 0097 y el código de los cambios de Windows. El directorio recomp/games/kofxi conserva el TOML completo del traductor, los 4.313 puntos de entrada adicionales y symbols.tsv. El TOML distribuido para jugar conserva únicamente las opciones y los datos de arranque.
+Extrae **kofxi-port-source.zip**. La carpeta **kofxi-port** contiene el proyecto del juego, el código de DreamRecomp y libchdr, la serie de parches hasta 0103, el código de los cambios de Windows y GekkoNet (rollback en red, en third_party/GekkoNet con asio y zpp_bits). El directorio recomp/games/kofxi conserva el TOML completo del traductor, los 4.313 puntos de entrada adicionales y symbols.tsv. El TOML distribuido para jugar conserva únicamente las opciones y los datos de arranque.
 
 ## Requisitos
 
@@ -44,10 +44,18 @@ cmake --build build/windows --target kofxi_boot --parallel 4
 | DSP de audio predecodificado | recomp/patches/0085-aica-dsp-predecode.patch |
 | Lectura y escritura del TOML | recomp/windows_ui/portable_profile.cpp y recomp/patches/0079-portable-toml-and-launch.patch |
 | PNG y presentación | recomp/windows_ui/player_display.cpp y recomp/patches/0077-windows-display-and-arcade-input.patch |
+| Juego en red: sesión GekkoNet, eventos guardar/cargar/avanzar en el punto de cuadro, comprobación de sincronía cada 120 cuadros, registro, entradas y rastro en logs/red | recomp/devices/kofxi_net.cpp y kofxi_net.h (KOFXI_NET, ver el comentario al inicio del archivo) |
+| Sala previa a la sesión: saludo, huella del ejecutable y de los datos, envío de las partidas guardadas del anfitrión a saves_red | recomp/devices/kofxi_net_lobby.cpp y kofxi_net_lobby.h |
+| Arranque automático hasta la selección de personajes en versus | recomp/devices/versus.cpp (kofxi_autojoin_step) |
+| Página NETPLAY del menú F2, indicador en pantalla, F2 sin pausa en red | recomp/patches/0102-netplay-menu-hud.patch y recomp/tests/test_system_menu.cpp |
+| Espera del anfitrión, ritmo según el adelanto de cuadros, avance rápido del arranque | recomp/patches/0101-netplay-host-wait-and-pacing.patch |
+| Relanzar con la línea de órdenes original, flash de consola de la sesión en red, menús dibujados en memoria normal | recomp/patches/0103-netplay-relaunch-flash-and-menu-overlay.patch y recomp/windows_ui/portable_win.cpp |
+| Re-simulación del rollback: DSP continuo y mezcla silenciosa | recomp/patches/0098-rollback-resim-host-skip.patch, recomp/patches/0099-dsp-skip-and-nonlocal-count.patch y recomp/devices/kofxi_state.cpp |
+| Camino rápido del ARM7 de sonido | recomp/patches/0100-arm7-fast-path-and-quiet-mix.patch |
 
 La lista **extra** de recomp/games/kofxi/kofxi.toml incluye desde la 8.4 los 15 bloques 0x8c064470–0x8c0645e4, que antes corrían en el intérprete de respaldo durante el juego.
 
-CMake crea su copia parcheada de DreamRecomp en el directorio de compilación. Si cambias un parche, vuelve a configurar antes de construir. Para comprobar la navegación y la persistencia del perfil, compila también los destinos **kofxi_system_menu_tests** y **kofxi_portable_profile_tests**. La segunda prueba recibe la ruta de un directorio vacío de prueba.
+CMake crea su copia parcheada de DreamRecomp en el directorio de compilación. Si cambias un parche, vuelve a configurar antes de construir. Para comprobar la navegación y la persistencia del perfil, compila también los destinos **kofxi_system_menu_tests** y **kofxi_portable_profile_tests**. La segunda prueba recibe la ruta de un directorio vacío de prueba. **recomp/tests/net_harness.cpp** prueba la sesión en red con un juego simulado: dos procesos en la misma máquina o la repetición de unas entradas grabadas (con KOFXI_NET_NO_CHECKSUM=1).
 
 El destino opcional **kofxi_texture_capture_bench** mide el seguimiento de VRAM en capturas locales del combate. Recibe uno o varios archivos capture.bin con sus dos archivos contiguos .vram y .vram.regs. La receta y las condiciones de la medición están en **docs/research/runtime/kofxi-windows-display-vram-2026-11-20.md**.
 
@@ -58,5 +66,6 @@ El destino opcional **kofxi_texture_capture_bench** mide el seguimiento de VRAM 
 | Proyecto KOF XI | afd247e8052dc2f5d90be78bd1a51f885fdc31f4 |
 | DreamRecomp | 51a148c7bf9191fa8593e707c4996cf887076b33 |
 | libchdr | 8e7b8bd32bc676b7e5c6b42fe7d2daca986c4a0d |
+| GekkoNet | 2c7c5b490fdaaccb636e9e13c6f1411e89e3cc2e |
 
 El kit incluye el código de compilación y sus dependencias de proyecto. La ROM, el payload de uso local, la BIOS y las partidas personales se preparan en cada instalación. En los ZIP históricos, la Fase 6 aporta DreamRecomp, libchdr y el parche 0076, y la Fase 7 añade el parche de controles y overlay sobre el proyecto base.
