@@ -1,6 +1,6 @@
-# Compilar KOF XI 9.0 para Windows x64
+# Compilar KOF XI 9.3 para Windows x64
 
-Extrae **kofxi-port-source.zip**. La carpeta **kofxi-port** contiene el proyecto del juego, el código de DreamRecomp y libchdr, la serie de parches hasta 0103, el código de los cambios de Windows y GekkoNet (rollback en red, en third_party/GekkoNet con asio y zpp_bits). El directorio recomp/games/kofxi conserva el TOML completo del traductor, los 4.313 puntos de entrada adicionales y symbols.tsv. El TOML distribuido para jugar conserva únicamente las opciones y los datos de arranque.
+Extrae **kofxi-port-source.zip**. La carpeta **kofxi-port** contiene el proyecto del juego, el código de DreamRecomp y libchdr, la serie de parches hasta 0108, el código de los cambios de Windows y GekkoNet (rollback en red, en third_party/GekkoNet con asio y zpp_bits). El directorio recomp/games/kofxi conserva el TOML completo del traductor, los 4.313 puntos de entrada adicionales y symbols.tsv. El TOML distribuido para jugar conserva únicamente las opciones y los datos de arranque.
 
 ## Requisitos
 
@@ -50,6 +50,14 @@ cmake --build build/windows --target kofxi_boot --parallel 4
 | Página NETPLAY del menú F2, indicador en pantalla, F2 sin pausa en red | recomp/patches/0102-netplay-menu-hud.patch y recomp/tests/test_system_menu.cpp |
 | Espera del anfitrión, ritmo según el adelanto de cuadros, avance rápido del arranque | recomp/patches/0101-netplay-host-wait-and-pacing.patch |
 | Relanzar con la línea de órdenes original, flash de consola de la sesión en red, menús dibujados en memoria normal | recomp/patches/0103-netplay-relaunch-flash-and-menu-overlay.patch y recomp/windows_ui/portable_win.cpp |
+| Avisos grandes de conexión inestable, recuperada y perdida; seguir offline tras la sesión; TEST y SERVICE de la placa desactivados en red | recomp/patches/0104-netplay-link-banner-and-leave.patch y recomp/devices/kofxi_net.cpp (update_link) |
+| Lista de partidas en la red local, IPs recientes, Ctrl+V y retraso AUTO según el ping | recomp/patches/0105-netplay-lan-list-recent-paste-auto-delay.patch y recomp/devices/kofxi_net_lobby.cpp (kofxi_net_discover, kofxi_net_suggest_delay) |
+| Página TEST CONTROLLER de NETPLAY | recomp/patches/0106-netplay-controller-test.patch |
+| Estado de arranque portable (saves/netplay.state): punteros del host anulados, huella que ignora el relleno, clave del formato, el EXE, los datos y la flash de la BIOS | recomp/devices/kofxi_state.cpp (kofxi_state_save_portable, kofxi_state_agree_hash) y recomp/devices/kofxi_net_lobby.cpp (kofxi_state_file_read/write) |
+| Ritmo correcto tras cargar el estado de arranque (el reloj del juego salta hacia adelante) | recomp/patches/0107-pace-rebase-after-state-load.patch |
+| Arranque en red: 2 créditos (monedas, créditos y bandera del gestor de monedas en 0x8C38C542/544/546), START simultáneo y moneda de respaldo | recomp/devices/kofxi_net.cpp (prefix_step) y recomp/devices/versus.cpp (kofxi_autojoin_step) |
+| Indicadores en pantalla a la mitad de tamaño; F10 oculta también la línea de red | recomp/patches/0108-netplay-hud-smaller-f10.patch |
+| Relanzar sin heredar el puerto UDP (CreateProcessW sin herencia de handles) | recomp/devices/kofxi_restart.cpp |
 | Re-simulación del rollback: DSP continuo y mezcla silenciosa | recomp/patches/0098-rollback-resim-host-skip.patch, recomp/patches/0099-dsp-skip-and-nonlocal-count.patch y recomp/devices/kofxi_state.cpp |
 | Camino rápido del ARM7 de sonido | recomp/patches/0100-arm7-fast-path-and-quiet-mix.patch |
 

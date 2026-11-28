@@ -29,7 +29,7 @@ Changes in Controllers and options in System and Cheats are saved to **config/ko
 | F4 / F5 | Board SERVICE / TEST for P2. P1 SERVICE is on **9**. |
 | F8 | Show or hide the overlay (fullscreen only). |
 | F9 | Mute without changing the saved volume. |
-| F10 | FPS counter. |
+| F10 | FPS counter. In netplay it also shows or hides the ping line. |
 | F11 / Alt + Enter | Fullscreen or windowed. **Ctrl + F11** captures the presented frame. |
 | F12 | Screenshot. |
 
@@ -43,20 +43,29 @@ Two PCs on the same home network can play a versus match with rollback netcode (
 
 **Connecting from the menu.**
 
-1. Find the IP of the host PC: open PowerShell and run `ipconfig`, then look for the IPv4 address (for example `192.168.1.20`).
-2. On the host PC: **F2 → Netplay**, set **Mode** to **HOST (PLAYER 1)** and choose **WAIT FOR PLAYER 2**.
-3. On the other PC: **F2 → Netplay**, set **Mode** to **JOIN (PLAYER 2)**, enter the host's IP in **Host IP** and choose **CONNECT**. On the keyboard, type the digits and dots. On a gamepad, press the bottom button on Host IP, change each character with Up/Down, move with Left/Right and press the bottom button again to finish.
-4. The host sends its save memories to the guest, both games restart in netplay mode and boot by themselves to the versus character select. The host is player 1 and the guest is player 2.
+1. On the host PC: **F2 → Netplay**, set **Mode** to **HOST (PLAYER 1)** and choose **WAIT FOR PLAYER 2**.
+2. On the other PC: **F2 → Netplay**, set **Mode** to **JOIN (PLAYER 2)**. The page searches the local network and lists the games waiting there (**GAMES ON YOUR NETWORK**): choose one and press Enter. A game marked **OTHER VERSION** has a different EXE or game data and cannot be joined.
+3. If no game is listed, type the host's IP in **Host IP** and choose **CONNECT**. To find it, run `ipconfig` in PowerShell on the host and look for the IPv4 address (for example `192.168.1.20`). On the keyboard, type the digits and dots, or press **Ctrl+V** to paste a copied IP. On a gamepad, press the bottom button on Host IP, change each character with Up/Down, move with Left/Right and press the bottom button again to finish. The last IPs you connected to appear under **RECENT**.
+4. The host sends its save memories to the guest and both games restart in netplay mode at the versus character select. The host is player 1 and the guest is player 2.
 
 The first time, Windows Firewall may ask for permission: allow **private networks**. Netplay uses UDP port **7000** on both PCs. If they cannot see each other, both PCs must be on the same network (the first three numbers of the IP must match, for example `192.168.1.x`).
 
 | Option | Meaning |
 |---|---|
-| Input Delay | Frames of input delay, 0–6 (default 2). 2 hides the latency of a home network so rollback is almost never needed. |
+| Input Delay | Frames of input delay, 0–6 or **AUTO** (default 2). Only the host chooses it. AUTO measures the ping before starting and picks the delay from it. 2 hides the latency of a home network so rollback is almost never needed. |
 | Max Rollback | Most frames the game may rewind to correct a late input, 4–8 (default 6). Only the host chooses it. |
+| Test Controller | Shows the stick and the A–D, E, Start and Coin buttons exactly as netplay sends them, to check the mapping before a session. Hold Esc to go back. |
 | Leave Netplay | Ends the session and restarts the game offline with your own save memories. Requires a second press. |
 
-**During a session.** The bottom right corner shows your player, the ping, the input delay and the rollback frames. **F2 does not pause in netplay**: the game keeps running for both players and your controls are released while the menu is open. Cheats are disabled. The same corner shows **OPPONENT DISCONNECTED** if the other player closes the game or loses the connection, and **DESYNC DETECTED** if the two games ever drift apart. Use **F2 → Netplay → Leave Netplay** to go back to offline play.
+**Starting a session.** The first session between two PCs boots the game by itself to the character select (about 7 seconds) and saves that point to **saves/netplay.state** on both PCs. Later sessions load it in a fraction of a second. The file is checked with a fingerprint on both PCs and rebuilt automatically when it does not match, for example after updating the EXE. Every session starts with exactly **2 credits**, which both players use to enter, so the character select opens with 0 credits and nobody's team picked, whatever credits each PC had left from offline play.
+
+**Arcade rules.** As in an arcade or Fightcade, the winner keeps playing against the CPU. The loser rejoins with **Coin** and **Start**. There is no automatic rematch and no free play.
+
+**During a session.** The top left corner shows the FPS and the bottom right corner shows your player, the ping, the input delay and the last rollback (for example `P1 32MS D2 RB0`). **F10** shows or hides both. **F2 does not pause in netplay**: the game keeps running for both players and your controls are released while the menu is open. Cheats, board TEST and SERVICE are disabled. Use **F2 → Netplay → Leave Netplay** to go back to offline play.
+
+**Disconnections.** A large notice appears when the connection becomes unstable (**CONNECTION UNSTABLE, RECONNECTING**), when it recovers (**CONNECTION RESTORED**) and when the session ends (**OPPONENT LEFT THE MATCH**, **OPPONENT CLOSED THE GAME** or **CONNECTION LOST**). After the session ends, **Enter** or **A** continues offline and **F2** opens the menu. **DESYNC DETECTED** appears if the two games ever drift apart. A short pause on your own PC (for example loading a window) is not reported as a network problem.
+
+**Windows Defender.** Some versions of Defender report `kofxi_boot.exe` as `Trojan:Win32/Bearfoos.B!ml` and delete it. The `!ml` suffix means a machine-learning guess, not a known virus: the EXE is not signed and opens network sockets. If it happens, restore the file from **Protection history** and add the game folder as an exclusion in **Virus & threat protection → Manage settings → Exclusions**.
 
 **Save memories.** The guest plays with a copy of the host's save memories in **saves_red**. Your own **saves** folder is never changed by netplay, and nothing played online is saved.
 

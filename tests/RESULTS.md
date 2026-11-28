@@ -1,4 +1,29 @@
-# KOF XI Fase 9.0 · Resultados
+# KOF XI Fase 9.3 · Resultados
+
+## Fases 9.1–9.3: desconexiones, conexión fácil y estado de arranque
+
+Mismos equipos que la 9.0 (anfitrión con RTX 3070 Ti, invitado con Iris Xe), red de casa, retraso 2 y rollback máximo 6. Todas las sesiones de esta fase terminaron con la comprobación de sincronía sin diferencias.
+
+| Prueba (versión final) | Resultado |
+|---|---|
+| Primera conexión (sin estado guardado) | Arranque automático hasta la selección en 6,1 s (anfitrión) y 6,9 s (invitado), con 2 créditos que los dos START dejaron en 0. Los dos PCs guardaron el mismo estado (huella 257c0e9f4c6fd521). |
+| Conexiones siguientes | Estado cargado en 32–35 ms en vez del arranque; selección con 0 créditos y sin personajes elegidos. |
+| Partida tras cargar el estado | 17.167 cuadros: 3 rollbacks, 0,20 s de esperas, adelanto promedio de 0,28 cuadros. |
+| Reglas de arcade | El perdedor quedó como CPU, entró con COIN + START y el contador bajó de 1 a 0. |
+| Desconexión y vuelta | El aviso apareció en los dos PCs; al volver a conectar, el puerto UDP 7000 quedó libre. |
+
+**Errores encontrados en las pruebas y corregidos en esta fase.**
+
+- Tras una desconexión, el juego relanzado heredaba el socket de GekkoNet y no podía abrir el puerto UDP 7000. Ahora el relanzamiento no hereda handles y el socket de la sala tampoco es heredable.
+- El arranque metía una sola moneda (los créditos de KOF XI son comunes a los dos lados): el jugador 1 entraba solo y el reloj le elegía el equipo. Ahora entran los dos con START en el mismo cuadro y la selección empieza sin personajes elegidos.
+- Las pausas del propio PC se informaban como "reconectado".
+- El estado de arranque no coincidía entre PCs: copiaba punteros del proceso y bytes de relleno. Ahora los punteros se anulan, la huella ignora el relleno y la clave ya no depende de console.bin, que cambia al jugar.
+- Después de cargar el estado, el juego corría sin freno: el anfitrión iba 8 cuadros adelantado y esperaba al invitado 76–80 s por sesión (parche 0107).
+- El estado guardaba los créditos sobrantes de jugar offline. Fijarlos exige escribir las monedas, los créditos y la bandera de "hay crédito" del gestor de monedas del juego; con solo las copias, el juego los reponía, y con la bandera mal puesta, START no respondía.
+
+**Pendiente.** Solo se probó en red local. Windows Defender puede marcar el EXE (sin firma) como Bearfoos.B!ml; ver el README.
+
+SHA-256 del EXE distribuido: **7b46a4539ef59f76bda2947b7fc3c2345d1c5bc6856d4e264bdcfeae1d0becff**.
 
 ## Fase 9.0: juego en red LAN (beta)
 
