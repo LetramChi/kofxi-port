@@ -1,6 +1,6 @@
-# Compilar KOF XI 9.0 para Windows x64
+# Compilar KOF XI 9.6 para Windows x64
 
-Extrae **kofxi-port-source.zip**. La carpeta **kofxi-port** contiene el proyecto del juego, el código de DreamRecomp y libchdr, la serie de parches hasta 0103, el código de los cambios de Windows y GekkoNet (rollback en red, en third_party/GekkoNet con asio y zpp_bits). El directorio recomp/games/kofxi conserva el TOML completo del traductor, los 4.313 puntos de entrada adicionales y symbols.tsv. El TOML distribuido para jugar conserva únicamente las opciones y los datos de arranque.
+Extrae **kofxi-port-source.zip**. La carpeta **kofxi-port** contiene el proyecto del juego, el código de DreamRecomp y libchdr, la serie de parches hasta 0117, el código de los cambios de Windows y GekkoNet (rollback en red, en third_party/GekkoNet con asio y zpp_bits). El directorio recomp/games/kofxi conserva el TOML completo del traductor, los 4.314 puntos de entrada adicionales y symbols.tsv. El TOML distribuido para jugar conserva únicamente las opciones y los datos de arranque.
 
 ## Requisitos
 
@@ -50,6 +50,26 @@ cmake --build build/windows --target kofxi_boot --parallel 4
 | Página NETPLAY del menú F2, indicador en pantalla, F2 sin pausa en red | recomp/patches/0102-netplay-menu-hud.patch y recomp/tests/test_system_menu.cpp |
 | Espera del anfitrión, ritmo según el adelanto de cuadros, avance rápido del arranque | recomp/patches/0101-netplay-host-wait-and-pacing.patch |
 | Relanzar con la línea de órdenes original, flash de consola de la sesión en red, menús dibujados en memoria normal | recomp/patches/0103-netplay-relaunch-flash-and-menu-overlay.patch y recomp/windows_ui/portable_win.cpp |
+| Avisos grandes de conexión inestable, recuperada y perdida; seguir offline tras la sesión; TEST y SERVICE de la placa desactivados en red | recomp/patches/0104-netplay-link-banner-and-leave.patch y recomp/devices/kofxi_net.cpp (update_link) |
+| Lista de partidas en la red local, IPs recientes, Ctrl+V y retraso AUTO según el ping | recomp/patches/0105-netplay-lan-list-recent-paste-auto-delay.patch y recomp/devices/kofxi_net_lobby.cpp (kofxi_net_discover, kofxi_net_suggest_delay) |
+| Página TEST CONTROLLER de NETPLAY | recomp/patches/0106-netplay-controller-test.patch |
+| Estado de arranque portable (saves/netplay.state): punteros del host anulados, huella que ignora el relleno, clave del formato, el EXE, los datos y la flash de la BIOS | recomp/devices/kofxi_state.cpp (kofxi_state_save_portable, kofxi_state_agree_hash) y recomp/devices/kofxi_net_lobby.cpp (kofxi_state_file_read/write) |
+| Ritmo correcto tras cargar el estado de arranque (el reloj del juego salta hacia adelante) | recomp/patches/0107-pace-rebase-after-state-load.patch |
+| Arranque en red: 2 créditos (monedas, créditos y bandera del gestor de monedas en 0x8C38C542/544/546), START simultáneo y moneda de respaldo | recomp/devices/kofxi_net.cpp (prefix_step) y recomp/devices/versus.cpp (kofxi_autojoin_step) |
+| Indicadores en pantalla a la mitad de tamaño; F10 oculta también la línea de red | recomp/patches/0108-netplay-hud-smaller-f10.patch |
+| Relanzar sin heredar el puerto UDP (CreateProcessW sin herencia de handles) | recomp/devices/kofxi_restart.cpp |
+| Nombre del jugador (fila NAME, hasta 24 caracteres, en la sala con protocolo 5), TEST CONTROLLER durante la espera y la partida, remapeo rápido manteniendo START | recomp/patches/0109-netplay-names-pad-test-remap.patch y recomp/devices/kofxi_net_lobby.cpp (clean_name, put_name/get_name) |
+| Nombres y marcador bajo CHALLENGER en la pelea y en la fila de CREDIT(S) en las demás pantallas; FPS y red abajo a la derecha; aviso de salida que no se corta; glifo «\|» en la fuente | recomp/patches/0110-netplay-names-top-info-bottom-right.patch (incluye render/src/overlay.cpp, agregado a los archivos parcheados en recomp/CMakeLists.txt) |
+| «\|» tomado del texto que escribe Windows (SDL_EVENT_TEXT_INPUT), sin depender de la distribución del teclado | recomp/patches/0111-typed-pipe-from-text-input.patch |
+| Página NETPLAY › OVERLAY (nombres F7, marcador, FPS + red F10, detalle simple/completo), audio mudo durante el arranque rápido y diagnóstico de los primeros 8 s | recomp/patches/0112-netplay-overlay-options.patch |
+| Orden de cuadro de baja latencia (presentar apenas termina el cuadro, esperar el ritmo antes de leer los controles), opción SYSTEM › INPUT LAG (LOW/CLASSIC, clave low_latency) y medición control→pantalla cada 30 s | recomp/patches/0113-low-latency-frame-order.patch |
+| Ajuste fino del ritmo del audio (hasta -2 % / +0,5 % con SDL_SetAudioStreamFrequencyRatio, KOFXI_AUDIO_DRC=0 lo apaga), cola de menos de 64 muestras tomada como vacía, audio mudo en red hasta alinear la sesión | recomp/patches/0114-audio-drc-net-align-mute.patch |
+| Prueba de lag interno (KOFXI_LAGTEST=1, sin red): por cada golpe de P1 simula 12 cuadros con y sin la pulsación desde el cuadro anterior y anota en startup.log en qué cuadro el juego lee el mando y en cuál cambia la imagen | recomp/devices/kofxi_idle.cpp (LagTest), recomp/devices/aw_pad.cpp (g_kofxi_lag_watch) y recomp/patches/0115-lagtest-render-hook.patch |
+| Run-ahead sin red (SYSTEM › RUN-AHEAD, OFF/1/2, clave run_ahead): guardar, simular N cuadros sin sonido, dibujar y presentar solo el último, volver; seguro automático por trabajo por cuadro | recomp/devices/kofxi_idle.cpp (RunAhead) y recomp/patches/0116-run-ahead-menu-and-present.patch |
+| Dibujo sin esperar a la GPU: el render ya no espera su cerca; se espera al empezar el siguiente o cuando la CPU lee los píxeles (contador, nombres, menús) | recomp/patches/0117-offscreen-async-readback.patch y 0116 (source_px en present_draw) |
+| Bloque 0x8c064746 de la tabla de saltos de 0x8c064470 (antes corría en el intérprete de respaldo) | recomp/games/kofxi/kofxi.toml ([functions] extra) |
+| Alineación por rondas al inicio de la sesión (el PC adelantado espera lo medido, se vuelve a medir tras 30 cuadros, hasta 4 rondas) y retraso AUTO 1 con ping bajo 20 ms | recomp/devices/kofxi_net.cpp (bloque align_ en el evento de avance, kofxi_net_audio_muted) y recomp/devices/kofxi_net_lobby.cpp (kofxi_net_suggest_delay) |
+| Equipos de cada pelea, victorias versus confirmadas 20 cuadros después del KO, marcador final, escena de pelea y lados para el indicador | recomp/devices/kofxi_net.cpp (bloque de escena en el evento de avance) y recomp/devices/versus.cpp (kofxi_team_ids, kofxi_char_name) |
 | Re-simulación del rollback: DSP continuo y mezcla silenciosa | recomp/patches/0098-rollback-resim-host-skip.patch, recomp/patches/0099-dsp-skip-and-nonlocal-count.patch y recomp/devices/kofxi_state.cpp |
 | Camino rápido del ARM7 de sonido | recomp/patches/0100-arm7-fast-path-and-quiet-mix.patch |
 

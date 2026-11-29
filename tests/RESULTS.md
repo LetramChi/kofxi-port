@@ -1,4 +1,103 @@
-# KOF XI Fase 9.0 · Resultados
+# KOF XI Fase 9.6 · Resultados
+
+## Fase 9.6: lag interno del juego, run-ahead sin red y dibujo sin esperar a la GPU
+
+Mismos equipos (LC con RTX 3070 Ti, Acer con Iris Xe), sin red.
+
+| Prueba (versión final) | Resultado |
+|---|---|
+| Lag interno (KOFXI_LAGTEST=1, 315 golpes LP/LK/HP/HK/E) | El juego lee el mando en el primer cuadro posible en todos los golpes. En el 79 % de los golpes con respuesta, dibuja el cambio 2 cuadros después de leerlo (el 3 % lo dibuja 1 cuadro después). La placa lo muestra un cuadro más tarde (doble búfer); este port muestra cada dibujo de inmediato. |
+| Trabajo por cuadro sin run-ahead | LC 7,3 → 5,7 ms y Acer 4,6 ms tras quitar la espera a la GPU (antes cada dibujo esperaba ~2,3 ms). |
+| Run-ahead 1 | LC 9,4–9,9 ms, Acer 5,8–10,3 ms por cuadro; sin bajadas automáticas. |
+| Run-ahead 2 | LC 11,4–12,3 ms, Acer 6,8–10,6 ms por cuadro; sin bajadas automáticas. |
+| Audio | LC: 0 cortes. Acer: 8 cortes breves en 5,5 min con run-ahead, en tirones sueltos de 60–230 ms. |
+
+**Errores encontrados en las pruebas y corregidos en esta fase.**
+
+- La primera medición partía del cuadro en que se detecta la pulsación, cuando el juego ya la había leído (64 % de mediciones sin cambio); ahora parte del cuadro anterior.
+- El seguro automático contaba cuadros tarde y un solo tirón bajaba el run-ahead para siempre; ahora mide el trabajo por cuadro en ventanas de 2 s y vuelve a subir tras 30 s limpios.
+- La ráfaga dibujaba dos cuadros y uno de ellos el equivocado (pensado para el doble búfer de la placa).
+- La ventana pedía los píxeles en cada cuadro y la espera a la GPU solo cambiaba de lugar.
+
+**Pendiente.** Tirones sueltos con run-ahead en el Acer (cortes breves de audio). Juego por internet sin VPN. Revancha rápida como regla del anfitrión. Texto nítido a la resolución de la ventana.
+
+SHA-256 del EXE distribuido: **5b0fd90734ee0ec5a27398ed87c4bde82d5d5797229abe875624497a901ba80d**.
+
+
+
+## Fase 9.5: latencia, retraso 1 en LAN y audio estable en red
+
+Mismos equipos y red (LC con RTX 3070 Ti como anfitrión, Acer con Iris Xe como invitado), rollback máximo 6. Todas las sesiones terminaron con la comprobación de sincronía sin diferencias.
+
+| Prueba (versión final) | Resultado |
+|---|---|
+| Latencia del programa (control leído → imagen entregada a la pantalla) | LOW: 5–7 ms promedio en los dos PCs, sin red y en red (picos de 9–18 ms). CLASSIC (orden anterior): 16,8–17,0 ms. Unos 11 ms menos por cuadro. La GPU no acumula cuadros en cola (espera 0,0 ms). |
+| Retraso AUTO en la red de la casa | Ping 5 ms → retraso 1 (antes 2): 16 ms menos. Entre 0 y 8 rollbacks por partida, de 1–2 cuadros, de 2–5 ms cada uno. |
+| Alineación al inicio | La sesión parte con un PC 4–6 cuadros adelantado. Antes lo corregía alargando cuadros 8 s (674 cuadros alargados y cortes de audio en ese PC). Ahora, en 2 rondas (6 + 5 cuadros de espera), queda alineada en el cuadro 101 (1,7 s); 1 cuadro alargado en toda la partida. |
+| Audio en red | 0 cortes en los dos PCs. Cola mínima durante el juego 2317–2457 muestras (~53 ms de 60). El ajuste fino de ritmo no pasó de -0,82 % y estuvo sobre 0,5 % el 0–0,4 % del tiempo. |
+
+**Errores encontrados en las pruebas y corregidos en esta fase.**
+
+- Cada cuadro terminado esperaba el turno del siguiente (~11 ms) antes de salir a la pantalla.
+- El PC adelantado se quedaba sin audio mientras alargaba cuadros al empezar.
+- Una espera única al inicio se quedaba corta o se pasaba (el desfase no cambia en la misma medida que la espera); ahora va por rondas.
+- Con el ajuste de ritmo activo, SDL deja 7 muestras en la cola y nunca llega a 0: el sonido volvía sin colchón tras un tramo mudo.
+
+**Pendiente.** Juego por internet sin VPN (servidor de encuentro, códigos de partida, conexión directa). Run-ahead sin red. Revancha rápida como regla del anfitrión. Texto nítido a la resolución de la ventana.
+
+SHA-256 del EXE distribuido: **6493472a378e50371a931faff7fabcc62df87da7b11f79abcd896fa5ae9df941**.
+
+
+## Fase 9.4: nombres, marcador, overlay y remapeo rápido
+
+Mismos equipos y red que la 9.3 (anfitrión e invitado alternados entre el LC con RTX 3070 Ti y el Acer con Iris Xe), retraso 2 y rollback máximo 6. Todas las sesiones terminaron con la comprobación de sincronía sin diferencias.
+
+| Prueba (versión final) | Resultado |
+|---|---|
+| Nombres | "SDX \| LETRAM CHI MARTEL" (23 caracteres con «\|») y "LAPTOP-VALELUZ" llegaron completos en la sala, el registro y la pantalla de los dos PCs. |
+| Marcador | Sesión de 13 min: P1 1 - 2 P2, igual en los dos PCs. Las peleas contra la CPU no sumaron y las de un nuevo retador sí. |
+| Indicadores en pantalla | Nombres bajo CHALLENGER en la pelea, en la fila de CREDIT(S) en selección, orden, victoria y continuar; contra la CPU el nombre del lado con puntaje baja. F7 y F10 independientes; las opciones de OVERLAY se guardan. |
+| Remapeo rápido | Manteniendo START 2 s en TEST CONTROLLER, también durante la partida. |
+| Sonido al llegar a la selección | Primera conexión: de 23–27 cortes a 0 (el arranque rápido ya no manda audio a pedazos). Al empezar, el PC que va adelantado puede tener 1–2 cortes breves mientras alarga cuadros para emparejarse. |
+
+**Errores encontrados en las pruebas y corregidos en esta fase.**
+
+- Los equipos se repetían en el registro al terminar cada pelea.
+- La barra «\|» no se escribía con el teclado latinoamericano; ahora se toma el carácter que escribe Windows.
+- Contra la CPU, el nombre tapaba el puntaje y "BEAT BY".
+- El aviso de salida se cortaba con nombres largos.
+- La línea de detalle completo tapaba la barra de poder de P2.
+- El arranque rápido de la primera conexión dibujaba 1 de cada 20 cuadros y su audio llegaba a pedazos.
+
+**Pendiente.** Revancha rápida como regla del anfitrión. Texto nítido a la resolución de la ventana. Los 1–2 cortes de audio del PC adelantado al empezar la sesión.
+
+SHA-256 del EXE distribuido: **5b78631ea1666c98d35d47bab1db2ee13a8ca7cc6b2267641dddfe5947afe240**.
+
+
+## Fases 9.1–9.3: desconexiones, conexión fácil y estado de arranque
+
+Mismos equipos que la 9.0 (anfitrión con RTX 3070 Ti, invitado con Iris Xe), red de casa, retraso 2 y rollback máximo 6. Todas las sesiones de esta fase terminaron con la comprobación de sincronía sin diferencias.
+
+| Prueba (versión final) | Resultado |
+|---|---|
+| Primera conexión (sin estado guardado) | Arranque automático hasta la selección en 6,1 s (anfitrión) y 6,9 s (invitado), con 2 créditos que los dos START dejaron en 0. Los dos PCs guardaron el mismo estado (huella 257c0e9f4c6fd521). |
+| Conexiones siguientes | Estado cargado en 32–35 ms en vez del arranque; selección con 0 créditos y sin personajes elegidos. |
+| Partida tras cargar el estado | 17.167 cuadros: 3 rollbacks, 0,20 s de esperas, adelanto promedio de 0,28 cuadros. |
+| Reglas de arcade | El perdedor quedó como CPU, entró con COIN + START y el contador bajó de 1 a 0. |
+| Desconexión y vuelta | El aviso apareció en los dos PCs; al volver a conectar, el puerto UDP 7000 quedó libre. |
+
+**Errores encontrados en las pruebas y corregidos en esta fase.**
+
+- Tras una desconexión, el juego relanzado heredaba el socket de GekkoNet y no podía abrir el puerto UDP 7000. Ahora el relanzamiento no hereda handles y el socket de la sala tampoco es heredable.
+- El arranque metía una sola moneda (los créditos de KOF XI son comunes a los dos lados): el jugador 1 entraba solo y el reloj le elegía el equipo. Ahora entran los dos con START en el mismo cuadro y la selección empieza sin personajes elegidos.
+- Las pausas del propio PC se informaban como "reconectado".
+- El estado de arranque no coincidía entre PCs: copiaba punteros del proceso y bytes de relleno. Ahora los punteros se anulan, la huella ignora el relleno y la clave ya no depende de console.bin, que cambia al jugar.
+- Después de cargar el estado, el juego corría sin freno: el anfitrión iba 8 cuadros adelantado y esperaba al invitado 76–80 s por sesión (parche 0107).
+- El estado guardaba los créditos sobrantes de jugar offline. Fijarlos exige escribir las monedas, los créditos y la bandera de "hay crédito" del gestor de monedas del juego; con solo las copias, el juego los reponía, y con la bandera mal puesta, START no respondía.
+
+**Pendiente.** Solo se probó en red local. Windows Defender puede marcar el EXE (sin firma) como Bearfoos.B!ml; ver el README.
+
+SHA-256 del EXE distribuido: **7b46a4539ef59f76bda2947b7fc3c2345d1c5bc6856d4e264bdcfeae1d0becff**.
 
 ## Fase 9.0: juego en red LAN (beta)
 
