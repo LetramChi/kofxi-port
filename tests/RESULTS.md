@@ -1,4 +1,30 @@
-# KOF XI Fase 9.3 · Resultados
+# KOF XI Fase 9.4 · Resultados
+
+## Fase 9.4: nombres, marcador, overlay y remapeo rápido
+
+Mismos equipos y red que la 9.3 (anfitrión e invitado alternados entre el LC con RTX 3070 Ti y el Acer con Iris Xe), retraso 2 y rollback máximo 6. Todas las sesiones terminaron con la comprobación de sincronía sin diferencias.
+
+| Prueba (versión final) | Resultado |
+|---|---|
+| Nombres | "SDX \| LETRAM CHI MARTEL" (23 caracteres con «\|») y "LAPTOP-VALELUZ" llegaron completos en la sala, el registro y la pantalla de los dos PCs. |
+| Marcador | Sesión de 13 min: P1 1 - 2 P2, igual en los dos PCs. Las peleas contra la CPU no sumaron y las de un nuevo retador sí. |
+| Indicadores en pantalla | Nombres bajo CHALLENGER en la pelea, en la fila de CREDIT(S) en selección, orden, victoria y continuar; contra la CPU el nombre del lado con puntaje baja. F7 y F10 independientes; las opciones de OVERLAY se guardan. |
+| Remapeo rápido | Manteniendo START 2 s en TEST CONTROLLER, también durante la partida. |
+| Sonido al llegar a la selección | Primera conexión: de 23–27 cortes a 0 (el arranque rápido ya no manda audio a pedazos). Al empezar, el PC que va adelantado puede tener 1–2 cortes breves mientras alarga cuadros para emparejarse. |
+
+**Errores encontrados en las pruebas y corregidos en esta fase.**
+
+- Los equipos se repetían en el registro al terminar cada pelea.
+- La barra «\|» no se escribía con el teclado latinoamericano; ahora se toma el carácter que escribe Windows.
+- Contra la CPU, el nombre tapaba el puntaje y "BEAT BY".
+- El aviso de salida se cortaba con nombres largos.
+- La línea de detalle completo tapaba la barra de poder de P2.
+- El arranque rápido de la primera conexión dibujaba 1 de cada 20 cuadros y su audio llegaba a pedazos.
+
+**Pendiente.** Revancha rápida como regla del anfitrión. Texto nítido a la resolución de la ventana. Los 1–2 cortes de audio del PC adelantado al empezar la sesión.
+
+SHA-256 del EXE distribuido: **5b78631ea1666c98d35d47bab1db2ee13a8ca7cc6b2267641dddfe5947afe240**.
+
 
 ## Fases 9.1–9.3: desconexiones, conexión fácil y estado de arranque
 

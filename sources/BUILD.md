@@ -1,6 +1,6 @@
-# Compilar KOF XI 9.3 para Windows x64
+# Compilar KOF XI 9.4 para Windows x64
 
-Extrae **kofxi-port-source.zip**. La carpeta **kofxi-port** contiene el proyecto del juego, el código de DreamRecomp y libchdr, la serie de parches hasta 0108, el código de los cambios de Windows y GekkoNet (rollback en red, en third_party/GekkoNet con asio y zpp_bits). El directorio recomp/games/kofxi conserva el TOML completo del traductor, los 4.313 puntos de entrada adicionales y symbols.tsv. El TOML distribuido para jugar conserva únicamente las opciones y los datos de arranque.
+Extrae **kofxi-port-source.zip**. La carpeta **kofxi-port** contiene el proyecto del juego, el código de DreamRecomp y libchdr, la serie de parches hasta 0112, el código de los cambios de Windows y GekkoNet (rollback en red, en third_party/GekkoNet con asio y zpp_bits). El directorio recomp/games/kofxi conserva el TOML completo del traductor, los 4.313 puntos de entrada adicionales y symbols.tsv. El TOML distribuido para jugar conserva únicamente las opciones y los datos de arranque.
 
 ## Requisitos
 
@@ -58,6 +58,11 @@ cmake --build build/windows --target kofxi_boot --parallel 4
 | Arranque en red: 2 créditos (monedas, créditos y bandera del gestor de monedas en 0x8C38C542/544/546), START simultáneo y moneda de respaldo | recomp/devices/kofxi_net.cpp (prefix_step) y recomp/devices/versus.cpp (kofxi_autojoin_step) |
 | Indicadores en pantalla a la mitad de tamaño; F10 oculta también la línea de red | recomp/patches/0108-netplay-hud-smaller-f10.patch |
 | Relanzar sin heredar el puerto UDP (CreateProcessW sin herencia de handles) | recomp/devices/kofxi_restart.cpp |
+| Nombre del jugador (fila NAME, hasta 24 caracteres, en la sala con protocolo 5), TEST CONTROLLER durante la espera y la partida, remapeo rápido manteniendo START | recomp/patches/0109-netplay-names-pad-test-remap.patch y recomp/devices/kofxi_net_lobby.cpp (clean_name, put_name/get_name) |
+| Nombres y marcador bajo CHALLENGER en la pelea y en la fila de CREDIT(S) en las demás pantallas; FPS y red abajo a la derecha; aviso de salida que no se corta; glifo «\|» en la fuente | recomp/patches/0110-netplay-names-top-info-bottom-right.patch (incluye render/src/overlay.cpp, agregado a los archivos parcheados en recomp/CMakeLists.txt) |
+| «\|» tomado del texto que escribe Windows (SDL_EVENT_TEXT_INPUT), sin depender de la distribución del teclado | recomp/patches/0111-typed-pipe-from-text-input.patch |
+| Página NETPLAY › OVERLAY (nombres F7, marcador, FPS + red F10, detalle simple/completo), audio mudo durante el arranque rápido y diagnóstico de los primeros 8 s | recomp/patches/0112-netplay-overlay-options.patch |
+| Equipos de cada pelea, victorias versus confirmadas 20 cuadros después del KO, marcador final, escena de pelea y lados para el indicador | recomp/devices/kofxi_net.cpp (bloque de escena en el evento de avance) y recomp/devices/versus.cpp (kofxi_team_ids, kofxi_char_name) |
 | Re-simulación del rollback: DSP continuo y mezcla silenciosa | recomp/patches/0098-rollback-resim-host-skip.patch, recomp/patches/0099-dsp-skip-and-nonlocal-count.patch y recomp/devices/kofxi_state.cpp |
 | Camino rápido del ARM7 de sonido | recomp/patches/0100-arm7-fast-path-and-quiet-mix.patch |
 
