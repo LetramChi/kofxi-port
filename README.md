@@ -1,5 +1,7 @@
 # KOF XI Atomiswave for Windows x64
 
+**Download:** the ready-to-play ZIP of each version is on the [Releases](https://github.com/LetramChi/kofxi-win/releases/latest) page. Unzip it, then follow **Preparation** below with your own `kofxi.zip`. To update an existing installation, replacing **kofxi_boot.exe** is enough.
+
 Open **kofxi_boot.exe** in the root of the game folder, next to **SDL3.dll**, **libc++.dll**, and **libunwind.dll**. The game uses Vulkan and boots into the original arcade flow. Player 2 can join by inserting a coin and pressing Start.
 
 ## Game Menu
@@ -80,14 +82,7 @@ A grey line at the bottom right, between CREDIT(S) and the P2 power gauge, shows
 
 **Save memories.** The guest plays with a copy of the host's save memories in **saves_red**. Your own **saves** folder is never changed by netplay, and nothing played online is saved.
 
-**Script alternative.** **jugar_red.ps1** starts the same session from PowerShell and prints the connection messages:
-
-~~~powershell
-powershell -ExecutionPolicy Bypass -File .\jugar_red.ps1 -Anfitrion              # host, player 1
-powershell -ExecutionPolicy Bypass -File .\jugar_red.ps1 -Invitado 192.168.1.20  # guest, player 2
-~~~
-
-**Reports.** Each session writes a log, the confirmed inputs and a per-frame memory trace to **logs/red** with the date and time in the name (about 1 MB every 10 minutes). The log records both players' names and IPs, each fight's teams, every versus win and the final score. If you get a desync, send the `.log`, `.inputs` and `.trace` files from both PCs. **diagnostics/repetir_sesion.ps1** replays a recorded session offline to check it.
+**Reports.** Each session writes a log, the confirmed inputs and a per-frame memory trace to **logs/red** with the date and time in the name (about 1 MB every 10 minutes). The log records both players' names and IPs, each fight's teams, every versus win and the final score. If you get a desync, send the `.log`, `.inputs` and `.trace` files from both PCs.
 
 ## Preparation
 
@@ -110,7 +105,7 @@ py -3 tools/prepare.py --roms "D:/Arcade/roms/kofxi.zip" --guardados "D:/Arcade/
 | `overlays/` | PNG bezels/frames. The configuration selects one by its path. |
 | `logs/` | Last session report and startup messages. Netplay sessions are kept in `logs/red`. |
 | `sources/` | Buildable source code, recompiler data, and instructions in `BUILD.md`. |
-| `diagnostics/` and `tests/` | Combat test using a copy of the profile, results for this release, and menu screenshots. |
+| `tests/RESULTS.md` | Results for this release (the repository also has the menu screenshots). |
 
 After the preparer displays **Preparacion completada** (Preparation complete), launch the game and verify your unlocks. You can archive **roms/kofxi.zip**, the BIOS, and the original **nvram** copies outside the kit. If you use Flycast or other games with those files, keep the copy they use.
 
