@@ -1,4 +1,6 @@
-# Compilar KOF XI 9.6 para Windows x64
+# Compilar KOF XI 9.6 en Windows x64
+
+Esta guía es para Windows. La versión para macOS está en desarrollo y tendrá su propia guía.
 
 Descarga **kofxi-port-source.zip** de la versión en la página de Releases del repositorio y extráelo. La carpeta **kofxi-port** contiene el proyecto del juego, el código de DreamRecomp y libchdr, la serie de parches hasta 0117, el código de los cambios de Windows y GekkoNet (rollback en red, en third_party/GekkoNet con asio y zpp_bits). El directorio recomp/games/kofxi conserva el TOML completo del traductor, los 4.314 puntos de entrada adicionales y symbols.tsv. El TOML distribuido para jugar conserva únicamente las opciones y los datos de arranque.
 

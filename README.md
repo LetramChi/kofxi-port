@@ -1,8 +1,15 @@
-# KOF XI Atomiswave for Windows x64
+# KOF XI Atomiswave — PC port
 
-**Download:** the ready-to-play ZIP of each version is on the [Releases](https://github.com/LetramChi/kofxi-win/releases/latest) page. Unzip it, then follow **Preparation** below with your own `kofxi.zip`. To update an existing installation, replacing **kofxi_boot.exe** is enough.
+Native port of The King of Fighters XI (Atomiswave), recompiled with DreamRecomp, with rollback netplay (GekkoNet).
 
-Open **kofxi_boot.exe** in the root of the game folder, next to **SDL3.dll**, **libc++.dll**, and **libunwind.dll**. The game uses Vulkan and boots into the original arcade flow. Player 2 can join by inserting a coin and pressing Start.
+| Platform | Status |
+|---|---|
+| Windows x64 | Available |
+| macOS | In development |
+
+**Download:** the ready-to-play ZIP of each version is on the [Releases](https://github.com/LetramChi/kofxi-port/releases/latest) page. Unzip it, then follow **Preparation** below with your own `kofxi.zip`. To update an existing installation, replacing **kofxi_boot.exe** is enough.
+
+On Windows, open **kofxi_boot.exe** in the root of the game folder, next to **SDL3.dll**, **libc++.dll**, and **libunwind.dll**. The game uses Vulkan and boots into the original arcade flow. Player 2 can join by inserting a coin and pressing Start.
 
 ## Game Menu
 
@@ -58,7 +65,7 @@ Two PCs on the same home network can play a versus match with rollback netcode (
 3. If no game is listed, type the host's IP in **Host IP** and choose **CONNECT**. To find it, run `ipconfig` in PowerShell on the host and look for the IPv4 address (for example `192.168.1.20`). On the keyboard, type the digits and dots, or press **Ctrl+V** to paste a copied IP. On a gamepad, press the bottom button on Host IP, change each character with Up/Down, move with Left/Right and press the bottom button again to finish. The last hosts you connected to appear under **RECENT**, with their name and IP.
 4. The host sends its save memories to the guest and both games restart in netplay mode at the versus character select. The host is player 1 and the guest is player 2.
 
-The first time, Windows Firewall may ask for permission: allow **private networks**. Netplay uses UDP port **7000** on both PCs. If they cannot see each other, both PCs must be on the same network (the first three numbers of the IP must match, for example `192.168.1.x`).
+On Windows, the first time, Windows Firewall may ask for permission: allow **private networks**. Netplay uses UDP port **7000** on both PCs. If they cannot see each other, both PCs must be on the same network (the first three numbers of the IP must match, for example `192.168.1.x`).
 
 | Option | Meaning |
 |---|---|
@@ -78,7 +85,7 @@ A grey line at the bottom right, between CREDIT(S) and the P2 power gauge, shows
 
 **Disconnections.** A large notice appears when the connection becomes unstable (**CONNECTION UNSTABLE, RECONNECTING**), when it recovers (**CONNECTION RESTORED**) and when the session ends (**<NAME> LEFT THE MATCH**, **<NAME> CLOSED THE GAME** or **CONNECTION LOST**). After the session ends, **Enter** or **A** continues offline and **F2** opens the menu. **DESYNC DETECTED** appears if the two games ever drift apart. A short pause on your own PC (for example loading a window) is not reported as a network problem.
 
-**Windows Defender.** Some versions of Defender report `kofxi_boot.exe` as `Trojan:Win32/Bearfoos.B!ml` and delete it. The `!ml` suffix means a machine-learning guess, not a known virus: the EXE is not signed and opens network sockets. If it happens, restore the file from **Protection history** and add the game folder as an exclusion in **Virus & threat protection → Manage settings → Exclusions**.
+**Windows Defender (Windows only).** Some versions of Defender report `kofxi_boot.exe` as `Trojan:Win32/Bearfoos.B!ml` and delete it. The `!ml` suffix means a machine-learning guess, not a known virus: the EXE is not signed and opens network sockets. If it happens, restore the file from **Protection history** and add the game folder as an exclusion in **Virus & threat protection → Manage settings → Exclusions**.
 
 **Save memories.** The guest plays with a copy of the host's save memories in **saves_red**. Your own **saves** folder is never changed by netplay, and nothing played online is saved.
 
