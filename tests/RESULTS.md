@@ -1,4 +1,29 @@
-# KOF XI Fase 9.5 · Resultados
+# KOF XI Fase 9.6 · Resultados
+
+## Fase 9.6: lag interno del juego, run-ahead sin red y dibujo sin esperar a la GPU
+
+Mismos equipos (LC con RTX 3070 Ti, Acer con Iris Xe), sin red.
+
+| Prueba (versión final) | Resultado |
+|---|---|
+| Lag interno (KOFXI_LAGTEST=1, 315 golpes LP/LK/HP/HK/E) | El juego lee el mando en el primer cuadro posible en todos los golpes. En el 79 % de los golpes con respuesta, dibuja el cambio 2 cuadros después de leerlo (el 3 % lo dibuja 1 cuadro después). La placa lo muestra un cuadro más tarde (doble búfer); este port muestra cada dibujo de inmediato. |
+| Trabajo por cuadro sin run-ahead | LC 7,3 → 5,7 ms y Acer 4,6 ms tras quitar la espera a la GPU (antes cada dibujo esperaba ~2,3 ms). |
+| Run-ahead 1 | LC 9,4–9,9 ms, Acer 5,8–10,3 ms por cuadro; sin bajadas automáticas. |
+| Run-ahead 2 | LC 11,4–12,3 ms, Acer 6,8–10,6 ms por cuadro; sin bajadas automáticas. |
+| Audio | LC: 0 cortes. Acer: 8 cortes breves en 5,5 min con run-ahead, en tirones sueltos de 60–230 ms. |
+
+**Errores encontrados en las pruebas y corregidos en esta fase.**
+
+- La primera medición partía del cuadro en que se detecta la pulsación, cuando el juego ya la había leído (64 % de mediciones sin cambio); ahora parte del cuadro anterior.
+- El seguro automático contaba cuadros tarde y un solo tirón bajaba el run-ahead para siempre; ahora mide el trabajo por cuadro en ventanas de 2 s y vuelve a subir tras 30 s limpios.
+- La ráfaga dibujaba dos cuadros y uno de ellos el equivocado (pensado para el doble búfer de la placa).
+- La ventana pedía los píxeles en cada cuadro y la espera a la GPU solo cambiaba de lugar.
+
+**Pendiente.** Tirones sueltos con run-ahead en el Acer (cortes breves de audio). Juego por internet sin VPN. Revancha rápida como regla del anfitrión. Texto nítido a la resolución de la ventana.
+
+SHA-256 del EXE distribuido: **5b0fd90734ee0ec5a27398ed87c4bde82d5d5797229abe875624497a901ba80d**.
+
+
 
 ## Fase 9.5: latencia, retraso 1 en LAN y audio estable en red
 

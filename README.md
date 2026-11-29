@@ -9,7 +9,7 @@ Open **kofxi_boot.exe** in the root of the game folder, next to **SDL3.dll**, **
 | Entry | Functions |
 |---|---|
 | Resume Game | Closes the menu and returns to the game. The cursor starts here, so **F2** then **Enter** resumes at once. |
-| System | Display mode, scale, filter, textures, presentation (vsync), **Input Lag** (low / classic), **GPU** (auto / integrated / dedicated), **overlay** on/off, FPS counter, and master volume. |
+| System | Display mode, scale, filter, textures, presentation (vsync), **Input Lag** (low / classic), **Run-Ahead** (off / 1 / 2 frames, offline only), **GPU** (auto / integrated / dedicated), **overlay** on/off, FPS counter, and master volume. |
 | Controllers | Choose P1 or P2 and keyboard or gamepad. Remap buttons (listed as Start, Coin, A–E, directions, Service, Test), adjust the deadzone, and reset bindings. The KEYBOARD page only accepts keys and the GAMEPAD page only accepts buttons and sticks. |
 | Cheats | Game rules at the top (all bosses, duplicate characters, stage, win limit), then life, super and TAG per player, LDM with any character, CPU STOP, round time, TIME STOP, and JUDGEMENT. |
 | Netplay | Play against another PC over the local network (beta). See **Netplay** below. |
@@ -135,5 +135,7 @@ The long **[functions]** list and **symbols.tsv** are located in the sources und
 In **F2 → System → Scale**, **1x** uses the internal 640 x 480 resolution even when playing in fullscreen. The port scales the image to fit the monitor. You can check the FPS and relative game speed with **F10**.
 
 **System → Input Lag.** **LOW** (default) shows each frame as soon as the game finishes it and reads the controls just before the next one. In tests the time the program adds between reading the controls and handing the picture to the screen dropped from about 17 ms (**CLASSIC**, the previous order) to 5–7 ms, on both test PCs and in netplay. CLASSIC is kept for comparison. Every 30 s **startup.log** writes a `latencia:` line with the average and the peak.
+
+**System → Run-Ahead** (offline only; it switches itself off in netplay). KOF XI draws the result of a button press two frames after it reads it; this port already shows each drawing at once, without the extra frame the board's double buffering adds. Run-ahead removes those two frames too: every frame the game is saved, run 1 or 2 frames further with the same input (silently), the last one is shown and the game goes back. **1 FRAME** removes 16 ms, **2 FRAMES** 33 ms; a few moves that respond one frame earlier skip their first animation frame with 2. It costs emulating 1 or 2 extra frames per frame (no extra drawing). Off by default. If the PC cannot keep up (more than 20% of frames over 16.7 ms in 2 s), it lowers itself one step and goes back up after 30 s without trouble; startup.log records each change. Measured work per frame (limit 16.7 ms): 4.6–5.7 ms without run-ahead, 6–10 ms with 1 and 7–12 ms with 2 on the two test PCs.
 
 On laptops with two GPUs, **System → GPU** chooses the integrated or dedicated one (the `KOFXI_GPU` environment variable, `integrada` or `dedicada`, overrides it for one session). At 640 x 480 the game is limited by the CPU, not the GPU: an integrated Radeon 680M runs it as fast as an RTX 3070 Ti. Results for this release are in **tests/RESULTS.md**.
