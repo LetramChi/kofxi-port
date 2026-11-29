@@ -1,6 +1,6 @@
-# Compilar KOF XI 9.4 para Windows x64
+# Compilar KOF XI 9.5 para Windows x64
 
-Extrae **kofxi-port-source.zip**. La carpeta **kofxi-port** contiene el proyecto del juego, el código de DreamRecomp y libchdr, la serie de parches hasta 0112, el código de los cambios de Windows y GekkoNet (rollback en red, en third_party/GekkoNet con asio y zpp_bits). El directorio recomp/games/kofxi conserva el TOML completo del traductor, los 4.313 puntos de entrada adicionales y symbols.tsv. El TOML distribuido para jugar conserva únicamente las opciones y los datos de arranque.
+Extrae **kofxi-port-source.zip**. La carpeta **kofxi-port** contiene el proyecto del juego, el código de DreamRecomp y libchdr, la serie de parches hasta 0114, el código de los cambios de Windows y GekkoNet (rollback en red, en third_party/GekkoNet con asio y zpp_bits). El directorio recomp/games/kofxi conserva el TOML completo del traductor, los 4.313 puntos de entrada adicionales y symbols.tsv. El TOML distribuido para jugar conserva únicamente las opciones y los datos de arranque.
 
 ## Requisitos
 
@@ -62,6 +62,9 @@ cmake --build build/windows --target kofxi_boot --parallel 4
 | Nombres y marcador bajo CHALLENGER en la pelea y en la fila de CREDIT(S) en las demás pantallas; FPS y red abajo a la derecha; aviso de salida que no se corta; glifo «\|» en la fuente | recomp/patches/0110-netplay-names-top-info-bottom-right.patch (incluye render/src/overlay.cpp, agregado a los archivos parcheados en recomp/CMakeLists.txt) |
 | «\|» tomado del texto que escribe Windows (SDL_EVENT_TEXT_INPUT), sin depender de la distribución del teclado | recomp/patches/0111-typed-pipe-from-text-input.patch |
 | Página NETPLAY › OVERLAY (nombres F7, marcador, FPS + red F10, detalle simple/completo), audio mudo durante el arranque rápido y diagnóstico de los primeros 8 s | recomp/patches/0112-netplay-overlay-options.patch |
+| Orden de cuadro de baja latencia (presentar apenas termina el cuadro, esperar el ritmo antes de leer los controles), opción SYSTEM › INPUT LAG (LOW/CLASSIC, clave low_latency) y medición control→pantalla cada 30 s | recomp/patches/0113-low-latency-frame-order.patch |
+| Ajuste fino del ritmo del audio (hasta -2 % / +0,5 % con SDL_SetAudioStreamFrequencyRatio, KOFXI_AUDIO_DRC=0 lo apaga), cola de menos de 64 muestras tomada como vacía, audio mudo en red hasta alinear la sesión | recomp/patches/0114-audio-drc-net-align-mute.patch |
+| Alineación por rondas al inicio de la sesión (el PC adelantado espera lo medido, se vuelve a medir tras 30 cuadros, hasta 4 rondas) y retraso AUTO 1 con ping bajo 20 ms | recomp/devices/kofxi_net.cpp (bloque align_ en el evento de avance, kofxi_net_audio_muted) y recomp/devices/kofxi_net_lobby.cpp (kofxi_net_suggest_delay) |
 | Equipos de cada pelea, victorias versus confirmadas 20 cuadros después del KO, marcador final, escena de pelea y lados para el indicador | recomp/devices/kofxi_net.cpp (bloque de escena en el evento de avance) y recomp/devices/versus.cpp (kofxi_team_ids, kofxi_char_name) |
 | Re-simulación del rollback: DSP continuo y mezcla silenciosa | recomp/patches/0098-rollback-resim-host-skip.patch, recomp/patches/0099-dsp-skip-and-nonlocal-count.patch y recomp/devices/kofxi_state.cpp |
 | Camino rápido del ARM7 de sonido | recomp/patches/0100-arm7-fast-path-and-quiet-mix.patch |

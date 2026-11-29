@@ -1,4 +1,27 @@
-# KOF XI Fase 9.4 · Resultados
+# KOF XI Fase 9.5 · Resultados
+
+## Fase 9.5: latencia, retraso 1 en LAN y audio estable en red
+
+Mismos equipos y red (LC con RTX 3070 Ti como anfitrión, Acer con Iris Xe como invitado), rollback máximo 6. Todas las sesiones terminaron con la comprobación de sincronía sin diferencias.
+
+| Prueba (versión final) | Resultado |
+|---|---|
+| Latencia del programa (control leído → imagen entregada a la pantalla) | LOW: 5–7 ms promedio en los dos PCs, sin red y en red (picos de 9–18 ms). CLASSIC (orden anterior): 16,8–17,0 ms. Unos 11 ms menos por cuadro. La GPU no acumula cuadros en cola (espera 0,0 ms). |
+| Retraso AUTO en la red de la casa | Ping 5 ms → retraso 1 (antes 2): 16 ms menos. Entre 0 y 8 rollbacks por partida, de 1–2 cuadros, de 2–5 ms cada uno. |
+| Alineación al inicio | La sesión parte con un PC 4–6 cuadros adelantado. Antes lo corregía alargando cuadros 8 s (674 cuadros alargados y cortes de audio en ese PC). Ahora, en 2 rondas (6 + 5 cuadros de espera), queda alineada en el cuadro 101 (1,7 s); 1 cuadro alargado en toda la partida. |
+| Audio en red | 0 cortes en los dos PCs. Cola mínima durante el juego 2317–2457 muestras (~53 ms de 60). El ajuste fino de ritmo no pasó de -0,82 % y estuvo sobre 0,5 % el 0–0,4 % del tiempo. |
+
+**Errores encontrados en las pruebas y corregidos en esta fase.**
+
+- Cada cuadro terminado esperaba el turno del siguiente (~11 ms) antes de salir a la pantalla.
+- El PC adelantado se quedaba sin audio mientras alargaba cuadros al empezar.
+- Una espera única al inicio se quedaba corta o se pasaba (el desfase no cambia en la misma medida que la espera); ahora va por rondas.
+- Con el ajuste de ritmo activo, SDL deja 7 muestras en la cola y nunca llega a 0: el sonido volvía sin colchón tras un tramo mudo.
+
+**Pendiente.** Juego por internet sin VPN (servidor de encuentro, códigos de partida, conexión directa). Run-ahead sin red. Revancha rápida como regla del anfitrión. Texto nítido a la resolución de la ventana.
+
+SHA-256 del EXE distribuido: **6493472a378e50371a931faff7fabcc62df87da7b11f79abcd896fa5ae9df941**.
+
 
 ## Fase 9.4: nombres, marcador, overlay y remapeo rápido
 

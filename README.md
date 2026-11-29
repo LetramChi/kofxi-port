@@ -9,7 +9,7 @@ Open **kofxi_boot.exe** in the root of the game folder, next to **SDL3.dll**, **
 | Entry | Functions |
 |---|---|
 | Resume Game | Closes the menu and returns to the game. The cursor starts here, so **F2** then **Enter** resumes at once. |
-| System | Display mode, scale, filter, textures, presentation (vsync), **GPU** (auto / integrated / dedicated), **overlay** on/off, FPS counter, and master volume. |
+| System | Display mode, scale, filter, textures, presentation (vsync), **Input Lag** (low / classic), **GPU** (auto / integrated / dedicated), **overlay** on/off, FPS counter, and master volume. |
 | Controllers | Choose P1 or P2 and keyboard or gamepad. Remap buttons (listed as Start, Coin, A–E, directions, Service, Test), adjust the deadzone, and reset bindings. The KEYBOARD page only accepts keys and the GAMEPAD page only accepts buttons and sticks. |
 | Cheats | Game rules at the top (all bosses, duplicate characters, stage, win limit), then life, super and TAG per player, LDM with any character, CPU STOP, round time, TIME STOP, and JUDGEMENT. |
 | Netplay | Play against another PC over the local network (beta). See **Netplay** below. |
@@ -60,7 +60,7 @@ The first time, Windows Firewall may ask for permission: allow **private network
 
 | Option | Meaning |
 |---|---|
-| Input Delay | Frames of input delay, 0–6 or **AUTO** (default 2). Only the host chooses it. AUTO measures the ping before starting and picks the delay from it. 2 hides the latency of a home network so rollback is almost never needed. |
+| Input Delay | Frames of input delay, 0–6 or **AUTO** (default). Only the host chooses it. AUTO measures the ping before starting: on a home network (ping under 20 ms) it picks **1**, and rollback corrects the few inputs that arrive late; over longer distances it adds one frame for every 16 ms of one-way delay. |
 | Max Rollback | Most frames the game may rewind to correct a late input, 4–8 (default 6). Only the host chooses it. |
 | Overlay | Player names **(F7)**, score, FPS + stats **(F10)** and stats detail (simple or full). Saved to config/kofxi.toml. Available before, while waiting and during a session. |
 | Test Controller | Shows the stick and the A–D, E, Start and Coin buttons exactly as netplay sends them. Available before connecting, while the host waits and during a session. **Hold Start for 2 seconds** for a quick remap: press, one by one, A LP, B LK, C HP, D HK, E, Start and Coin. A key goes to your keyboard and a button or stick to your gamepad; if it was on another control it is removed there. **Esc** skips one, **Del** clears the key. It is saved when you finish. Hold Esc to go back. |
@@ -133,5 +133,7 @@ The long **[functions]** list and **symbols.tsv** are located in the sources und
 ## Performance with Vulkan
 
 In **F2 → System → Scale**, **1x** uses the internal 640 x 480 resolution even when playing in fullscreen. The port scales the image to fit the monitor. You can check the FPS and relative game speed with **F10**.
+
+**System → Input Lag.** **LOW** (default) shows each frame as soon as the game finishes it and reads the controls just before the next one. In tests the time the program adds between reading the controls and handing the picture to the screen dropped from about 17 ms (**CLASSIC**, the previous order) to 5–7 ms, on both test PCs and in netplay. CLASSIC is kept for comparison. Every 30 s **startup.log** writes a `latencia:` line with the average and the peak.
 
 On laptops with two GPUs, **System → GPU** chooses the integrated or dedicated one (the `KOFXI_GPU` environment variable, `integrada` or `dedicada`, overrides it for one session). At 640 x 480 the game is limited by the CPU, not the GPU: an integrated Radeon 680M runs it as fast as an RTX 3070 Ti. Results for this release are in **tests/RESULTS.md**.
