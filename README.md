@@ -104,7 +104,7 @@ py -3 tools/prepare.py --roms "D:/Arcade/roms/kofxi.zip" --guardados "D:/Arcade/
 | `saves_red/` | Copy of the host's save memories for the last netplay session. Created by netplay; it can be deleted. |
 | `overlays/` | PNG bezels/frames. The configuration selects one by its path. |
 | `logs/` | Last session report and startup messages. Netplay sessions are kept in `logs/red`. |
-| `sources/` | Buildable source code, recompiler data, and instructions in `BUILD.md`. |
+| `sources/` | Build instructions in `BUILD.md`. The buildable source code of each version (`kofxi-port-source.zip`) is attached to its release. |
 | `tests/RESULTS.md` | Results for this release (the repository also has the menu screenshots). |
 
 After the preparer displays **Preparacion completada** (Preparation complete), launch the game and verify your unlocks. You can archive **roms/kofxi.zip**, the BIOS, and the original **nvram** copies outside the kit. If you use Flycast or other games with those files, keep the copy they use.

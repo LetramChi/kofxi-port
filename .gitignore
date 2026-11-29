@@ -12,4 +12,6 @@ __pycache__/
 /kofxi_boot_*.exe
 /probar_*.ps1
 /jugar_*.ps1
-!/jugar_red.ps1
+# El EXE y el zip de fuentes de cada version se publican en Releases (no en el repositorio).
+/kofxi_boot.exe
+/sources/*.zip
