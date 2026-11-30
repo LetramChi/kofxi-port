@@ -1,3 +1,4 @@
+#include "kofxi_replay.h"
 #include "kofxi_restart.h"
 
 #include <cstdio>
@@ -98,6 +99,7 @@ bool restart_process() {
         return false;
     }
     if (g_before_restart) g_before_restart();
+    kofxi_replay_shutdown(5000);  // fase 11: termina de escribir la ultima repeticion antes de relanzar
     set_restart_count(restart_count() + 1);
     std::fflush(stdout);
     std::fflush(stderr);

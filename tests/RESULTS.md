@@ -1,4 +1,26 @@
-# KOF XI Fase 9.8 · Resultados
+# KOF XI Fase 9.9 · Resultados
+
+## Fase 9.9: repeticiones y todos los personajes en red
+
+LC con RTX 3070 Ti (Asus) y un portátil con Iris Xe (Acer), sin red, en red local y por internet (Santiago–Santiago, dos conexiones distintas).
+
+| Prueba (versión final) | Resultado |
+|---|---|
+| Repeticiones sin red | Cada pelea contra la CPU se grabó sola (4,2–5,9 MB; el estado comprimido queda en 16–22 %). Reproducidas enteras, iguales a lo jugado cuadro por cuadro, y de vuelta al juego donde estaba. Una pelea con ALL BOSSES (4812 cuadros) también. |
+| Controles de la repetición | Pausa, cuadro a cuadro, x2/x4 y "siguiente round" (para justo al empezar el round). Al terminar o al salir se vuelve a la lista con la misma elegida. El historial de botones va centrado bajo el DMG del combo. |
+| Repeticiones en red local | Dos peleas (5493 y 5348 cuadros): los archivos del Asus y del Acer traen exactamente las mismas entradas y resúmenes, y coinciden con el registro de la sesión. Sincronía: 124 y 134 resúmenes, sin diferencias. |
+| Partida por internet | Retraso 3, ping 93–118 ms, 25 500 cuadros, 1 y 22 rollbacks, 213 y 214 resúmenes sin diferencias. Dos peleas versus y una contra la CPU, grabadas en los dos PCs. |
+| Todos los personajes en red | Con los trucos apagados (en red siempre lo están), el invitado eligió a Shion y Jyazu y el anfitrión a Magaki. |
+| Repetición en red reproducida | La segunda pelea por internet (7430 cuadros) se vio entera sin separarse, dos veces. |
+| SAVE REPLAYS | Con ON se guardó la pelea en red; con OFF, en el otro PC, no se guardó nada. |
+| Nombres en red | Siempre arriba, bajo CHALLENGER, en todas las pantallas; F7 los oculta. |
+| Pruebas automáticas | Menú: 15 casos, 122 comprobaciones (página REPLAYS, SAVE REPLAYS y vuelta a la lista). Simulación de repeticiones sin red y en red con el orden de GekkoNet, incluida una entrada alterada a propósito: el aviso aparece en el cuadro siguiente. |
+
+**Errores encontrados y corregidos.** Las repeticiones en red mostraban "OUT OF SYNC FROM 0:00" aunque se reproducían bien: GekkoNet guarda cada cuadro después de jugarlo y la comprobación comparaba con la huella del cuadro siguiente. Las grabadas antes del arreglo sirven igual. El registro contaba como tirones el avance rápido de x2/x4 y "siguiente round"; ya no.
+
+**Pendiente.** Guardar el estado al empezar cada pelea sin red cuesta un tirón de unos 50 ms. Prueba en red del retraso por jugador durante la partida. Run-ahead 2. Relé para redes que bloquean la conexión directa.
+
+SHA-256 del EXE distribuido: **38af22078cfcc4723606230d503f8c50926e1159de3559032ffb16baf25f30e5**.
 
 ## Fase 9.8: preparación sin Python, remapeo rápido, código ordenado y arreglos
 

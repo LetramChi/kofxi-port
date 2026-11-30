@@ -41,6 +41,7 @@ void kofxi_ring_report();  // kofxi_state.cpp
 
 #include "kofxi_input_snap.h"
 #include "kofxi_net.h"
+#include "kofxi_replay.h"
 #include "dream/runtime/memory.h"
 #include "dream/runtime/sh4/abi.h"
 #include "dream/runtime/sh4/ctx.h"
@@ -910,7 +911,8 @@ bool runahead_step() {
         RA.skip_once = false;
         return true;
     }
-    const bool ctx_ok = RA.want > 0 && !kofxi_net_on() && !B.on && !L.on && S.sys && !kofxi_versus_active();
+    const bool ctx_ok = RA.want > 0 && !kofxi_net_on() && !B.on && !L.on && S.sys && !kofxi_versus_active() &&
+                        !kofxi_replay_playing();  // fase 11: la repeticion va sin run-ahead
     if (!ctx_ok) {
         if (RA.running) std::fprintf(stderr, "kofxi run-ahead: apagado\n");
         RA.running = false;
@@ -1175,6 +1177,9 @@ void kofxi_frame_point(Ctx& c, dream::Memory&) {
                 std::fprintf(stderr, "kofxi: memoria de sonido copiada en %s\n", path);
             }
     }
+    // Repeticiones (fase 11): una vez por cuadro real, antes del run-ahead (no en sus cuadros adelantados
+    // ni en la re-entrada tras volver al estado real). Puede cargar un estado y no volver.
+    if (!B.on && !L.on && !RA.skip_once && !RA.resim && S.sys) kofxi_replay_frame_point(*S.sys);
     if (!B.on && lagtest_step()) return;
     if (!B.on && runahead_step()) return;
     if (B.on) {

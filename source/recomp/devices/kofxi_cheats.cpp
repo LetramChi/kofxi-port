@@ -396,7 +396,17 @@ void parse_cheats_env() {
         std::fprintf(stderr, "kofxi cheats: %s\n", describe(g_cheats).c_str());
 }
 
+namespace {
+bool g_replay_lock = false, g_deferred_set = false;
+CheatOptions g_deferred;
+}
+
 void set_cheats(const CheatOptions& options_in) {
+    if (g_replay_lock) {  // fase 11: durante una repeticion
+        g_deferred = options_in;
+        g_deferred_set = true;
+        return;
+    }
     const CheatOptions options = net_mode() ? CheatOptions{} : options_in;
     if (net_mode()) note_net_lock();
     const bool changed = !same_options(g_cheats, options);
@@ -407,6 +417,47 @@ void set_cheats(const CheatOptions& options_in) {
 }
 
 const CheatOptions& cheats() noexcept { return g_cheats; }
+
+namespace {
+bool g_replay_net_rules = false;
+}
+void set_replay_net_rules(bool on) noexcept { g_replay_net_rules = on; }
+
+void set_replay_cheat_lock(bool on) {
+    g_replay_lock = on;
+    if (!on && g_deferred_set) {
+        g_deferred_set = false;
+        set_cheats(g_deferred);
+    }
+}
+
+CheatRuntime cheat_runtime() noexcept {
+    CheatRuntime r;
+    r.options = g_cheats;
+    r.owned[0] = g_dbg_owned0;
+    r.owned[1] = g_dbg_owned1;
+    r.owned[2] = g_dbg_owned2;
+    r.life_prev[0] = g_life_prev[0];
+    r.life_prev[1] = g_life_prev[1];
+    r.damage1_point = g_damage1_point;
+    r.damage1_health = g_damage1_health;
+    r.damage1_armed = g_damage1_armed;
+    r.frame = g_cheat_frame;
+    return r;
+}
+
+void set_cheat_runtime(const CheatRuntime& r) noexcept {
+    g_cheats = r.options;
+    g_dbg_owned0 = r.owned[0];
+    g_dbg_owned1 = r.owned[1];
+    g_dbg_owned2 = r.owned[2];
+    g_life_prev[0] = r.life_prev[0];
+    g_life_prev[1] = r.life_prev[1];
+    g_damage1_point = r.damage1_point;
+    g_damage1_health = r.damage1_health;
+    g_damage1_armed = r.damage1_armed;
+    g_cheat_frame = r.frame;
+}
 
 bool cheats_active() noexcept {
     return g_cheats.health[0] || g_cheats.health[1] || g_cheats.super[0] ||
@@ -420,7 +471,15 @@ bool cheats_active() noexcept {
 void apply_cheats(dream::System& sys) {
     // En red los trucos quedan fuera: escriben en la memoria del juego y desincronizarian a los
     // dos lados si no son identicos (tampoco se atiende el reinicio desde F2).
-    if (net_mode()) return;
+    if (net_mode() || g_replay_net_rules) {
+        // 9.9: en red todos los personajes que el juego desbloquea por tiempo de juego quedan
+        // disponibles, aunque el anfitrion no los tenga (su memoria es la que usan los dos). La rutina
+        // 0x8C066646 recalcula la mascara cada cuadro desde SXA_TOTAL_TIME; se escribe 0xFF en cada
+        // vblank, en los dos PCs y tambien al re-simular, asi que no desincroniza. Los jefes (flags de
+        // depuracion de ALL BOSSES) no se tocan.
+        sys.memory.write8_at(0u, 0x8C18F09Au, 0xFFu);
+        return;
+    }
     apply_cheats_impl(sys);
 }
 

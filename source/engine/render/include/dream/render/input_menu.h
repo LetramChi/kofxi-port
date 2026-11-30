@@ -10,6 +10,7 @@
 // ADR for something that fits in a few hundred lines.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -165,6 +166,7 @@ struct SystemSettings {
     bool net_show_score = true;
     bool net_full_stats = false;  // segunda linea: variacion del ping y rollback
     bool combo_damage = true;     // dano del combo bajo HIT COMBO (fase 10.3), sin red y en red
+    bool save_replays = true;     // SAVE REPLAYS (9.9): graba cada pelea en replays/ (sin red y en red)
 };
 
 // Partida encontrada en la red local (boot_main la busca mientras NETPLAY esta abierto en JOIN).
@@ -184,7 +186,22 @@ struct NetMenuStatus {
 class SystemMenu {
 public:
     enum class Action { None, Changed, Exit, Close, Launch, Reset, Controllers, ToggleFullscreen,
-                        NetStart, NetCancel, NetLeave, NetDelay, BackToControllers };
+                        NetStart, NetCancel, NetLeave, NetDelay, BackToControllers, ReplayPlay };
+    // Pagina REPLAYS (fase 11): una fila por repeticion, de 10 en 10.
+    struct ReplayRow {
+        std::string label, value, team1, team2;
+    };
+    void set_replays(std::vector<ReplayRow> rows) {
+        replays_ = std::move(rows);
+        const int pages = replay_pages();
+        if (replay_page_ >= pages) replay_page_ = pages - 1;
+        if (replay_page_ < 0) replay_page_ = 0;
+    }
+    int replay_pick() const noexcept { return replay_pick_; }
+    void set_replay_note(std::string note) { replay_note_ = std::move(note); }
+    bool replays_page_open() const noexcept { return open_ && page_ == kReplaysPage; }
+    // Al terminar una repeticion (9.9): vuelve a la lista, con el cursor en la que se vio.
+    void open_replays(int pick);
     // En partida: retraso pedido para el control propio (Action::NetDelay).
     int net_session_delay() const noexcept { return net_.delay; }
 
@@ -258,7 +275,11 @@ public:
     void draw(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height) const;
 
 private:
-    enum Page : int { kHomePage, kSystemPage, kCheatsPage, kNetplayPage, kPadTestPage, kOverlayPage };
+    enum Page : int { kHomePage, kSystemPage, kCheatsPage, kNetplayPage, kPadTestPage, kOverlayPage, kReplaysPage };
+    static constexpr int kReplaysPerPage = 10;
+    int replay_pages() const noexcept {
+        return std::max(1, (static_cast<int>(replays_.size()) + kReplaysPerPage - 1) / kReplaysPerPage);
+    }
     enum Row : int {
         kStartRow = 0,
         kControllersRow, kSystemRow, kCheatsRow,
@@ -308,8 +329,15 @@ private:
         kOvlScoreRow,
         kOvlStatsRow,
         kOvlFullRow,
-        kOvlComboRow
+        kOvlComboRow,
+        kReplaysRow,
+        kReplaySaveRow,
+        kReplay0, kReplay1, kReplay2, kReplay3, kReplay4, kReplay5, kReplay6, kReplay7, kReplay8, kReplay9
     };
+    std::vector<ReplayRow> replays_;
+    int replay_page_ = 0;
+    int replay_pick_ = -1;
+    std::string replay_note_;
 
     // Las filas visibles dependen de la página; row_ es el índice dentro de esa lista.
     std::vector<int> visible_rows() const;

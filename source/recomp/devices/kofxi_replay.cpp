@@ -1,0 +1,855 @@
+// Repeticiones de peleas (fase 11). Ver kofxi_replay.h.
+#include "kofxi_replay.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <thread>
+
+#include "kofxi_cheats.h"
+#include "kofxi_deflate.h"
+#include "kofxi_input_snap.h"
+#include "kofxi_net.h"
+#include "dream/runtime/system.h"
+
+namespace fs = std::filesystem;
+
+bool kofxi_state_save_portable(dream::System& sys, std::vector<std::uint8_t>& out);
+void kofxi_state_load_portable(dream::System& sys, const std::vector<std::uint8_t>& in);
+[[noreturn]] void kofxi_state_resume(dream::System& sys, std::uint32_t pc);
+std::uint32_t kofxi_match_signature(const unsigned char* ram);
+void kofxi_team_ids(const unsigned char* ram, unsigned side, unsigned out[3]);
+const char* kofxi_char_name(unsigned id);
+bool kofxi_versus_active();
+
+namespace {
+
+constexpr std::uint32_t kFramePointEntry = 0x8C023128u;
+constexpr std::uint32_t kMagic = 0x5052584Bu;  // "KXRP"
+constexpr std::uint32_t kFormat = 1;
+constexpr std::size_t kKeep = 100;                     // repeticiones que se conservan
+constexpr std::uint32_t kMaxFrames = 60u * 60u * 20u;  // una pelea de mas de 20 minutos no se graba
+constexpr std::uint32_t kSceneFight = 0x0303u;
+constexpr std::size_t kRoundClock = 0x27CB78u;  // u16, 99 al empezar cada round
+constexpr std::size_t kFlashSize = 128u << 10;
+constexpr std::size_t kHistory = 12;
+
+struct Config {
+    std::string dir = "replays";
+    std::string version = "dev";
+    bool record = true;  // KOFXI_NO_REPLAYS lo apaga del todo
+} C;
+// SAVE REPLAYS del menu (9.9): se cambia desde la ventana mientras corre el juego.
+std::atomic<bool> g_user_record{true};
+bool recording_on() { return C.record && g_user_record.load(std::memory_order_relaxed); }
+
+std::atomic<int> g_writing{0};
+std::uint32_t g_message_id = 0;
+std::string g_message;
+
+void say(const std::string& text) {
+    g_message = text;
+    ++g_message_id;
+}
+
+// ---------------------------------------------------------------- huella de la memoria
+std::uint32_t ram_hash(const unsigned char* ram, std::int64_t frame, unsigned k) {
+    std::uint64_t h = 0x9E3779B97F4A7C15ull ^ static_cast<std::uint64_t>(frame);
+    constexpr std::size_t kPage = 4096, kPages = 16u * 1024u * 1024u / kPage;
+    for (std::size_t p = k; p < kPages; p += 16) {
+        const unsigned char* q = ram + p * kPage;
+        for (std::size_t i = 0; i < kPage; i += 8) {
+            std::uint64_t v;
+            std::memcpy(&v, q + i, 8);
+            h = (h ^ v) * 0x100000001B3ull;
+        }
+        h ^= h >> 31;
+    }
+    const auto r = static_cast<std::uint32_t>(h ^ (h >> 32));
+    return r ? r : 1u;
+}
+
+std::uint16_t read16(const unsigned char* ram, std::size_t at) {
+    return static_cast<std::uint16_t>(ram[at] | (ram[at + 1] << 8));
+}
+
+std::string now_text(const char* fmt) {
+    const std::time_t t = std::time(nullptr);
+    std::tm tm{};
+#ifdef _WIN32
+    localtime_s(&tm, &t);
+#else
+    localtime_r(&t, &tm);
+#endif
+    char b[64];
+    std::strftime(b, sizeof b, fmt, &tm);
+    return b;
+}
+
+std::string team_text(const unsigned char* ram, unsigned side) {
+    unsigned ids[3];
+    kofxi_team_ids(ram, side, ids);
+    std::string out;
+    for (unsigned i = 0; i < 3; ++i) {
+        if (i) out += ", ";
+        const char* n = kofxi_char_name(ids[i]);
+        out += n ? n : "?";
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------- archivo
+struct Out {
+    std::vector<std::uint8_t> b;
+    void u8(std::uint8_t v) { b.push_back(v); }
+    void u32(std::uint32_t v) { for (int i = 0; i < 4; ++i) b.push_back(static_cast<std::uint8_t>(v >> (8 * i))); }
+    void u64(std::uint64_t v) { for (int i = 0; i < 8; ++i) b.push_back(static_cast<std::uint8_t>(v >> (8 * i))); }
+    void bytes(const void* p, std::size_t n) {
+        const auto* c = static_cast<const std::uint8_t*>(p);
+        b.insert(b.end(), c, c + n);
+    }
+    void blob(const std::vector<std::uint8_t>& v) {
+        u32(static_cast<std::uint32_t>(v.size()));
+        bytes(v.data(), v.size());
+    }
+    void words(const std::vector<std::uint32_t>& v) {
+        u32(static_cast<std::uint32_t>(v.size()));
+        for (std::uint32_t w : v) u32(w);
+    }
+};
+
+struct In {
+    const std::uint8_t* p;
+    const std::uint8_t* end;
+    bool ok = true;
+    bool need(std::size_t n) {
+        if (static_cast<std::size_t>(end - p) < n) ok = false;
+        return ok;
+    }
+    std::uint8_t u8() { return need(1) ? *p++ : 0; }
+    std::uint32_t u32() {
+        if (!need(4)) return 0;
+        std::uint32_t v = 0;
+        for (int i = 0; i < 4; ++i) v |= static_cast<std::uint32_t>(*p++) << (8 * i);
+        return v;
+    }
+    std::uint64_t u64() {
+        if (!need(8)) return 0;
+        std::uint64_t v = 0;
+        for (int i = 0; i < 8; ++i) v |= static_cast<std::uint64_t>(*p++) << (8 * i);
+        return v;
+    }
+    std::vector<std::uint8_t> blob() {
+        const std::uint32_t n = u32();
+        std::vector<std::uint8_t> v;
+        if (!need(n)) return v;
+        v.assign(p, p + n);
+        p += n;
+        return v;
+    }
+    std::vector<std::uint32_t> words() {
+        const std::uint32_t n = u32();
+        std::vector<std::uint32_t> v;
+        if (!need(static_cast<std::size_t>(n) * 4)) return v;
+        v.resize(n);
+        for (auto& w : v) w = u32();
+        return v;
+    }
+};
+
+}  // namespace
+
+bool kofxi_replay_write_file(const std::string& path, const KofxiReplayFile& f, std::string& error) {
+    Out o;
+    o.u32(kMagic);
+    o.u32(kFormat);
+    std::string meta;
+    for (const auto& [k, v] : f.meta) meta += k + "=" + v + "\n";
+    o.u32(static_cast<std::uint32_t>(meta.size()));
+    o.bytes(meta.data(), meta.size());
+    o.u8(f.kind);
+    o.u64(f.vbase);
+    o.u64(static_cast<std::uint64_t>(f.f0));
+    o.blob(f.snap);
+    o.blob(f.cheats);
+    std::vector<std::uint8_t> packed(kofxi_deflate_bound(f.state.size()));
+    const std::size_t n = f.state.empty() ? 0 : kofxi_deflate(f.state.data(), f.state.size(), packed.data(), packed.size());
+    if (!f.state.empty() && n == 0) {
+        error = "no se pudo comprimir el estado";
+        return false;
+    }
+    o.u32(static_cast<std::uint32_t>(f.state.size()));
+    packed.resize(n);
+    o.blob(packed);
+    o.words(f.inputs);
+    o.words(f.hashes);
+    std::error_code ec;
+    fs::create_directories(fs::path(path).parent_path(), ec);
+    const std::string tmp = path + ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(o.b.data()), static_cast<std::streamsize>(o.b.size()));
+        if (!out) {
+            error = "no se pudo escribir " + tmp;
+            return false;
+        }
+    }
+    fs::remove(path, ec);
+    fs::rename(tmp, path, ec);
+    if (ec) {
+        error = "no se pudo renombrar " + tmp;
+        return false;
+    }
+    return true;
+}
+
+bool kofxi_replay_read_file(const std::string& path, KofxiReplayFile& f, bool header_only, std::string& error) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        error = "no se pudo abrir";
+        return false;
+    }
+    std::vector<std::uint8_t> data;
+    if (header_only) {
+        data.resize(4096);
+        in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()));
+        data.resize(static_cast<std::size_t>(in.gcount()));
+    } else {
+        in.seekg(0, std::ios::end);
+        data.resize(static_cast<std::size_t>(in.tellg()));
+        in.seekg(0);
+        in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    }
+    In r{data.data(), data.data() + data.size()};
+    if (r.u32() != kMagic) {
+        error = "no es una repeticion";
+        return false;
+    }
+    if (r.u32() != kFormat) {
+        error = "formato de otra version";
+        return false;
+    }
+    const std::uint32_t mlen = r.u32();
+    if (!r.need(mlen)) {
+        error = "archivo incompleto";
+        return false;
+    }
+    const std::string meta(reinterpret_cast<const char*>(r.p), mlen);
+    r.p += mlen;
+    f.meta.clear();
+    std::size_t at = 0;
+    while (at < meta.size()) {
+        const std::size_t nl = meta.find('\n', at);
+        const std::string line = meta.substr(at, nl == std::string::npos ? std::string::npos : nl - at);
+        const std::size_t eq = line.find('=');
+        if (eq != std::string::npos) f.meta.emplace_back(line.substr(0, eq), line.substr(eq + 1));
+        if (nl == std::string::npos) break;
+        at = nl + 1;
+    }
+    if (header_only) return true;
+    f.kind = r.u8();
+    f.vbase = r.u64();
+    f.f0 = static_cast<std::int64_t>(r.u64());
+    f.snap = r.blob();
+    f.cheats = r.blob();
+    const std::uint32_t raw = r.u32();
+    const std::vector<std::uint8_t> packed = r.blob();
+    f.inputs = r.words();
+    f.hashes = r.words();
+    if (!r.ok) {
+        error = "archivo incompleto";
+        return false;
+    }
+    f.state.resize(raw);
+    if (raw && kofxi_inflate(packed.data(), packed.size(), f.state.data(), raw) != raw) {
+        error = "estado danado";
+        return false;
+    }
+    return true;
+}
+
+std::uint32_t kofxi_replay_ram_hash(const unsigned char* ram, std::int64_t frame, unsigned set) {
+    return ram_hash(ram, frame, set);
+}
+
+namespace {
+
+std::string meta_of(const KofxiReplayFile& f, const char* key) {
+    for (const auto& [k, v] : f.meta)
+        if (k == key) return v;
+    return {};
+}
+
+void prune() {
+    std::error_code ec;
+    std::vector<fs::path> files;
+    for (const auto& e : fs::directory_iterator(C.dir, ec))
+        if (e.is_regular_file(ec) && e.path().extension() == ".kxr") files.push_back(e.path());
+    std::sort(files.begin(), files.end(), [](const fs::path& a, const fs::path& b) { return a.filename() > b.filename(); });
+    for (std::size_t i = kKeep; i < files.size(); ++i) fs::remove(files[i], ec);
+}
+
+// Comprime y escribe en otro hilo: el juego sigue mientras tanto.
+void write_async(KofxiReplayFile f, std::string name) {
+    ++g_writing;
+    std::thread([f = std::move(f), name = std::move(name)] {
+        std::string error;
+        const std::string path = (fs::path(C.dir) / name).string();
+        if (kofxi_replay_write_file(path, f, error)) {
+            std::fprintf(stderr, "repeticion guardada: %s (%zu cuadros)\n", path.c_str(), f.hashes.size());
+            prune();
+        } else {
+            std::fprintf(stderr, "repeticion NO guardada: %s\n", error.c_str());
+        }
+        --g_writing;
+    }).detach();
+}
+
+template <class T>
+std::vector<std::uint8_t> raw_of(const T& v) {
+    std::vector<std::uint8_t> out(sizeof(T));
+    std::memcpy(out.data(), &v, sizeof(T));
+    return out;
+}
+
+// ---------------------------------------------------------------- grabacion sin red
+struct LocalRec {
+    bool on = false;
+    KofxiReplayFile f;
+    kofxi::CheatOptions cheats_at_start;
+    std::uint32_t prev_scene = 0;
+    bool vbase_set = false;
+} R;
+
+void local_abort(const char* why) {
+    if (!R.on) return;
+    std::fprintf(stderr, "repeticion descartada: %s\n", why);
+    R.on = false;
+    R.f = KofxiReplayFile{};
+}
+
+void local_begin(dream::System& sys, std::uint32_t sig) {
+    KofxiReplayFile f;
+    f.kind = 0;
+    if (sys.nesting != 0 || !kofxi_state_save_portable(sys, f.state)) {
+        std::fprintf(stderr, "repeticion: no se pudo guardar el estado al empezar la pelea\n");
+        return;
+    }
+    const unsigned char* ram = sys.memory.ram();
+    const unsigned t0 = (sig >> 16) & 0xFu, t1 = (sig >> 20) & 0xFu;
+    f.meta = {{"kind", t0 == 1 && t1 == 1 ? "vs" : "cpu"},
+              {"date", now_text("%Y-%m-%d %H:%M:%S")},
+              {"p1", t0 == 2 ? "CPU" : "P1"},
+              {"p2", t1 == 2 ? "CPU" : "P2"},
+              {"team1", team_text(ram, 0)},
+              {"team2", team_text(ram, 1)},
+              {"version", C.version}};
+    f.snap = raw_of(kofxi_input_capture());
+    f.cheats = raw_of(kofxi::cheat_runtime());
+    f.hashes.push_back(ram_hash(ram, 0, 0));  // inicio del cuadro 0
+    R.f = std::move(f);
+    R.cheats_at_start = kofxi::cheats();
+    R.vbase_set = false;
+    R.on = true;
+}
+
+void local_finish() {
+    if (!R.on) return;
+    R.on = false;
+    KofxiReplayFile f = std::move(R.f);
+    R.f = KofxiReplayFile{};
+    if (f.hashes.size() < 120) return;  // menos de 2 s: no es una pelea
+    f.meta.emplace_back("frames", std::to_string(f.hashes.size()));
+    const std::string kind = meta_of(f, "kind");
+    write_async(std::move(f), now_text("%Y-%m-%d_%H-%M-%S_") + kind + ".kxr");
+}
+
+void local_record(dream::System& sys) {
+    const unsigned char* ram = sys.memory.ram();
+    const std::uint32_t sig = kofxi_match_signature(ram);
+    const std::uint32_t scene = sig & 0xFFFFu;
+    if (!recording_on() || kofxi_versus_active()) {
+        if (!recording_on() && scene == kSceneFight && R.prev_scene != kSceneFight && R.prev_scene != 0)
+            std::fprintf(stderr, "repeticion: pelea sin grabar (SAVE REPLAYS apagado)\n");
+        local_abort(recording_on() ? "modo sin grabacion" : "grabacion apagada");
+        R.prev_scene = scene;  // al volver a encender no empieza a mitad de una pelea
+        return;
+    }
+    if (!R.on) {
+        if (scene == kSceneFight && R.prev_scene != kSceneFight && R.prev_scene != 0) local_begin(sys, sig);
+    } else if (!(kofxi::cheats() == R.cheats_at_start)) {
+        local_abort("cambiaron los trucos durante la pelea");
+    } else if (scene != kSceneFight) {
+        local_finish();
+    } else if (R.f.hashes.size() >= kMaxFrames) {
+        local_abort("pelea demasiado larga");
+    } else {
+        const auto k = static_cast<std::int64_t>(R.f.hashes.size());
+        R.f.hashes.push_back(ram_hash(ram, k, static_cast<unsigned>(k % 16)));
+    }
+    R.prev_scene = scene;
+}
+
+void local_vblank(std::uint64_t vblank, std::uint16_t buttons, bool high) {
+    if (!R.on) return;
+    if (!R.vbase_set) {
+        R.f.vbase = vblank;
+        R.vbase_set = true;
+    }
+    if (vblank < R.f.vbase) return;
+    const std::size_t i = static_cast<std::size_t>(vblank - R.f.vbase);
+    if (i > 1000000) return;
+    while (R.f.inputs.size() <= i) R.f.inputs.push_back(R.f.inputs.empty() ? 0xFFFFFFFFu : R.f.inputs.back());
+    std::uint32_t& w = R.f.inputs[i];
+    w = high ? (w & 0xFFFFu) | (static_cast<std::uint32_t>(buttons) << 16) : (w & 0xFFFF0000u) | buttons;
+}
+
+// ---------------------------------------------------------------- grabacion en red
+struct NetRec {
+    bool on = false, ended = false;
+    KofxiReplayFile f;
+    int from = 0, to = 0;
+    std::uint32_t trace0 = 0;
+} NR;
+
+// ---------------------------------------------------------------- reproduccion
+enum class St { Off, Pending, Playing, Stopping };
+struct Player {
+    St st = St::Off;
+    KofxiReplayFile f;
+    std::vector<std::uint8_t> ret;
+    KofxiInputSnap ret_snap{};
+    kofxi::CheatRuntime ret_cheats{};
+    bool ret_net_on = false;
+    std::uint16_t ret_net_inputs[2] = {0xFFFFu, 0xFFFFu};
+    std::vector<std::uint8_t> flash_backup;
+    bool flash_suspended = false;
+    std::uint32_t k = 0;
+    bool paused = false;
+    int steps = 0;
+    unsigned speed = 1;
+    bool skipping = false;
+    std::uint16_t last_clock = 0;
+    bool desync = false;
+    std::uint32_t desync_frame = 0;
+    std::uint16_t last_in[2] = {0, 0};
+    std::deque<std::pair<std::uint16_t, std::uint32_t>> hist[2];
+} P;
+
+void note_input(unsigned side, std::uint16_t buttons_active_low) {
+    const auto held = static_cast<std::uint16_t>(~buttons_active_low);
+    auto& h = P.hist[side];
+    if (!h.empty() && h.front().first == held) {
+        ++h.front().second;
+        return;
+    }
+    h.emplace_front(held, 1u);
+    while (h.size() > kHistory) h.pop_back();
+}
+
+std::uint32_t total_frames() {
+    return static_cast<std::uint32_t>(P.f.kind == 1 ? P.f.inputs.size() : P.f.hashes.size());
+}
+
+void restore_after(dream::System& sys) {
+    kofxi_input_apply(P.ret_snap);
+    kofxi::set_cheat_runtime(P.ret_cheats);
+    kofxi::set_replay_cheat_lock(false);  // aplica lo que se cambio en el menu durante la repeticion
+    kofxi::set_replay_net_rules(false);
+    g_kofxi_net_inputs_on = P.ret_net_on;
+    g_kofxi_net_inputs[0] = P.ret_net_inputs[0];
+    g_kofxi_net_inputs[1] = P.ret_net_inputs[1];
+    P.flash_suspended = false;
+    P.st = St::Off;
+    std::vector<std::uint8_t>().swap(P.ret);
+    P.f = KofxiReplayFile{};
+    (void)sys;
+}
+
+void start_playback(dream::System& sys) {
+    P.ret.clear();
+    if (sys.nesting != 0 || !kofxi_state_save_portable(sys, P.ret)) {
+        P.st = St::Off;
+        say("REPLAY: COULD NOT SAVE THE GAME FIRST");
+        return;
+    }
+    P.ret_snap = kofxi_input_capture();
+    P.ret_cheats = kofxi::cheat_runtime();
+    P.ret_net_on = g_kofxi_net_inputs_on;
+    P.ret_net_inputs[0] = g_kofxi_net_inputs[0];
+    P.ret_net_inputs[1] = g_kofxi_net_inputs[1];
+    P.flash_backup.assign(sys.memory.flash(), sys.memory.flash() + kFlashSize);
+    P.flash_suspended = true;
+    kofxi::set_replay_cheat_lock(true);
+    try {
+        kofxi_state_load_portable(sys, P.f.state);
+    } catch (...) {
+        try {
+            kofxi_state_load_portable(sys, P.ret);
+        } catch (...) {
+        }
+        restore_after(sys);
+        say("REPLAY FROM ANOTHER VERSION: CANNOT PLAY IT");
+        std::fprintf(stderr, "repeticion: el estado no se pudo cargar (otra version)\n");
+        kofxi_state_resume(sys, kFramePointEntry);
+    }
+    if (P.f.kind == 0) {
+        KofxiInputSnap snap{};
+        if (P.f.snap.size() == sizeof snap) std::memcpy(&snap, P.f.snap.data(), sizeof snap);
+        kofxi_input_apply(snap);
+        kofxi::CheatRuntime c{};
+        if (P.f.cheats.size() == sizeof c) std::memcpy(&c, P.f.cheats.data(), sizeof c);
+        kofxi::set_cheat_runtime(c);
+    } else {
+        kofxi::set_cheat_runtime(kofxi::CheatRuntime{});
+        kofxi::set_replay_net_rules(true);
+        g_kofxi_net_inputs_on = true;
+    }
+    std::vector<std::uint8_t>().swap(P.f.state);
+    P.st = St::Playing;
+    P.k = 0;
+    P.paused = false;
+    P.steps = 0;
+    P.speed = 1;
+    P.skipping = false;
+    P.desync = false;
+    P.last_clock = read16(sys.memory.ram(), kRoundClock);
+    P.hist[0].clear();
+    P.hist[1].clear();
+    std::fprintf(stderr, "repeticion: reproduciendo (%u cuadros)\n", total_frames());
+    kofxi_state_resume(sys, kFramePointEntry);
+}
+
+void stop_playback(dream::System& sys) {
+    try {
+        kofxi_state_load_portable(sys, P.ret);
+    } catch (...) {
+        std::fprintf(stderr, "repeticion: ERROR al volver al juego\n");
+    }
+    restore_after(sys);
+    std::fprintf(stderr, "repeticion: fin, de vuelta al juego\n");
+    kofxi_state_resume(sys, kFramePointEntry);
+}
+
+// Compara la memoria con la huella grabada para este punto de cuadro.
+// Sin red: hashes[k] es el inicio del cuadro k. En red: GekkoNet guarda el cuadro F DESPUES de
+// avanzarlo, asi que el rastro F es el final del cuadro F (= inicio de F + 1). En el punto del
+// cuadro k (inicio de f0 + k) toca hashes[k - 1], con su semilla f0 + k - 1.
+void check_hash(const unsigned char* ram) {
+    if (P.desync) return;
+    const std::uint32_t k = P.k;
+    std::size_t idx;
+    std::int64_t f;
+    if (P.f.kind == 1) {
+        if (k == 0) return;  // el inicio es el estado cargado
+        idx = k - 1;
+        f = P.f.f0 + static_cast<std::int64_t>(k) - 1;
+    } else {
+        idx = k;
+        f = static_cast<std::int64_t>(k);
+    }
+    if (idx >= P.f.hashes.size() || P.f.hashes[idx] == 0) return;
+    if (ram_hash(ram, f, static_cast<unsigned>(f % 16)) != P.f.hashes[idx]) {
+        P.desync = true;
+        P.desync_frame = k;
+        std::fprintf(stderr, "repeticion: se separo de la grabacion en el cuadro %u\n", k);
+    }
+}
+
+void play_frame(dream::System& sys) {
+    const unsigned char* ram = sys.memory.ram();
+    const std::uint32_t k = P.k;
+    check_hash(ram);
+    if (P.f.kind == 1) {
+        const std::uint32_t v = k < P.f.inputs.size() ? P.f.inputs[k] : 0xFFFFFFFFu;
+        g_kofxi_net_inputs[0] = static_cast<std::uint16_t>(v);
+        g_kofxi_net_inputs[1] = static_cast<std::uint16_t>(v >> 16);
+        note_input(0, g_kofxi_net_inputs[0]);
+        note_input(1, g_kofxi_net_inputs[1]);
+    }
+    const std::uint16_t clock = read16(ram, kRoundClock);
+    if (P.skipping && ((kofxi_match_signature(ram) & 0xFFFFu) != kSceneFight || clock > P.last_clock)) P.skipping = false;
+    P.last_clock = clock;
+    ++P.k;
+    if (P.k >= total_frames()) P.st = St::Stopping;  // vuelve en el proximo cuadro
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------- API
+void kofxi_replay_configure(const std::string& dir, const std::string& version, bool record) {
+    C.dir = dir;
+    C.version = version;
+    C.record = record;
+}
+
+void kofxi_replay_set_record(bool on) { g_user_record.store(on, std::memory_order_relaxed); }
+
+void kofxi_replay_shutdown(int ms) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    while (g_writing.load() > 0 && std::chrono::steady_clock::now() < until)
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+}
+
+void kofxi_replay_frame_point(dream::System& sys) {
+    switch (P.st) {
+        case St::Pending: local_abort("empieza una repeticion"); start_playback(sys); return;
+        case St::Stopping:
+            if (P.f.kind == 1) check_hash(sys.memory.ram());  // final del ultimo cuadro
+            stop_playback(sys);
+            return;
+        case St::Playing: play_frame(sys); return;
+        case St::Off: break;
+    }
+    local_record(sys);
+}
+
+void kofxi_replay_vblank_p2(std::uint64_t vblank, std::uint16_t& buttons) {
+    if ((P.st == St::Playing || P.st == St::Stopping) && P.f.kind == 0) {  // tambien el ultimo cuadro
+        if (vblank >= P.f.vbase && vblank - P.f.vbase < P.f.inputs.size())
+            buttons = static_cast<std::uint16_t>(P.f.inputs[static_cast<std::size_t>(vblank - P.f.vbase)] >> 16);
+        else
+            buttons = P.last_in[1];
+        P.last_in[1] = buttons;
+        note_input(1, buttons);
+        return;
+    }
+    if (P.st != St::Off) return;
+    local_vblank(vblank, buttons, true);
+}
+
+void kofxi_replay_vblank_p1(std::uint64_t vblank, std::uint16_t& buttons) {
+    if ((P.st == St::Playing || P.st == St::Stopping) && P.f.kind == 0) {  // tambien el ultimo cuadro
+        if (vblank >= P.f.vbase && vblank - P.f.vbase < P.f.inputs.size())
+            buttons = static_cast<std::uint16_t>(P.f.inputs[static_cast<std::size_t>(vblank - P.f.vbase)]);
+        else
+            buttons = P.last_in[0];
+        P.last_in[0] = buttons;
+        note_input(0, buttons);
+        return;
+    }
+    if (P.st != St::Off) return;
+    local_vblank(vblank, buttons, false);
+}
+
+void kofxi_replay_net_begin(dream::System& sys, int frame, std::uint32_t trace_at_start, unsigned my_side,
+                            const std::string& name_p1, const std::string& name_p2) {
+    if (!recording_on()) {
+        std::fprintf(stderr, "repeticion: pelea en red sin grabar (SAVE REPLAYS apagado)\n");
+        return;
+    }
+    if (NR.on) kofxi_replay_net_session_end(frame - 1);  // la anterior quedo sin cerrar
+    KofxiReplayFile f;
+    f.kind = 1;
+    if (sys.nesting != 0 || !kofxi_state_save_portable(sys, f.state)) {
+        std::fprintf(stderr, "repeticion: no se pudo guardar el estado al empezar la pelea en red\n");
+        return;
+    }
+    const unsigned char* ram = sys.memory.ram();
+    f.meta = {{"kind", "net"},
+              {"date", now_text("%Y-%m-%d %H:%M:%S")},
+              {"p1", name_p1.empty() ? "P1" : name_p1},
+              {"p2", name_p2.empty() ? "P2" : name_p2},
+              {"team1", team_text(ram, 0)},
+              {"team2", team_text(ram, 1)},
+              {"side", std::to_string(my_side + 1)},
+              {"version", C.version}};
+    f.f0 = frame;
+    NR.f = std::move(f);
+    NR.from = frame;
+    NR.to = frame;
+    NR.trace0 = trace_at_start;
+    NR.on = true;
+    NR.ended = false;
+}
+
+void kofxi_replay_net_end(int frame) {
+    if (!NR.on || NR.ended) return;
+    NR.to = frame;
+    NR.ended = true;
+}
+
+bool kofxi_replay_net_pending(int& from, int& to) {
+    if (!NR.on || !NR.ended) return false;
+    from = NR.from;
+    to = NR.to;
+    return true;
+}
+
+void kofxi_replay_net_finish(const std::vector<std::uint32_t>& inputs, const std::vector<std::uint32_t>& traces,
+                             std::uint32_t start_trace) {
+    if (!NR.on) return;
+    NR.on = false;
+    KofxiReplayFile f = std::move(NR.f);
+    NR.f = KofxiReplayFile{};
+    // El estado se tomo en el primer paso por ese cuadro; si un rollback lo corrigio despues, la
+    // huella confirmada del inicio no coincide y la grabacion no sirve.
+    if (NR.trace0 != 0 && start_trace != 0 && start_trace != NR.trace0) {
+        std::fprintf(stderr, "repeticion en red descartada: el inicio de la pelea se corrigio despues\n");
+        return;
+    }
+    if (!recording_on()) {
+        std::fprintf(stderr, "repeticion en red descartada: SAVE REPLAYS se apago durante la pelea\n");
+        return;
+    }
+    if (inputs.size() < 120) return;
+    f.inputs = inputs;
+    f.hashes = traces;
+    f.meta.emplace_back("frames", std::to_string(inputs.size()));
+    write_async(std::move(f), now_text("%Y-%m-%d_%H-%M-%S_net.kxr"));
+}
+
+void kofxi_replay_net_session_end(int last_frame) {
+    if (!NR.on) return;
+    if (!NR.ended) {
+        NR.to = last_frame;
+        NR.ended = true;
+    }
+}
+
+std::vector<KofxiReplayEntry> kofxi_replay_list() {
+    std::vector<KofxiReplayEntry> out;
+    std::error_code ec;
+    std::vector<fs::path> files;
+    for (const auto& e : fs::directory_iterator(C.dir, ec))
+        if (e.is_regular_file(ec) && e.path().extension() == ".kxr") files.push_back(e.path());
+    std::sort(files.begin(), files.end(), [](const fs::path& a, const fs::path& b) { return a.filename() > b.filename(); });
+    for (const auto& p : files) {
+        KofxiReplayFile f;
+        std::string error;
+        if (!kofxi_replay_read_file(p.string(), f, true, error)) continue;
+        KofxiReplayEntry e;
+        e.path = p.string();
+        const std::string date = meta_of(f, "date");  // AAAA-MM-DD HH:MM:SS
+        e.when = date.size() >= 16 ? date.substr(8, 2) + "/" + date.substr(5, 2) + " " + date.substr(11, 5) : date;
+        const std::string kind = meta_of(f, "kind");
+        e.kind = kind == "net" ? "NET" : kind == "vs" ? "VS" : "CPU";
+        e.p1 = meta_of(f, "p1");
+        e.p2 = meta_of(f, "p2");
+        e.team1 = meta_of(f, "team1");
+        e.team2 = meta_of(f, "team2");
+        e.version = meta_of(f, "version");
+        e.frames = static_cast<std::uint32_t>(std::strtoul(meta_of(f, "frames").c_str(), nullptr, 10));
+        out.push_back(std::move(e));
+    }
+    return out;
+}
+
+bool kofxi_replay_play(const std::string& path, std::string& error) {
+    if (kofxi_net_on()) {
+        error = "NOT DURING NETPLAY";
+        return false;
+    }
+    if (P.st != St::Off) {
+        error = "A REPLAY IS ALREADY PLAYING";
+        return false;
+    }
+    KofxiReplayFile f;
+    std::string why;
+    if (!kofxi_replay_read_file(path, f, false, why)) {
+        error = "CANNOT READ THIS REPLAY";
+        std::fprintf(stderr, "repeticion: %s: %s\n", path.c_str(), why.c_str());
+        return false;
+    }
+    if (f.state.empty() || (f.kind == 0 && f.hashes.empty()) || (f.kind == 1 && f.inputs.empty())) {
+        error = "EMPTY REPLAY";
+        return false;
+    }
+    const std::string version = meta_of(f, "version");
+    if (!version.empty() && version != C.version)
+        say("REPLAY FROM V" + version + ": IT MAY NOT MATCH THIS VERSION");
+    P.f = std::move(f);
+    P.st = St::Pending;
+    std::fprintf(stderr, "repeticion: %s\n", path.c_str());
+    return true;
+}
+
+void kofxi_replay_stop() {
+    if (P.st == St::Playing) P.st = St::Stopping;
+    else if (P.st == St::Pending) {
+        P.st = St::Off;
+        P.f = KofxiReplayFile{};
+    }
+    P.paused = false;
+}
+
+void kofxi_replay_toggle_pause() {
+    if (P.st != St::Playing) return;
+    P.paused = !P.paused;
+    P.steps = 0;
+}
+
+void kofxi_replay_step() {
+    if (P.st == St::Playing && P.paused) ++P.steps;
+}
+
+void kofxi_replay_change_speed(int delta) {
+    static const unsigned kSpeeds[] = {1, 2, 4};
+    int i = P.speed >= 4 ? 2 : P.speed >= 2 ? 1 : 0;
+    i = std::clamp(i + delta, 0, 2);
+    P.speed = kSpeeds[i];
+}
+
+void kofxi_replay_skip_round() {
+    if (P.st != St::Playing) return;
+    P.skipping = true;
+    P.paused = false;
+}
+
+bool kofxi_replay_playing() { return P.st != St::Off; }
+
+bool kofxi_replay_hold_vblank() {
+    if (P.st != St::Playing || !P.paused) return false;
+    if (P.steps > 0) {
+        --P.steps;
+        return false;
+    }
+    return true;
+}
+
+unsigned kofxi_replay_speed_now() {
+    if (P.st != St::Playing) return 1;
+    return P.skipping ? 0u : P.speed;
+}
+
+bool kofxi_replay_should_present(std::uint64_t vblank) {
+    if (P.st != St::Playing) return true;
+    if (P.skipping) return false;
+    return P.speed <= 1 || vblank % P.speed == 0;
+}
+
+bool kofxi_replay_quiet() { return P.st == St::Playing && (P.skipping || P.speed > 1); }
+
+KofxiReplayStatus kofxi_replay_status() {
+    KofxiReplayStatus s;
+    s.message = g_message;
+    s.message_id = g_message_id;
+    s.playing = P.st != St::Off;
+    if (!s.playing) return s;
+    s.paused = P.paused;
+    s.skipping = P.skipping;
+    s.speed = P.speed;
+    s.frame = P.k;
+    s.frames = total_frames();
+    s.desync = P.desync;
+    s.desync_frame = P.desync_frame;
+    const std::string kind = meta_of(P.f, "kind");
+    s.kind = kind == "net" ? "NET" : kind == "vs" ? "VS" : "CPU";
+    s.p1 = meta_of(P.f, "p1");
+    s.p2 = meta_of(P.f, "p2");
+    for (unsigned side = 0; side < 2; ++side) s.history[side].assign(P.hist[side].begin(), P.hist[side].end());
+    return s;
+}
+
+bool kofxi_replay_flash_suspended() { return P.flash_suspended; }
+
+const std::vector<std::uint8_t>& kofxi_replay_flash_backup() {
+    static const std::vector<std::uint8_t> empty;
+    return P.flash_suspended ? P.flash_backup : empty;
+}

@@ -59,6 +59,7 @@
 #include "kofxi_net.h"
 #include "kofxi_net_lobby.h"
 #include "kofxi_http.h"
+#include "kofxi_replay.h"
 #include "kofxi_combo.h"
 #include <atomic>
 #include <mutex>
@@ -567,6 +568,8 @@ dream::render::SystemSettings load_settings(const std::string& path) {
             s.net_show_score = value == "on";
         } else if (key == "combo_damage") {
             s.combo_damage = value != "off";
+        } else if (key == "save_replays") {
+            s.save_replays = value != "off";
         } else if (key == "net_full_stats") {
             s.net_full_stats = value == "on";
         } else if (key == "net_name") {
@@ -634,6 +637,7 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
     out << "net_score=" << (s.net_show_score ? "on" : "off") << '\n';
     out << "net_full_stats=" << (s.net_full_stats ? "on" : "off") << '\n';
     out << "combo_damage=" << (s.combo_damage ? "on" : "off") << '\n';
+    out << "save_replays=" << (s.save_replays ? "on" : "off") << '\n';
     out << "net_window=" << s.net_window << '\n';
     if (!g_net_server.empty()) out << "net_server=" << g_net_server << '\n';
 #ifdef KOFXI_WINDOWS_UI
@@ -1088,7 +1092,9 @@ struct Live {
             const std::uint32_t tex_n = renderer.textures().decoded - hitch_tex_n;
             if (hitch_last != std::chrono::steady_clock::time_point{}) {
                 const double dt = std::chrono::duration<double, std::milli>(now - hitch_last).count();
-                if (dt > 50.0 && dt < 5000.0) {
+                // Repeticion a x2/x4 o saltando de round (fase 11): no se presentan todos los cuadros a
+                // proposito; no son tirones.
+                if (dt > 50.0 && dt < 5000.0 && kofxi_replay_speed_now() == 1) {
                     ++hitches;
                     hitch_worst = std::max(hitch_worst, dt);
                     const char* cause = "otra (emulacion o Windows)";
@@ -1223,8 +1229,17 @@ struct Live {
             kofxi_combo_update(memory_->ram(), frame);
             const bool combo_vis = settings.combo_damage && ui_ok &&
                                    (kofxi_combo_damage(0) >= 0 || kofxi_combo_damage(1) >= 0);
+            // Repeticiones (fase 11): cartel, botones y avisos (unos segundos).
+            const KofxiReplayStatus replay_st = kofxi_replay_status();
+            if (replay_st.message_id != replay_msg_seen) {
+                replay_msg_seen = replay_st.message_id;
+                replay_msg = replay_st.message;
+                replay_msg_until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            }
+            const bool replay_msg_on = !replay_msg.empty() && std::chrono::steady_clock::now() < replay_msg_until;
+            const bool replay_vis = ui_ok && (replay_st.playing || replay_msg_on);
             ui_visible = false;
-            if (ui_ok && (show_fps || net_hud || combo_vis || menu.is_open() || system.is_open())) {
+            if (ui_ok && (show_fps || net_hud || combo_vis || replay_vis || menu.is_open() || system.is_open())) {
                 // El cuadro va como sin overlay (la GPU lo copia, sin pasar por la CPU) y todo el texto
                 // va en la capa, a la resolucion con que la ventana muestra el cuadro.
                 if (shown_from_renderer)
@@ -1235,6 +1250,7 @@ struct Live {
                 const VkExtent2D le = dream::render::vk::Presenter::layer_extent(window.extent(), w, h);
                 auto draw_ui = [&](std::uint32_t* px) {
                     if (combo_vis) draw_combo(px, w, h);
+                    if (replay_vis) draw_replay(px, w, h, replay_st, replay_msg_on);
                     if (show_fps) draw_counter(px, w, h);
                     if (net_hud) draw_net_hud(px, w, h);
                     if (menu.is_open())
@@ -1485,6 +1501,11 @@ struct Live {
     // Fase 10.5: version en el menu y codigo de partida copiado al portapapeles.
     bool update_started = false, update_shown = false;
     bool remap_from_controllers = false;  // para volver con el cursor en QUICK REMAP
+    bool replay_was_playing = false;
+    int replay_back_to_list = -1;  // repeticion elegida en la lista (se vuelve a ella al terminar)
+    std::uint32_t replay_msg_seen = 0;
+    std::chrono::steady_clock::time_point replay_msg_until{};
+    std::string replay_msg;
     std::string copied_code;
     // Remapeo rapido en CONTROLLER TEST (fase 9.4): mantener START 2 s y luego pulsar, uno por uno,
     // A B C D E START COIN. Teclas van al teclado del jugador 1 y botones o ejes a su mando.
@@ -1634,6 +1655,37 @@ struct Live {
             else open_system();
             return;
         }
+        // Repeticion (fase 11): Enter pausa, derecha avanza un cuadro en pausa, arriba/abajo cambian la
+        // velocidad, W/RT saltan al round siguiente y Esc/B vuelven al juego. Esc no cierra el juego.
+        if (kofxi_replay_playing()) {
+            window.set_escape_quits(false);
+            replay_was_playing = true;
+            if (!system.is_open() && !menu.is_open()) {
+                if (window.pressed(Control::Back) || window.pressed(Control::B)) {
+                    kofxi_replay_stop();
+                    return;
+                }
+                if (window.pressed(Control::Start)) kofxi_replay_toggle_pause();
+                if (window.pressed(Control::Right) || window.pressed(Control::A)) kofxi_replay_step();
+                if (window.pressed(Control::Up)) kofxi_replay_change_speed(1);
+                if (window.pressed(Control::Down)) kofxi_replay_change_speed(-1);
+                if (window.pressed(Control::RightTrigger) || window.pressed(Control::Y)) kofxi_replay_skip_round();
+                return;
+            }
+        } else if (replay_was_playing) {
+            replay_was_playing = false;
+            // 9.9: al terminar (o al salir con Esc/B) se vuelve a la lista de REPLAYS, con el cursor en
+            // la que se vio, por si se quiere ver otra. El juego queda en pausa detras del menu.
+            if (replay_back_to_list >= 0 && !system.is_open() && !menu.is_open()) {
+                const int pick = replay_back_to_list;
+                replay_back_to_list = -1;
+                open_system();
+                system.open_replays(pick);
+            } else if (!system.is_open() && !menu.is_open()) {
+                rearm_escape = true;  // Esc vuelve a cerrar el juego al soltarla
+            }
+            replay_back_to_list = -1;
+        }
         // El rival ya no esta: Enter o A vuelven a jugar solo (el juego quedo congelado).
         if (!system.is_open() && !menu.is_open()) {
             KofxiNetStatus ns;
@@ -1711,6 +1763,18 @@ struct Live {
                     kofxi_net_lobby_cancel();
                 else if (action == dream::render::SystemMenu::Action::NetLeave)
                     net_leave();
+                else if (action == dream::render::SystemMenu::Action::ReplayPlay) {
+                    const int pick = system.replay_pick();
+                    std::string why;
+                    if (pick >= 0 && pick < static_cast<int>(replay_list.size()) &&
+                        kofxi_replay_play(replay_list[static_cast<std::size_t>(pick)].path, why)) {
+                        replay_back_to_list = pick;
+                        close_system();
+                    } else {
+                        system.set_replay_note(why.empty() ? "THIS REPLAY IS GONE" : why);
+                        refresh_replays();
+                    }
+                }
                 else if (action == dream::render::SystemMenu::Action::Launch) {
                     settings = system.settings();
                     settings_dirty = true;
@@ -1781,8 +1845,25 @@ struct Live {
         apply_bindings();
     }
 
+    // Fase 11: la lista de repeticiones se lee al abrir el menu (solo las cabeceras).
+    std::vector<KofxiReplayEntry> replay_list;
+    void refresh_replays() {
+        replay_list = kofxi_replay_list();
+        std::vector<dream::render::SystemMenu::ReplayRow> rows;
+        auto cut = [](std::string t, std::size_t n) { return t.size() > n ? t.substr(0, n) : t; };
+        for (const auto& e : replay_list) {
+            dream::render::SystemMenu::ReplayRow r;
+            r.label = e.when + " " + e.kind;
+            r.value = cut(e.p1, 9) + " VS " + cut(e.p2, 9);
+            r.team1 = cut(e.team1, 36);
+            r.team2 = cut(e.team2, 36);
+            rows.push_back(std::move(r));
+        }
+        system.set_replays(std::move(rows));
+    }
     void open_system() {
         system.open(settings);
+        refresh_replays();
         rearm_escape = false;
         // While the screen is up, escape backs out of it rather than ending the run.
         window.set_escape_quits(false);
@@ -1810,6 +1891,7 @@ struct Live {
         settings_dirty = true;
         apply_cheats_from_settings(settings);
         kofxi_runahead_set(settings.run_ahead);
+        kofxi_replay_set_record(settings.save_replays);
         presenter.sharp_plus = settings.sharp_plus;
         presenter.set_smooth(settings.smooth || settings.sharp_plus);
 #ifdef KOFXI_WINDOWS_UI
@@ -1978,6 +2060,8 @@ struct Live {
         system.set_net_status(st);
         if (!update_started) {
             update_started = true;
+            kofxi_replay_configure("replays", KOFXI_VERSION, !std::getenv("KOFXI_NO_REPLAYS"));
+            kofxi_replay_set_record(settings.save_replays);
             system.set_version(KOFXI_VERSION);
             start_update_check();
         } else if (!update_shown && g_update_done) {
@@ -2233,32 +2317,21 @@ struct Live {
         if (!kofxi_net_status(ns)) return;
         if (!menu.is_open() && !system.is_open()) draw_net_banner(px, w, h, ns);
         const unsigned s = hud_scale(w);
-        // Nombres (fase 9.4b): P1 bajo su CHALLENGER a la izquierda, P2 bajo el suyo a la derecha. Solo en
-        // plena pelea: en las otras pantallas esa zona tiene arte del juego.
-        // Contra la CPU (un solo lado humano) ese lado tiene puntaje y "BEAT BY" bajo CHALLENGER: su nombre
-        // baja a la fila de CREDIT(S), de su lado. El otro nombre se queda arriba (el jugador sigue en la sala).
-        // Fuera de la pelea (seleccion, orden, victoria, continuar...) los nombres van en la fila de
-        // CREDIT(S): P1 a la izquierda, P2 a la derecha; la linea de FPS y red sube una fila.
-        bool p1_low = false, p2_low = false, info_raised = false;
+        // Nombres (fase 9.4b): P1 bajo su CHALLENGER a la izquierda, P2 bajo el suyo a la derecha, con
+        // las victorias de la sesion. 9.9: siempre ahi arriba, en todas las pantallas y tambien contra la
+        // CPU; no se mueven. F7 los oculta.
+        const bool p1_low = false, p2_low = false, info_raised = false;
         if (settings.net_show_names && ns.started && !ns.prefix && !ns.remote_gone) {
             const char* n1 = ns.player == 1 ? ns.name : ns.peer_name;
             const char* n2 = ns.player == 1 ? ns.peer_name : ns.name;
-            const int top = gy(h, 23), low = static_cast<int>(h) - static_cast<int>(10 * s);
+            const int top = gy(h, 23);
             // Victorias en peleas versus de esta sesion, en amarillo junto al nombre (como Flycast Dojo).
             const bool sc = settings.net_show_score;
             const std::string w1 = sc ? "  " + std::to_string(ns.wins[0]) : "", w2 = sc ? std::to_string(ns.wins[1]) + "  " : "";
             const std::vector<HudPiece> p1{{"P1 ", kHudRed}, {n1[0] ? n1 : "-", kHudWhite}, {w1, kHudYellow}};
             const std::vector<HudPiece> p2{{w2, kHudYellow}, {std::string(n2[0] ? n2 : "-") + " ", kHudWhite}, {"P2", kHudBlue}};
-            if (ns.fighting) {
-                p1_low = ns.side_mode[0] == 1 && ns.side_mode[1] != 1;
-                p2_low = ns.side_mode[1] == 1 && ns.side_mode[0] != 1;
-                draw_pieces(px, w, h, gx(w, p1_low ? 54 : 65), p1_low ? low : top, p1, s);
-                draw_pieces(px, w, h, gx(w, p2_low ? 590 : 572) - hud_width(p2, s), p2_low ? low : top, p2, s);
-            } else {
-                draw_pieces(px, w, h, gx(w, 6), low, p1, s);
-                draw_pieces(px, w, h, gx(w, 634) - hud_width(p2, s), low, p2, s);
-                info_raised = true;
-            }
+            draw_pieces(px, w, h, gx(w, 65), top, p1, s);
+            draw_pieces(px, w, h, gx(w, 572) - hud_width(p2, s), top, p2, s);
         }
         std::string status, short_status;
         bool stats = false;
@@ -2300,6 +2373,13 @@ struct Live {
     // Reinicia el juego desde cero dentro de esta misma ventana (RestartRequested sube hasta main, que
     // abre una sesion nueva). Los ajustes se guardan antes; si no se puede reiniciar, la partida sigue.
     void restart_from_system() {
+        // Fase 11: durante una repeticion primero hay que volver al juego (la memoria es la de la pelea).
+        replay_back_to_list = -1;  // al reiniciar no se vuelve a la lista
+        if (kofxi_replay_playing()) {
+            kofxi_replay_stop();
+            close_system();
+            return;
+        }
         settings = system.settings();
         settings_dirty = true;
         save_settings_if_dirty();
@@ -2432,6 +2512,77 @@ struct Live {
                                      0xB0000000u);
             dream::render::draw_text(px, w, w, h, x, y, t, dream::render::TextStyle{0xFFFFFFFFu, 0, static_cast<unsigned>(s)});
         }
+    }
+
+    // Repeticion (fase 11): cartel arriba, ayuda abajo y los botones de cada lado a los costados.
+    void draw_replay(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const KofxiReplayStatus& st, bool show_msg) {
+        using dream::render::draw_text;
+        using dream::render::fill_rect;
+        using dream::render::text_width;
+        using dream::render::TextStyle;
+        const unsigned s2 = std::max(1u, h / 240u), s1 = std::max(1u, h / 480u);
+        const int lh1 = static_cast<int>(dream::render::text_height(s1)) + 2 * static_cast<int>(s1);
+        auto boxed = [&](int cx, int y, const std::string& t, unsigned s, std::uint32_t ink) {
+            const int tw = static_cast<int>(text_width(t, s)) - static_cast<int>(s);
+            const int x = cx - tw / 2;
+            fill_rect(px, w, w, h, x - 3 * static_cast<int>(s), y - 2 * static_cast<int>(s), tw + 6 * static_cast<int>(s),
+                      static_cast<int>(dream::render::text_height(s)) + 4 * static_cast<int>(s), 0xB0000000u);
+            draw_text(px, w, w, h, x, y, t, TextStyle{ink, 0, s});
+        };
+        const int cx = static_cast<int>(w / 2);
+        if (st.playing) {
+            boxed(cx, static_cast<int>(98u * h / 480u), "REPLAY  " + st.p1 + " VS " + st.p2, s2, 0xFFFFFFFFu);
+            auto mmss = [](std::uint32_t frames) {
+                char b[16];
+                std::snprintf(b, sizeof b, "%u:%02u", frames / 3600u, (frames / 60u) % 60u);
+                return std::string(b);
+            };
+            std::string line = mmss(st.frame) + " / " + mmss(st.frames);
+            if (st.paused) line += "   PAUSED";
+            else if (st.skipping) line += "   >> NEXT ROUND";
+            else if (st.speed > 1) line += "   X" + std::to_string(st.speed);
+            boxed(cx, static_cast<int>(124u * h / 480u), line, s1, 0xFFFFFFFFu);
+            if (st.desync)
+                boxed(cx, static_cast<int>(140u * h / 480u), "OUT OF SYNC FROM " + mmss(st.desync_frame), s1, 0xFFFF9030u);
+            if (st.paused || st.frame < 240)
+                boxed(cx, static_cast<int>(404u * h / 480u),
+                      "ENTER PAUSE   RIGHT STEP   UP/DOWN SPEED   W/RT NEXT ROUND   ESC EXIT", s1, 0xFFFFFFFFu);
+            // Botones: direccion como en un teclado numerico (5 = neutro, 6 = derecha) y A-E, con los
+            // cuadros que duro cada cambio en gris. Columnas fijas para que se lea como una lista.
+            for (unsigned side = 0; side < 2; ++side) {
+                // Debajo del "DMG" del combo (y 244 en 640x480), para no tapar HIT COMBO.
+                int y = static_cast<int>(272u * h / 480u);
+                const int col_w = static_cast<int>(text_width("6 ABCDE ST CO 999", s1)) + 2 * static_cast<int>(s1);
+                // Centrada bajo el "DMG" del combo (centro de HIT COMBO en 640x480: P1 65, P2 575).
+                const int cxs = static_cast<int>((side == 0 ? 65u : 575u) * w / 640u);
+                const int x0 = std::clamp(cxs - col_w / 2, static_cast<int>(2 * s1),
+                                          static_cast<int>(w) - static_cast<int>(2 * s1) - col_w);
+                for (const auto& [held, n] : st.history[side]) {
+                    using namespace dream::maple;
+                    int d = 5;
+                    if (held & kUp) d = 8;
+                    if (held & kDown) d = 2;
+                    if (held & kLeft) d = d == 8 ? 7 : d == 2 ? 1 : 4;
+                    if (held & kRight) d = d == 8 ? 9 : d == 2 ? 3 : 6;
+                    std::string t = std::to_string(d) + " ";
+                    t += (held & kA) ? "A" : " ";
+                    t += (held & kX) ? "B" : " ";
+                    t += (held & kB) ? "C" : " ";
+                    t += (held & kY) ? "D" : " ";
+                    t += (held & kC) ? "E" : " ";
+                    t += (held & kStart) ? " ST" : "   ";
+                    t += (held & kD) ? " CO" : "   ";
+                    const std::string count = std::to_string(std::min(n, 999u));
+                    fill_rect(px, w, w, h, x0, y - static_cast<int>(s1), col_w, lh1, 0x90000000u);
+                    draw_text(px, w, w, h, x0 + static_cast<int>(s1), y, t, TextStyle{0xFFFFFFFFu, 0, s1});
+                    const int cw = static_cast<int>(text_width(count, s1));
+                    draw_text(px, w, w, h, x0 + col_w - static_cast<int>(s1) - cw, y, count, TextStyle{0xFFA0A0A0u, 0, s1});
+                    y += lh1;
+                }
+            }
+        }
+        if (show_msg && !replay_msg.empty())
+            boxed(cx, static_cast<int>(210u * h / 480u), replay_msg, s2, 0xFFFF9030u);
     }
 
     void draw_counter(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
@@ -3605,7 +3756,12 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
         const std::string target = !flash_dump.empty() ? flash_dump : (flash_persist ? flash_image : std::string());
         if (target.empty()) return;
         std::ofstream o(target, std::ios::binary);
-        o.write(reinterpret_cast<const char*>(sys.memory.flash()), dream::hle::Flash::kSize);
+        // Durante una repeticion (fase 11) la memoria es la de la pelea grabada: se guarda la propia.
+        const auto& backup = kofxi_replay_flash_backup();
+        if (backup.size() == dream::hle::Flash::kSize)
+            o.write(reinterpret_cast<const char*>(backup.data()), static_cast<std::streamsize>(backup.size()));
+        else
+            o.write(reinterpret_cast<const char*>(sys.memory.flash()), dream::hle::Flash::kSize);
         std::fprintf(stderr, "kofxi flash: guardada en %s\n", target.c_str());
     };
     kofxi::set_before_restart(save_flash);
@@ -3917,11 +4073,26 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
             // Fase 10.5: si el juego no llego a su cuadro (sin rafaga), este vblank se muestra como sin
             // run-ahead; si no, la pantalla se congelaba en cargas y transiciones.
             const bool ra_fallback = run_ahead && kofxi_runahead_real_vblank();
-            if (low_latency && (!run_ahead || ra_fallback))
+            // Repeticion a x2/x4 o saltando al round siguiente (fase 11): no se presentan todos los cuadros.
+            const bool draw_now = kofxi_replay_should_present(sys.spg.frames());
+            if (low_latency && (!run_ahead || ra_fallback) && draw_now)
                 live->present_draw(sys.spg.frames());
             // Red: si vamos adelantados al rival, GekkoNet pide cuadros algo mas largos.
             if (const long long debt = kofxi_net_take_pace_debt_ns(); debt > 0)
                 paused_for += std::chrono::nanoseconds(debt);
+            // Repeticion a x2/x4 (fase 11): cada cuadro del juego cuenta la mitad o un cuarto del tiempo;
+            // saltando al round siguiente, nada (sin freno).
+            {
+                static std::uint64_t replay_prev_cycles = 0;
+                const unsigned rs = kofxi_replay_speed_now();
+                if (rs != 1 && replay_prev_cycles && sys.ctx.cycles > replay_prev_cycles) {
+                    const double dt = static_cast<double>(sys.ctx.cycles - replay_prev_cycles) / 200e6;
+                    const double cut = rs == 0 ? dt : dt * (1.0 - 1.0 / rs);
+                    paused_for -= std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                        std::chrono::duration<double>(cut));
+                }
+                replay_prev_cycles = sys.ctx.cycles;
+            }
             // Wait before polling SDL, so the next guest frame receives fresh input.
             if (!unthrottled) {
                 const auto guest =
@@ -3960,8 +4131,8 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
                     kofxi_runahead_tick(std::chrono::duration<double, std::milli>(now - ra_wake).count());
                 ra_wake = std::chrono::steady_clock::now();
             }
-            if (!(low_latency ? live->present_poll(sys.spg.frames(), sys.ctx.cycles)
-                              : live->present(sys.spg.frames(), sys.ctx.cycles)))
+            if (!(low_latency || !draw_now ? live->present_poll(sys.spg.frames(), sys.ctx.cycles)
+                                           : live->present(sys.spg.frames(), sys.ctx.cycles)))
                 throw StopRun{"the window was closed"};
             // The binding screen stops the guest rather than drawing over a running one: nobody
             // rebinds a control mid-corner, and a control being captured cannot also be played.
@@ -3983,9 +4154,24 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
                 }
                 paused_for += std::chrono::steady_clock::now() - paused_at;
             }
+            // Repeticion en pausa (fase 11): el juego no avanza; la ventana sigue respondiendo. Un paso
+            // deja pasar un cuadro.
+            if (!net_running && kofxi_replay_playing()) {
+                const auto paused_at = std::chrono::steady_clock::now();
+                bool waited = false;
+                while (kofxi_replay_hold_vblank()) {
+                    waited = true;
+                    if (!live->present(sys.spg.frames(), sys.ctx.cycles))
+                        throw StopRun{"the window was closed"};
+                    std::this_thread::sleep_for(std::chrono::milliseconds(8));
+                }
+                if (waited) paused_for += std::chrono::steady_clock::now() - paused_at;
+            }
             // Scripted presses win while they are held, so --press still works with a window open.
             dream::maple::ControllerState player2;
             live->read_controls(player2, 1);
+            // Repeticiones (fase 11): se graba lo que se entrega al juego, o se reemplaza por lo grabado.
+            if (!net_running) kofxi_replay_vblank_p2(sys.spg.frames(), player2.buttons);
             kofxi_set_p2_live_input(player2.buttons);
             if (kofxi_versus_active() && kofxi_versus_interactive()) {
                 dream::maple::ControllerState manual;
@@ -4001,6 +4187,7 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
             if (!kofxi_versus_active() &&
                 (scripted.empty() || pad_ptr->state.buttons == 0xFFFFu))
                 live->read_controls(pad_ptr->state);
+            if (!net_running) kofxi_replay_vblank_p1(sys.spg.frames(), pad_ptr->state.buttons);
             if (net_running && (live->menu.is_open() || live->system.is_open()))
                 pad_ptr->state.buttons = 0xFFFFu;
             live->mark_frame_input();
@@ -4063,7 +4250,7 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
 #ifdef DREAM_WITH_AUDIO
             if (want_audio) {
                 // Volumen general del host (menu SYSTEM): curva cuadratica, 10 = sin cambio, 0 = mudo.
-                const int gain = g_host_muted ? 0 : static_cast<int>(g_master_volume * g_master_volume);
+                const int gain = g_host_muted || kofxi_replay_quiet() ? 0 : static_cast<int>(g_master_volume * g_master_volume);
                 sink.push(static_cast<std::int16_t>(l * gain / 100),
                           static_cast<std::int16_t>(r * gain / 100));
             }
@@ -4332,6 +4519,7 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
                      static_cast<void*>(dream::sh4::hooks()), static_cast<void*>(&sys));
         rc = 1;
     }
+    kofxi_replay_shutdown(5000);  // fase 11: termina de escribir la ultima repeticion
     const double host_s =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     kofxi_host_sample_stop();

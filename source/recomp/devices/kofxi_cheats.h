@@ -63,6 +63,27 @@ void parse_cheats_env();
 
 void set_cheats(const CheatOptions& options);
 const CheatOptions& cheats() noexcept;
+
+// Repeticiones (fase 11): todo lo que los trucos recuerdan entre cuadros (opciones y bits propios), para
+// que una pelea grabada con trucos se repita igual. Se guarda al empezar a grabar y se repone al
+// reproducir; al terminar se vuelve a poner lo que habia.
+struct CheatRuntime {
+    CheatOptions options;
+    std::uint32_t owned[3] = {0, 0, 0};
+    std::uint8_t life_prev[2] = {0, 0};
+    std::int32_t damage1_point = -1;
+    std::uint16_t damage1_health = 0;
+    bool damage1_armed = false;
+    std::uint64_t frame = ~0ull;
+};
+CheatRuntime cheat_runtime() noexcept;
+void set_cheat_runtime(const CheatRuntime& r) noexcept;
+// Reproduccion de una pelea en red: las reglas de la red (personajes desbloqueados por tiempo, sin
+// trucos) aunque no haya sesion.
+void set_replay_net_rules(bool on) noexcept;
+// Mientras se reproduce, set_cheats() no toca los trucos de la repeticion: el cambio queda en espera
+// y se aplica al quitar el bloqueo (al volver al juego).
+void set_replay_cheat_lock(bool on);
 bool cheats_active() noexcept;
 // Amplify a newly observed health loss, preserving the already-applied loss and clamping at zero.
 std::uint16_t damage_boost_health(std::uint16_t previous, std::uint16_t current,

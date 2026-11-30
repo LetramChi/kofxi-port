@@ -541,3 +541,11 @@ freeplay-cheats:
 # Que bit de las banderas del menu de debug lee cada funcion (analisis estatico de la fmem1 descifrada).
 debug-flags-scan:
 	$(PYTHON) scripts/scan_debug_flag_readers.py
+
+# Simulacion de las repeticiones (fase 11), nativa y sin datos del juego.
+replay-sim-test:
+	mkdir -p build/replay-sim
+	cc -O2 -w -Irecomp/third_party/miniz_kofxi -Irecomp/devices -c recomp/devices/kofxi_deflate.c -o build/replay-sim/deflate.o
+	c++ -std=c++20 -O1 -Irecomp/tests/replay_sim -Irecomp/devices -Iengine/runtime/include recomp/tests/test_replay_sim.cpp recomp/devices/kofxi_replay.cpp build/replay-sim/deflate.o -o build/replay-sim/test -lpthread
+	cd build/replay-sim && ./test
+.PHONY: replay-sim-test

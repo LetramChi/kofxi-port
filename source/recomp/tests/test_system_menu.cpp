@@ -40,7 +40,7 @@ TEST_CASE("reset and exit both require confirmation; the startup menu can launch
     using namespace dream::render;
     SystemMenu menu;
     menu.open(SystemSettings{});
-    menu.move(5);  // RESET GAME (NETPLAY va antes)
+    menu.move(6);  // RESET GAME (NETPLAY y REPLAYS van antes)
     CHECK(menu.activate() == SystemMenu::Action::None);
     CHECK(menu.activate() == SystemMenu::Action::Reset);
     menu.move(1);  // EXIT GAME
@@ -238,4 +238,48 @@ TEST_CASE("a match code can be entered with arrows only") {
     CHECK(menu.settings().net_address == "A");
     menu.move(-10);   // A -> L (sin I)
     CHECK(menu.settings().net_address == "L");
+}
+
+// Fase 11: REPLAYS lista las repeticiones de 10 en 10; Enter elige una y Esc vuelve a la fila REPLAYS.
+TEST_CASE("replays page lists entries by pages and returns the picked index") {
+    using namespace dream::render;
+    SystemMenu menu;
+    menu.open(SystemSettings{});
+    std::vector<SystemMenu::ReplayRow> rows(13);
+    for (int i = 0; i < 13; ++i) rows[static_cast<std::size_t>(i)].label = "R" + std::to_string(i);
+    menu.set_replays(rows);
+    menu.move(5);  // REPLAYS
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    CHECK(menu.replays_page_open());
+    menu.move(2);
+    CHECK(menu.activate() == SystemMenu::Action::ReplayPlay);
+    CHECK(menu.replay_pick() == 2);
+    menu.adjust(1);  // pagina 2: R10..R12
+    CHECK(menu.activate() == SystemMenu::Action::ReplayPlay);
+    CHECK(menu.replay_pick() == 10);
+    menu.move(3);  // BACK: vuelve a la portada, con el cursor en REPLAYS
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    CHECK_FALSE(menu.replays_page_open());
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    CHECK(menu.replays_page_open());
+    // 9.9: SAVE REPLAYS es la primera fila (el cursor entra en la primera repeticion).
+    menu.move(-1);
+    CHECK(menu.settings().save_replays);
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK_FALSE(menu.settings().save_replays);
+    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
+    CHECK(menu.settings().save_replays);
+    // Al terminar una repeticion se vuelve a la lista con el cursor en ella.
+    menu.open_replays(12);
+    CHECK(menu.replays_page_open());
+    CHECK(menu.activate() == SystemMenu::Action::ReplayPlay);
+    CHECK(menu.replay_pick() == 12);
+    // En red no aparece.
+    SystemMenu net;
+    NetMenuStatus st;
+    st.state = 2;
+    net.set_net_status(st);
+    net.open(SystemSettings{});
+    net.move(4);  // RESUME, NETPLAY, SYSTEM, CONTROLLERS, EXIT
+    CHECK(net.activate() == SystemMenu::Action::None);  // EXIT se arma, no hay REPLAYS
 }

@@ -18,6 +18,7 @@
 // La pantalla de conexion previa (kofxi_net_lobby.cpp) escribe esta variable antes del arranque.
 // Red simulada (solo para pruebas), KOFXI_NET_SIM: lat=50,jitter=10,loss=2  (ms, ms, %)
 #include "kofxi_net.h"
+#include "kofxi_replay.h"
 #include "kofxi_net_lobby.h"
 #include "kofxi_udp.h"
 
@@ -642,6 +643,26 @@ void trace_put(dream::System& sys, int frame) {
     N.trace_set[i] = true;
 }
 
+// Repeticiones (fase 11): entrega las entradas confirmadas y las huellas de [from, to] de la pelea
+// que se grabo.
+void replay_finish(int from, int to) {
+    if (from < 0 || to < from) {
+        kofxi_replay_net_finish({}, {});
+        return;
+    }
+    std::vector<std::uint32_t> inputs, traces;
+    inputs.reserve(static_cast<std::size_t>(to - from + 1));
+    traces.reserve(inputs.capacity());
+    for (int f = from; f <= to; ++f) {
+        const auto i = static_cast<std::size_t>(f);
+        inputs.push_back(i < N.rec_set.size() && N.rec_set[i] ? N.rec[i] : 0xFFFFFFFFu);
+        traces.push_back(i < N.trace_set.size() && N.trace_set[i] ? N.trace[i] : 0u);
+    }
+    const auto b = static_cast<std::size_t>(from > 0 ? from - 1 : 0);
+    const std::uint32_t start = from > 0 && b < N.trace_set.size() && N.trace_set[b] ? N.trace[b] : 0u;
+    kofxi_replay_net_finish(inputs, traces, start);
+}
+
 }  // namespace
 
 bool kofxi_net_status(KofxiNetStatus& out) {
@@ -1007,6 +1028,9 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
                         // Solo al ENTRAR en la pelea: al final del round cambian los lados pero la escena
                         // sigue en 0x0303 y no hay que repetir los equipos.
                         const bool fight_starts = (sig & 0xFFFFu) == 0x0303u && (N.match_sig & 0xFFFFu) != 0x0303u;
+                        // Repeticiones (fase 11): la pelea termina al salir de la escena 0x0303.
+                        if (!N.solo && (sig & 0xFFFFu) != 0x0303u && (N.match_sig & 0xFFFFu) == 0x0303u)
+                            kofxi_replay_net_end(a.frame);
                         N.match_sig = sig;
                         netlog("kofxi red: cuadro %d: escena %08x, lados %u/%u, creditos %u/%u\n", a.frame,
                                kofxi_scene_word(sys.memory.ram()), (sig >> 16) & 0xFu, (sig >> 20) & 0xFu,
@@ -1030,6 +1054,18 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
                                 }
                             }
                             netlog("kofxi red: cuadro %d: pelea  %s\n", a.frame, teams.c_str());
+                            if (!N.solo) {
+                                int rf = 0, rt = 0;
+                                if (kofxi_replay_net_pending(rf, rt)) replay_finish(rf, rt);
+                                // GekkoNet guarda el cuadro F despues de avanzarlo: el estado de ahora
+                                // (inicio de a.frame) es el rastro de a.frame - 1.
+                                const auto fi = static_cast<std::size_t>(a.frame > 0 ? a.frame - 1 : 0);
+                                const std::uint32_t t0 =
+                                    a.frame > 0 && fi < N.trace_set.size() && N.trace_set[fi] ? N.trace[fi] : 0u;
+                                const std::string& n1 = N.player == 0 ? N.my_name : N.peer_name;
+                                const std::string& n2 = N.player == 0 ? N.peer_name : N.my_name;
+                                kofxi_replay_net_begin(sys, a.frame, t0, static_cast<unsigned>(N.player), n1, n2);
+                            }
                         }
                     }
                 }
@@ -1041,6 +1077,11 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
                     }
                     N.rec[fi] = g_kofxi_net_inputs[0] | static_cast<std::uint32_t>(g_kofxi_net_inputs[1]) << 16;
                     N.rec_set[fi] = true;
+                }
+                // Repeticiones (fase 11): un segundo despues del final ya estan confirmadas las entradas.
+                if (!a.rolling_back && !N.solo) {
+                    int rf = 0, rt = 0;
+                    if (kofxi_replay_net_pending(rf, rt) && a.frame >= rt + 60) replay_finish(rf, rt);
                 }
                 N.resim = a.rolling_back;
                 dream::aica::g_mixer_skip_dsp = a.rolling_back;
@@ -1204,6 +1245,18 @@ void kofxi_net_finish() {
     if (!N.remote_gone) kofxi_net_goodbye(2);
     kofxi_net_linger(1500);
     kofxi_net_report();
+    // Repeticiones (fase 11): la pelea que quedo a medias se guarda hasta el ultimo cuadro confirmado.
+    if (!N.solo) {
+        int last = -1;
+        for (std::size_t i = N.rec_set.size(); i-- > 0;)
+            if (N.rec_set[i]) {
+                last = static_cast<int>(i);
+                break;
+            }
+        kofxi_replay_net_session_end(last);
+        int rf = 0, rt = 0;
+        if (kofxi_replay_net_pending(rf, rt)) replay_finish(rf, rt);
+    }
     write_inputs("al terminar");
     write_trace("al terminar");
 }

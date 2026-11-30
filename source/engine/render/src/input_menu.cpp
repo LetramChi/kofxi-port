@@ -255,7 +255,16 @@ std::vector<int> SystemMenu::visible_rows() const {
     if (page_ == kHomePage) {
         // En una partida en red: sin trucos ni reinicio (desincronizarian al otro lado).
         if (net_.state == 2) return {kResumeRow, kNetplayRow, kSystemRow, kControllersRow, kExitRow};
-        return {kResumeRow, kSystemRow, kControllersRow, kCheatsRow, kNetplayRow, kResetRow, kExitRow};
+        if (net_.state != 0) return {kResumeRow, kSystemRow, kControllersRow, kCheatsRow, kNetplayRow, kResetRow, kExitRow};
+        return {kResumeRow, kSystemRow, kControllersRow, kCheatsRow, kNetplayRow, kReplaysRow, kResetRow, kExitRow};
+    }
+    if (page_ == kReplaysPage) {
+        std::vector<int> rows{kReplaySaveRow};
+        const int first = replay_page_ * kReplaysPerPage;
+        for (int i = 0; i < kReplaysPerPage && first + i < static_cast<int>(replays_.size()); ++i)
+            rows.push_back(kReplay0 + i);
+        rows.push_back(kCloseRow);
+        return rows;
     }
     if (page_ == kPadTestPage) return {};
     if (page_ == kOverlayPage) return {kOvlNamesRow, kOvlScoreRow, kOvlStatsRow, kOvlFullRow, kOvlComboRow, kCloseRow};
@@ -411,6 +420,20 @@ void SystemMenu::move(int delta) {
 SystemMenu::Action SystemMenu::adjust(int delta) {
     if (!open_ || delta == 0 || page_ == kPadTestPage)
         return Action::None;
+    if (page_ == kReplaysPage && current_row() == kReplaySaveRow) {
+        settings_.save_replays = !settings_.save_replays;
+        dirty_ = true;
+        return Action::Changed;
+    }
+    if (page_ == kReplaysPage) {  // fase 11: izquierda/derecha cambian de pagina
+        const int next = std::clamp(replay_page_ + (delta > 0 ? 1 : -1), 0, replay_pages() - 1);
+        if (next != replay_page_) {
+            replay_page_ = next;
+            row_ = 1;  // primera repeticion de la pagina (la fila 0 es SAVE REPLAYS)
+            replay_note_.clear();
+        }
+        return Action::None;
+    }
     if (name_edit_) {
         auto& n = settings_.net_name;
         if (delta < 0) {
@@ -599,6 +622,18 @@ SystemMenu::Action SystemMenu::activate() {
     if (id == kDisplayModeRow) return Action::ToggleFullscreen;
     if (id == kControllersRow)
         return Action::Controllers;
+    if (id == kReplaysRow) {
+        page_ = kReplaysPage;
+        replay_page_ = 0;
+        replay_note_.clear();
+        row_ = replays_.empty() ? 0 : 1;
+        return Action::None;
+    }
+    if (id == kReplaySaveRow) return adjust(1);
+    if (id >= kReplay0 && id <= kReplay9) {
+        replay_pick_ = replay_page_ * kReplaysPerPage + (id - kReplay0);
+        return Action::ReplayPlay;
+    }
     if (id == kSystemRow || id == kCheatsRow || id == kNetplayRow) {
         page_ = id == kSystemRow ? kSystemPage : id == kCheatsRow ? kCheatsPage : kNetplayPage;
         row_ = 0;
@@ -712,6 +747,19 @@ SystemMenu::Action SystemMenu::activate() {
     return Action::Changed;
 }
 
+void SystemMenu::open_replays(int pick) {
+    if (!open_) return;
+    page_ = kReplaysPage;
+    replay_note_.clear();
+    const int n = static_cast<int>(replays_.size());
+    if (pick < 0 || pick >= n) pick = 0;
+    replay_page_ = n ? pick / kReplaysPerPage : 0;
+    row_ = 0;
+    const auto rows = visible_rows();
+    for (std::size_t i = 0; i < rows.size(); ++i)
+        if (rows[i] == kReplay0 + pick % kReplaysPerPage) row_ = static_cast<int>(i);
+}
+
 SystemMenu::Action SystemMenu::back() {
     if (!open_) return Action::None;
     if (name_edit_) {
@@ -741,7 +789,10 @@ SystemMenu::Action SystemMenu::back() {
         return Action::None;
     }
     // Vuelve a la fila de la seccion de la que salio.
-    const int from = page_ == kSystemPage ? kSystemRow : page_ == kCheatsPage ? kCheatsRow : kNetplayRow;
+    const int from = page_ == kSystemPage   ? kSystemRow
+                     : page_ == kCheatsPage  ? kCheatsRow
+                     : page_ == kReplaysPage ? kReplaysRow
+                                             : kNetplayRow;
     page_ = kHomePage;
     const auto rows = visible_rows();
     row_ = 0;
@@ -802,7 +853,7 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
     fill_rect(rgba, pitch, width, height, 0, 0, w, h, kUiShade);
 
     const int card_w = std::min(w - pad * 2, static_cast<int>(s) * 250);
-    const int extra = page_ == kNetplayPage ? 6 : 0;  // lineas de estado de la red
+    const int extra = page_ == kNetplayPage ? 6 : page_ == kReplaysPage ? 4 : 0;  // red: estado; replays: equipos y la linea bajo SAVE REPLAYS
     const int card_h = std::min(h - pad * 2, line * (row_count + 6 + extra) + pad * 2);
     const int cx = (w - card_w) / 2, cy = (h - card_h) / 2;
     fill_rect(rgba, pitch, width, height, cx, cy, card_w, card_h, kUiWhite);
@@ -817,8 +868,14 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
                         : page_ == kSystemPage ? "SYSTEM"
                         : page_ == kCheatsPage ? "CHEATS"
                         : page_ == kOverlayPage ? "OVERLAY"
+                        : page_ == kReplaysPage ? "REPLAYS"
                                                : "NETPLAY";
     draw_text(rgba, pitch, width, height, cx + pad + mark + pad, cy + pad / 2, title, banner);
+    if (page_ == kReplaysPage && replay_pages() > 1) {
+        const std::string v = std::to_string(replay_page_ + 1) + "/" + std::to_string(replay_pages());
+        draw_text(rgba, pitch, width, height, cx + card_w - pad - static_cast<int>(text_width(v, s)), cy + pad / 2,
+                  v, banner);
+    }
     if (page_ == kHomePage && !version_.empty()) {
         const std::string v = "V" + version_;
         draw_text(rgba, pitch, width, height, cx + card_w - pad - static_cast<int>(text_width(v, s)), cy + pad / 2,
@@ -856,6 +913,7 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
         if (net_.state != 2) {
             row(kCheatsRow, "CHEATS", ">");
             row(kNetplayRow, "NETPLAY", net_.state == 1 ? "CONNECTING >" : ">");
+            if (net_.state == 0) row(kReplaysRow, "REPLAYS", ">");
         }
 
         y += static_cast<int>(s) * 2;
@@ -980,6 +1038,38 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
         fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
         y += static_cast<int>(s) * 3;
         row(kCloseRow, "BACK", "");
+    } else if (page_ == kReplaysPage) {
+        // Fase 11: las peleas grabadas, mas nuevas primero.
+        const int first = replay_page_ * kReplaysPerPage;
+        row(kReplaySaveRow, "SAVE REPLAYS", settings_.save_replays ? "< ON >" : "< OFF >");
+        y += static_cast<int>(s) * 2;
+        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
+        y += static_cast<int>(s) * 3;
+        if (replays_.empty()) {
+            draw_text(rgba, pitch, width, height, left, y, "NO REPLAYS YET.", TextStyle{kUiInk, 0, s});
+            y += line;
+            draw_text(rgba, pitch, width, height, left, y,
+                      settings_.save_replays ? "EVERY FIGHT IS SAVED BY ITSELF." : "SAVE REPLAYS IS OFF.",
+                      TextStyle{kUiGrey, 0, s});
+            y += line;
+        }
+        for (int i = 0; i < kReplaysPerPage && first + i < static_cast<int>(replays_.size()); ++i) {
+            const auto& r = replays_[static_cast<std::size_t>(first + i)];
+            row(kReplay0 + i, r.label, r.value);
+        }
+        y += static_cast<int>(s) * 2;
+        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
+        y += static_cast<int>(s) * 3;
+        row(kCloseRow, "BACK", "");
+        // Equipos de la fila elegida, o un aviso.
+        const int sel = current_row();
+        if (!replay_note_.empty()) {
+            draw_text(rgba, pitch, width, height, left, cy + card_h - line * 3, replay_note_, TextStyle{kUiOrange, 0, s});
+        } else if (sel >= kReplay0 && sel <= kReplay9 && first + (sel - kReplay0) < static_cast<int>(replays_.size())) {
+            const auto& r = replays_[static_cast<std::size_t>(first + (sel - kReplay0))];
+            draw_text(rgba, pitch, width, height, left, cy + card_h - line * 3, "P1 " + r.team1, TextStyle{kUiGrey, 0, s});
+            draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2, "P2 " + r.team2, TextStyle{kUiGrey, 0, s});
+        }
     } else if (page_ == kCheatsPage) {
         row(kUnlockBossesRow, "ALL BOSSES", settings_.unlock_bosses ? "< ON >" : "< OFF >");
         row(kSameCharsRow, "SAME CHARS", settings_.same_chars ? "< ON >" : "< OFF >");
@@ -1060,6 +1150,7 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
               : page_ == kNetplayPage && net_.state == 2 && current_row() == kNetDelayRow
                   ? "ONLY YOUR SIDE. BEST BETWEEN ROUNDS"
               : page_ == kNetplayPage && !settings_.net_host && net_.state == 0 ? "HOST IP OR CODE: TYPE IT OR PRESS ENTER"
+              : page_ == kReplaysPage ? (replay_pages() > 1 ? "ENTER PLAYS, LEFT/RIGHT CHANGE PAGE" : "ENTER PLAYS, ESC GOES BACK")
                                                                                  : "ARROWS CHANGE, ESC GOES BACK", hint);
     if (page_ == kSystemPage)
         draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2,

@@ -1,3 +1,4 @@
+#include "kofxi_replay.h"
 #include "aw_flash.h"
 
 #include <cstring>
@@ -40,6 +41,9 @@ bool AmdFlash::load() {
 
 bool AmdFlash::flush() {
     if (!dirty_ || path_.empty())
+        return true;
+    // Fase 11: durante una repeticion la flash tiene la memoria de otra partida; no se escribe.
+    if (kofxi_replay_flash_suspended())
         return true;
     // Escritura a un temporal y renombrado: un corte a mitad no deja una imagen truncada.
     const std::string tmp = path_ + ".tmp";

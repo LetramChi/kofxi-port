@@ -42,6 +42,7 @@ add_library(kofxi_devices STATIC
   devices/aw_rom.cpp devices/aw_cart.cpp devices/g1_dma.cpp devices/aw_flash.cpp devices/aw_board.cpp devices/aw_pad.cpp
   devices/register_devices.cpp devices/uni_probe.cpp devices/uni_manual.cpp devices/versus.cpp
   devices/live_input.cpp devices/host_sampler.cpp devices/kofxi_cheats.cpp devices/kofxi_restart.cpp devices/kofxi_idle.cpp devices/kofxi_state.cpp devices/kofxi_watch.cpp devices/kofxi_net.cpp devices/kofxi_net_lobby.cpp devices/kofxi_http.cpp devices/kofxi_udp.cpp devices/kofxi_combo.cpp devices/kofxi_prepare.cpp
+  devices/kofxi_replay.cpp devices/kofxi_deflate.c
   ../decomp/kofxi/src/uni.c ../decomp/kofxi/src/uni_resource_regs.c
   ../decomp/kofxi/src/uni_a029_0c6338_regs.c ../decomp/kofxi/src/uni_a029_0c6200_regs.c
   ../decomp/kofxi/src/uni_a029_0c62d6_regs.c ../decomp/kofxi/src/uni_a029_0939b0_regs.c
@@ -66,6 +67,9 @@ target_link_libraries(kofxi_devices PUBLIC dream::runtime gekkonet)
 # Preparacion sin Python (fase 10.5): el descompresor de miniz, que ya viene con libchdr.
 target_link_libraries(kofxi_devices PRIVATE miniz)
 target_include_directories(kofxi_devices PRIVATE ${DREAM_ROOT_SUB}/third_party/libchdr/deps/miniz-3.1.2)
+# Repeticiones (fase 11): copia propia de miniz con compresor y nombres prefijados.
+target_include_directories(kofxi_devices PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz_kofxi)
+set_source_files_properties(devices/kofxi_deflate.c PROPERTIES COMPILE_OPTIONS "-w")  # codigo de terceros
 if(WIN32)
   # Servidor de partidas por internet (HTTPS con WinHTTP).
   target_link_libraries(kofxi_devices PUBLIC winhttp)
@@ -789,7 +793,7 @@ if(DREAM_DEV_INTERPRETER)
   endif()
 endif()
 # Version del juego (fase 10.5): portada del menu F2, aviso de version nueva y propiedades del EXE.
-set(KOFXI_VERSION "9.8" CACHE STRING "Version de KOF XI que muestra el juego")
+set(KOFXI_VERSION "9.9" CACHE STRING "Version de KOF XI que muestra el juego")
 if(TARGET kofxi_boot)
   target_link_libraries(kofxi_boot PRIVATE kofxi_devices)
   target_compile_definitions(kofxi_boot PRIVATE KOFXI_VERSION="${KOFXI_VERSION}")

@@ -13,7 +13,7 @@ On Windows, open **kofxi_boot.exe** in the root of the game folder, next to **SD
 
 ## Game Menu
 
-**F2** or **Select + RB** opens the main menu and pauses the game. The version appears at the top right (for example **V9.8**); when a newer one is published on GitHub the menu also shows **NEW VERSION V9.x ON GITHUB** (the game checks once at startup, reading only the latest version number; set `KOFXI_UPDATE_CHECK=0` to skip it). The main screen lists:
+**F2** or **Select + RB** opens the main menu and pauses the game. The version appears at the top right (for example **V9.9**); when a newer one is published on GitHub the menu also shows **NEW VERSION V9.x ON GITHUB** (the game checks once at startup, reading only the latest version number; set `KOFXI_UPDATE_CHECK=0` to skip it). The main screen lists:
 
 | Entry | Functions |
 |---|---|
@@ -22,6 +22,7 @@ On Windows, open **kofxi_boot.exe** in the root of the game folder, next to **SD
 | Controllers | Choose P1 or P2. **Device** starts on that player's gamepad when one is connected (P1 uses the first gamepad, P2 the second) and on the keyboard otherwise; the keyboard is always the last option. Below Trigger Ramp are **Test Controller** and **Quick Remap** (the cursor starts on Quick Remap, so **Enter** maps A–E, Start and Coin one by one). Then the buttons (Start, Coin, A–E, directions, Service, Test), deadzone and reset. The KEYBOARD page only accepts keys and the GAMEPAD page only accepts buttons and sticks. If P2 takes a key P1 was using, it is removed from P1. |
 | Cheats | Game rules at the top (all bosses, duplicate characters, stage, win limit), then life, super and TAG per player, LDM with any character, CPU STOP, round time, TIME STOP, and JUDGEMENT. |
 | Netplay | Play against another PC over the local network (beta). See **Netplay** below. |
+| Replays | Every fight you play is saved by itself (**Save Replays** turns it off). Pick one to watch it. See **Replays** below. |
 | Reset Game | Restarts the ROM. Requires a second press to confirm. |
 | Exit Game | Closes the game. Requires a second press to confirm. |
 
@@ -86,9 +87,11 @@ On Windows, the first time, Windows Firewall may ask for permission: allow **pri
 
 **Starting a session.** The first session between two PCs boots the game by itself to the character select (about 7 seconds) and saves that point to **saves/netplay.state** on both PCs. Later sessions load it in a fraction of a second. The file is checked with a fingerprint on both PCs and rebuilt automatically when it does not match, for example after updating the EXE. Every session starts with exactly **2 credits**, which both players use to enter, so the character select opens with 0 credits and nobody's team picked, whatever credits each PC had left from offline play.
 
+**All characters.** In netplay every hidden character is available on both PCs, even if the host's save does not have them yet: the five the game unlocks with play time (Gai, Hayate, Adelheid, Silber, Jyazu) and the bosses Shion and Magaki. Offline the same is the **All Bosses** cheat. Your own save is not changed.
+
 **Arcade rules.** As in an arcade or Fightcade, the winner keeps playing against the CPU. The loser rejoins with **Coin** and **Start**. There is no automatic rematch and no free play.
 
-**During a session.** In a fight, each player's name and score appear under their **CHALLENGER**: P1 on the left in red, P2 on the right in blue (for example `P1 SDX | LETRAM  1`). On the other screens (character select, order select, winner, continue) they move to the **CREDIT(S)** row, P1 on the left and P2 on the right. Against the CPU, the side still playing shows its score under CHALLENGER, so its name moves to the CREDIT(S) row on its side; the other player's name stays at the top. The score counts **versus fights only** (both sides human), one per full match, and starts at 0 on every connection; wins against the CPU do not count. **F7** shows or hides the names and score.
+**During a session.** Each player's name and score stay at the top, under their **CHALLENGER**, on every screen (character select, fight, winner, continue) and against the CPU too: P1 on the left in red, P2 on the right in blue (for example `P1 SDX | LETRAM  1`). The score counts **versus fights only** (both sides human), one per full match, and starts at 0 on every connection; wins against the CPU do not count. **F7** shows or hides the names and score.
 
 A grey line at the bottom right, between CREDIT(S) and the P2 power gauge, shows the FPS, the ping, the input delay and the last rollback (for example `60 FPS 1.00X   32MS D2 RB0`). **F10** shows or hides it. With **Stats detail: full** (F2 → Netplay → Overlay) a second line shows the jitter and the average and maximum rollback; in a fight it sits at the bottom left so it does not cover the power gauges. **F2 does not pause in netplay**: the game keeps running for both players and your controls are released while the menu is open. Cheats, board TEST and SERVICE are disabled. Use **F2 → Netplay → Leave Netplay** to go back to offline play.
 
@@ -99,6 +102,22 @@ A grey line at the bottom right, between CREDIT(S) and the P2 power gauge, shows
 **Save memories.** The guest plays with a copy of the host's save memories in **saves_red**. Your own **saves** folder is never changed by netplay, and nothing played online is saved.
 
 **Reports.** Each session writes a log, the confirmed inputs and a per-frame memory trace to **logs/red** with the date and time in the name (about 1 MB every 10 minutes). The log records both players' names and IPs, each fight's teams, every versus win and the final score. If you get a desync, send the `.log`, `.inputs` and `.trace` files from both PCs.
+
+## Replays
+
+Every fight is saved by itself to the **replays** folder, offline (versus or against the CPU) and in netplay, on both PCs. A replay keeps the game as it was when the fight started and the buttons of both players, so it is small: about 4–8 MB each. The newest 100 are kept; older ones are deleted.
+
+**F2 → Replays** lists them, newest first, with the date, the type (**NET**, **VS** or **CPU**) and the two names; the teams of the selected one appear at the bottom. **Left/Right** change the page. **Enter** plays it. When the replay ends, or when you leave it, you are back on the list with the same replay selected, so you can pick another; the game you were playing waits behind the menu exactly where it was. The first row, **SAVE REPLAYS**, turns recording on or off (on by default; off saves nothing, offline or in netplay).
+
+| While watching | Key or button |
+|---|---|
+| Pause / continue | **Enter** or **Start** |
+| One frame forward (paused) | **Right**, **Z** or **A** |
+| Speed x1, x2, x4 | **Up** / **Down** |
+| Next round | **W**, **S**, **RT** or **Y** |
+| Back to the list | **Esc**, **X** or **B** |
+
+The buttons of each side appear at the sides of the screen, below the combo counter: the direction as on a number pad (**5** neutral, **6** forward to the right, **2** down, **3** down-right...), then **A** to **E**, and in grey how many frames each change lasted. Your save memories are never written while a replay plays. The replay checks itself frame by frame; if it ever drifts from what was recorded (for example a replay made with an older version), **OUT OF SYNC** appears with the time. A fight is not saved if a cheat changes during it. Setting `KOFXI_NO_REPLAYS=1` also turns recording off.
 
 ## Preparation
 
@@ -113,6 +132,7 @@ To bring your Flycast unlocks, put **kofxi.zip.nvmem** and **kofxi.zip.nvmem2** 
 | `config/kofxi.toml` | Desktop, controls, game, and cheat configuration. The small `game` and `binary` blocks tell the executable which program to load and where to boot. |
 | `config/extracted/kofxi_payload.bin` and `data/` | Prepared program and cartridge used by the EXE. If they are missing, the EXE asks for kofxi.zip again. |
 | `cache/` | Shader pipelines saved by the game. It can be deleted; it is rebuilt while playing. |
+| `replays/` | Saved fights (**.kxr**). They can be copied to another PC with the same version, or deleted. |
 | `saves/` | Active port save memories, including `console.bin` and `aw_bios_flash.bin`. Keep this folder to preserve your profile. |
 | `saves_red/` | Copy of the host's save memories for the last netplay session. Created by netplay; it can be deleted. |
 | `overlays/` | PNG bezels/frames. The configuration selects one by its path. |
@@ -144,6 +164,6 @@ In **F2 → System → Scale**, **1x** uses the internal 640 x 480 resolution ev
 
 **System → Input Lag.** **LOW** (default) shows each frame as soon as the game finishes it and reads the controls just before the next one. In tests the time the program adds between reading the controls and handing the picture to the screen dropped from about 17 ms (**CLASSIC**, the previous order) to 5–7 ms, on both test PCs and in netplay. CLASSIC is kept for comparison. Every 30 s **startup.log** writes a `latencia:` line with the average and the peak.
 
-**System → Run-Ahead** (offline only; it switches itself off in netplay). KOF XI draws the result of a button press two frames after it reads it; this port already shows each drawing at once, without the extra frame the board's double buffering adds. **1 FRAME** removes one more frame (16 ms): every frame the game is saved, run one frame further with the same input (silently), that frame is shown and the game goes back. It costs emulating one extra frame per frame (no extra drawing). Off by default. In scenes where the game itself skips frames (transitions, loading between rounds) the normal frames are shown, so the picture never freezes. If the PC cannot keep up (more than 20% of frames over 16.7 ms in 2 s), it switches itself off and comes back after 30 s without trouble; startup.log records each change. **2 FRAMES** is disabled in 9.8: it caused stutters between rounds and will return when that is fixed; a saved value of 2 becomes 1. Measured work per frame (limit 16.7 ms): 4.6–5.7 ms without run-ahead and 5–10 ms with 1 on the two test PCs.
+**System → Run-Ahead** (offline only; it switches itself off in netplay). KOF XI draws the result of a button press two frames after it reads it; this port already shows each drawing at once, without the extra frame the board's double buffering adds. **1 FRAME** removes one more frame (16 ms): every frame the game is saved, run one frame further with the same input (silently), that frame is shown and the game goes back. It costs emulating one extra frame per frame (no extra drawing). Off by default. In scenes where the game itself skips frames (transitions, loading between rounds) the normal frames are shown, so the picture never freezes. If the PC cannot keep up (more than 20% of frames over 16.7 ms in 2 s), it switches itself off and comes back after 30 s without trouble; startup.log records each change. **2 FRAMES** is disabled since 9.8: it caused stutters between rounds and will return when that is fixed; a saved value of 2 becomes 1. Measured work per frame (limit 16.7 ms): 4.6–5.7 ms without run-ahead and 5–10 ms with 1 on the two test PCs.
 
 On laptops with two GPUs, **System → GPU** chooses the integrated or dedicated one (the `KOFXI_GPU` environment variable, `integrada` or `dedicada`, overrides it for one session). At 640 x 480 the game is limited by the CPU, not the GPU: an integrated Radeon 680M runs it as fast as an RTX 3070 Ti. Results for this release are in **tests/RESULTS.md**.

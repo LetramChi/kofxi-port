@@ -1,0 +1,171 @@
+// Simulacion de las repeticiones (fase 11): un sistema falso (recomp/tests/replay_sim/dream/runtime/system.h)
+// y un juego falso cuya memoria depende de los botones. Graba una pelea sin red y otra en red, las
+// reproduce y comprueba que llegan al mismo estado, que se vuelve al juego y que se detecta una
+// repeticion alterada. Se compila nativo: make replay-sim-test
+#include "kofxi_replay.h"
+#include "kofxi_cheats.h"
+#include "kofxi_input_snap.h"
+#include "dream/runtime/system.h"
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <stdexcept>
+// ---- stubs del resto del juego ----
+struct Resume {};
+bool kofxi_state_save_portable(dream::System& s, std::vector<std::uint8_t>& out) { out.assign(s.memory.r.begin(), s.memory.r.end()); return true; }
+void kofxi_state_load_portable(dream::System& s, const std::vector<std::uint8_t>& in) { if (in.size() != s.memory.r.size()) throw std::runtime_error("x"); std::memcpy(s.memory.r.data(), in.data(), in.size()); }
+[[noreturn]] void kofxi_state_resume(dream::System&, std::uint32_t) { throw Resume{}; }
+static unsigned rd(const unsigned char* r, unsigned a, unsigned n) { unsigned v=0; for (unsigned i=0;i<n;i++) v|=r[a+i]<<(8*i); return v; }
+std::uint32_t kofxi_match_signature(const unsigned char* ram) { return rd(ram, 0x27CB64, 2) | 1u << 16 | 2u << 20; }
+void kofxi_team_ids(const unsigned char*, unsigned side, unsigned out[3]) { out[0]=side; out[1]=30; out[2]=31; }
+const char* kofxi_char_name(unsigned id) { static const char* n[] = {"ASH","OSWALD"}; return id < 2 ? n[id] : id==30 ? "KYO" : "IORI"; }
+bool kofxi_versus_active() { return false; }
+bool g_kofxi_net_inputs_on = false; std::uint16_t g_kofxi_net_inputs[2] = {0xFFFF, 0xFFFF};
+bool kofxi_net_on() { return false; }
+static KofxiInputSnap g_snap;
+KofxiInputSnap kofxi_input_capture() { return g_snap; }
+void kofxi_input_apply(const KofxiInputSnap& s) { g_snap = s; }
+namespace kofxi {
+static CheatOptions g_c; static CheatRuntime g_rt; static bool g_netrules = false;
+const CheatOptions& cheats() noexcept { return g_c; }
+CheatRuntime cheat_runtime() noexcept { g_rt.options = g_c; return g_rt; }
+void set_cheat_runtime(const CheatRuntime& r) noexcept { g_rt = r; g_c = r.options; }
+void set_replay_net_rules(bool on) noexcept { g_netrules = on; }
+void set_replay_cheat_lock(bool) {}
+}
+// ---- juego falso ----
+dream::System S;
+std::uint64_t vblank = 1000;
+void set_scene(unsigned v) { S.memory.r[0x27CB64] = v & 0xFF; S.memory.r[0x27CB65] = v >> 8; }
+// un cuadro: punto de cuadro (puede "reanudar"), vblank con botones, logica que depende de los botones
+int frame(std::uint16_t p1, std::uint16_t p2) {
+    for (;;) { try { kofxi_replay_frame_point(S); break; } catch (Resume&) { continue; } }
+    // el contador de vblank vive en el estado (como sys.spg.frames()): se restaura al cargar
+    std::uint64_t vb = 0; std::memcpy(&vb, &S.memory.r[0x300000], 8); vb = vb ? vb + 1 : 1000; std::memcpy(&S.memory.r[0x300000], &vb, 8);
+    vblank = vb;
+    kofxi_replay_vblank_p2(vblank, p2);
+    kofxi_replay_vblank_p1(vblank, p1);
+    // "juego": la posicion de cada lado depende de los botones; un contador de cuadros
+    unsigned x = rd(S.memory.r.data(), 0x100000, 4);
+    x = x * 31 + p1 * 7 + p2 * 13 + 1;
+    std::memcpy(&S.memory.r[0x100000], &x, 4);
+    S.memory.r[0x200000 + (x % 4096)] ^= static_cast<unsigned char>(p1);
+    return 0;
+}
+// ---- pelea en red simulada: la entrada la fija la sesion por cuadro del juego ----
+int net_game_frame(std::uint16_t a, std::uint16_t b) {
+    unsigned x = rd(S.memory.r.data(), 0x100000, 4);
+    x = x * 31 + a * 7 + b * 13 + 1;
+    std::memcpy(&S.memory.r[0x100000], &x, 4);
+    return 0;
+}
+int net_test(bool corrupt_start) {
+    namespace fs = std::filesystem;
+    fs::remove_all("replays");
+    kofxi_replay_configure("replays", "9.9", true);
+    std::vector<std::uint32_t> rec, trace;
+    std::memset(&S.memory.r[0x100000], 0, 4);
+    set_scene(0x0100);
+    int f = 0;
+    int start = -1, end = -1;
+    for (; f < 1200; ++f) {
+        if (f == 100) set_scene(0x0303);
+        if (f == 800) set_scene(0x0500);
+        const std::uint32_t in = static_cast<std::uint32_t>(0xFFFF ^ (f % 13)) | static_cast<std::uint32_t>(0xFFFF ^ (f % 5)) << 16;
+        rec.push_back(in);
+        const unsigned scene = rd(S.memory.r.data(), 0x27CB64, 2);
+        static unsigned prev = 0;
+        if (scene == 0x0303 && prev != 0x0303) { start = f; kofxi_replay_net_begin(S, f, trace[f - 1], 0, "PABLO", "TORTITA"); }
+        if (scene != 0x0303 && prev == 0x0303) { end = f; kofxi_replay_net_end(f); }
+        prev = scene;
+        int rf, rt;
+        if (kofxi_replay_net_pending(rf, rt) && f >= rt + 60) {
+            std::vector<std::uint32_t> i2(rec.begin() + rf, rec.begin() + rt + 1), t2(trace.begin() + rf, trace.begin() + rt + 1);
+            std::uint32_t st = trace[rf - 1];
+            if (corrupt_start) st ^= 1;  // un rollback corrigio el inicio despues
+            kofxi_replay_net_finish(i2, t2, st);
+        }
+        net_game_frame(static_cast<std::uint16_t>(in), static_cast<std::uint16_t>(in >> 16));
+        // GekkoNet: AdvanceEvent(f) y despues SaveEvent(f): el rastro f es el final del cuadro f.
+        trace.push_back(kofxi_replay_ram_hash(S.memory.r.data(), f, static_cast<unsigned>(f % 16)));
+    }
+    kofxi_replay_shutdown(5000);
+    auto list = kofxi_replay_list();
+    std::printf("red%s: inicio %d fin %d, repeticiones %zu", corrupt_start ? " (inicio corregido)" : "", start, end, list.size());
+    if (list.empty()) { std::printf("\n"); return corrupt_start ? 0 : 1; }
+    std::printf("  %s %s VS %s %u cuadros\n", list[0].kind.c_str(), list[0].p1.c_str(), list[0].p2.c_str(), list[0].frames);
+    // reproducir sin red: el juego lee g_kofxi_net_inputs (los pone la repeticion en el punto de cuadro)
+    std::string err;
+    kofxi_replay_play(list[0].path, err);
+    int n = 0; bool desync = false; unsigned x_last = 0;
+    while (kofxi_replay_playing() && n < 3000) {
+        for (;;) { try { kofxi_replay_frame_point(S); break; } catch (Resume&) { continue; } }
+        if (!kofxi_replay_playing()) break;
+        net_game_frame(g_kofxi_net_inputs[0], g_kofxi_net_inputs[1]);
+        if (kofxi_replay_status().desync) desync = true;
+        x_last = rd(S.memory.r.data(), 0x100000, 4);
+        ++n;
+    }
+    std::printf("  reproducida: %d cuadros, desincronizada=%d, entradas de red al volver=%d\n", n, desync, g_kofxi_net_inputs_on);
+    return !desync && !g_kofxi_net_inputs_on && !corrupt_start ? 0 : 1;
+}
+int main() {
+    namespace fs = std::filesystem;
+    fs::remove_all("replays");
+    kofxi_replay_configure("replays", "9.9", true);
+    // menu, luego pelea de 600 cuadros con botones variados, luego fin
+    set_scene(0x0100);
+    for (int i = 0; i < 30; ++i) frame(0xFFFF, 0xFFFF);
+    set_scene(0x0303);
+    for (int i = 0; i < 600; ++i) frame(static_cast<std::uint16_t>(0xFFFF ^ ((i / 7) & 0xFF)), static_cast<std::uint16_t>(0xFFFF ^ ((i / 11) & 0xF0)));
+    const std::vector<unsigned char> end_rec(S.memory.r.begin() + 0x100000, S.memory.r.begin() + 0x101000);
+    const unsigned x_end = rd(S.memory.r.data(), 0x100000, 4);
+    set_scene(0x0500);
+    for (int i = 0; i < 10; ++i) frame(0xFFFF, 0xFFFF);
+    kofxi_replay_shutdown(5000);
+    auto list = kofxi_replay_list();
+    std::printf("lista: %zu  %s | %s | %s VS %s | %s / %s | %u cuadros | v%s\n", list.size(),
+        list.empty() ? "" : list[0].when.c_str(), list.empty() ? "" : list[0].kind.c_str(), list.empty() ? "" : list[0].p1.c_str(),
+        list.empty() ? "" : list[0].p2.c_str(), list.empty() ? "" : list[0].team1.c_str(), list.empty() ? "" : list[0].team2.c_str(),
+        list.empty() ? 0 : list[0].frames, list.empty() ? "" : list[0].version.c_str());
+    if (list.empty()) return 1;
+    std::printf("tamano del archivo: %ju bytes\n", (std::uintmax_t)fs::file_size(list[0].path));
+    // la partida sigue en otro estado; se reproduce y se compara
+    const unsigned x_before = rd(S.memory.r.data(), 0x100000, 4);
+    std::string err;
+    if (!kofxi_replay_play(list[0].path, err)) { std::printf("play: %s\n", err.c_str()); return 1; }
+    bool reached_end_state = false;
+    int n = 0;
+    while (kofxi_replay_playing() && n < 2000) {
+        // botones en vivo distintos: deben ser reemplazados por los grabados
+        frame(0x1234, 0x4321);
+        ++n;
+        auto st = kofxi_replay_status();
+        if (st.playing && st.frame == st.frames) {
+            std::printf("  ultimo cuadro: x=%08x esperado %08x\n", rd(S.memory.r.data(), 0x100000, 4), x_end);
+            if (rd(S.memory.r.data(), 0x100000, 4) == x_end) reached_end_state = true;
+        }
+        if (st.desync) { std::printf("DESYNC en %u\n", st.desync_frame); return 1; }
+    }
+    // tras volver, el bucle ya corrio un cuadro de logica con los botones en vivo
+    const unsigned x_after = rd(S.memory.r.data(), 0x100000, 4);
+    const unsigned x_expected = x_before * 31 + 0x1234 * 7 + 0x4321 * 13 + 1;
+    std::printf("reproduccion: %d cuadros, estado final de la pelea igual=%d, volvio al juego=%d (antes %08x despues %08x)\n",
+        n, reached_end_state, x_after == x_expected, x_expected, x_after);
+    // archivo alterado: debe detectar desincronizacion (cambiar un boton grabado)
+    KofxiReplayFile f; std::string e2;
+    kofxi_replay_read_file(list[0].path, f, false, e2);
+    f.inputs[100] ^= 0x1;
+    kofxi_replay_write_file("replays/alterada.kxr", f, e2);
+    kofxi_replay_play("replays/alterada.kxr", err);
+    bool desync = false; n = 0;
+    while (kofxi_replay_playing() && n < 2000) { frame(0x1234, 0x4321); ++n; if (kofxi_replay_status().desync) desync = true; }
+    std::printf("alterada: desincronizacion detectada=%d (cuadro %u)\n", desync, kofxi_replay_status().desync_frame);
+    const int r1 = reached_end_state && x_after == x_expected && desync ? 0 : 1;
+    const int r2 = net_test(false);
+    const int r3 = net_test(true);
+    // controles
+    kofxi_replay_change_speed(1); kofxi_replay_change_speed(1); kofxi_replay_change_speed(1);
+    std::printf("resultado: sin red %s, en red %s, inicio corregido descartado %s\n", r1 ? "FALLA" : "ok", r2 ? "FALLA" : "ok", r3 ? "FALLA" : "ok");
+    return r1 | r2 | r3;
+}

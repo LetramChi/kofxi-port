@@ -52,9 +52,10 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr std::uint32_t kMagic = 0x314E584Bu;  // "KXN1"
-constexpr std::uint16_t kProto = 6;  // 3: red local, ping y retraso automatico; 4: estado de arranque;
+constexpr std::uint16_t kProto = 7;  // 3: red local, ping y retraso automatico; 4: estado de arranque;
                                      // 5: nombre de cada jugador en el saludo (fase 9.4);
-                                     // 6: internet con codigo, perforacion de NAT e IPv6 (fase 10.2)
+                                     // 6: internet con codigo, perforacion de NAT e IPv6 (fase 10.2);
+                                     // 7: personajes desbloqueados por tiempo en los dos lados (9.9)
 // Paquetes chicos (cabe en cualquier red, aun con MTU reducida) y enviados de a pocos: la ronda 9.2
 // mandaba 256 paquetes de 1 KB de golpe y en la red de la casa no llego ninguno.
 constexpr unsigned kChunk = 480;
