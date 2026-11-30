@@ -1,4 +1,18 @@
-# KOF XI Fase 9.6 · Resultados
+# KOF XI Fase 9.7 · Resultados
+
+## Fase 9.7: juego por internet sin VPN
+
+LC con RTX 3070 Ti en la conexión de la casa (anfitrión) y Acer con Iris Xe conectado por el punto de acceso de un celular (invitado): dos redes y dos IP públicas distintas, sin abrir puertos.
+
+| Prueba (versión final) | Resultado |
+|---|---|
+| Tipo de NAT (STUN, Cloudflare y Google) | Los dos lados con el mismo puerto visto por ambos servidores: NAT compatible con conexión directa. El router de la casa asigna al juego otro puerto público (no el 7000). |
+| Encuentro por código | El anfitrión publicó 3 direcciones (red local, IPv4 pública e IPv6). El invitado las recibió y la conexión quedó abierta en 2,1 s por la IPv4 pública; 3,1 s desde CONNECT hasta empezar. La red del celular no tenía IPv6. |
+| Sesión de 8 minutos, 3 peleas | Ping 77 ms (anfitrión) / 87 ms (invitado), variación 13 ms; retraso 3 elegido por AUTO; 8 y 12 rollbacks en 27.345 cuadros (máximo 6); 228 comprobaciones de sincronía sin diferencias; 0 avisos de conexión inestable; 0 cortes de audio en los dos PCs. |
+
+**Pendiente.** Relé para las conexiones donde los dos routers bloquean el camino directo. Probar IPv6 con dos redes que la tengan. Revancha rápida como regla del anfitrión. Texto nítido a la resolución de la ventana.
+
+SHA-256 del EXE distribuido: **93169424a3db928ff24e448c92056b74284d8f33d24300bf76d146b092c3ca0d**.
 
 ## Fase 9.6: lag interno del juego, run-ahead sin red y dibujo sin esperar a la GPU
 
@@ -19,7 +33,7 @@ Mismos equipos (LC con RTX 3070 Ti, Acer con Iris Xe), sin red.
 - La ráfaga dibujaba dos cuadros y uno de ellos el equivocado (pensado para el doble búfer de la placa).
 - La ventana pedía los píxeles en cada cuadro y la espera a la GPU solo cambiaba de lugar.
 
-**Pendiente.** Tirones sueltos con run-ahead en el Acer (cortes breves de audio). Juego por internet sin VPN. Revancha rápida como regla del anfitrión. Texto nítido a la resolución de la ventana.
+**Pendiente en esa fase.** Tirones sueltos con run-ahead en el Acer (cortes breves de audio).
 
 SHA-256 del EXE distribuido: **5b0fd90734ee0ec5a27398ed87c4bde82d5d5797229abe875624497a901ba80d**.
 

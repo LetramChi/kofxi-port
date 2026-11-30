@@ -1,8 +1,8 @@
-# Compilar KOF XI 9.6 en Windows x64
+# Compilar KOF XI 9.7 en Windows x64
 
 Esta guía es para Windows. La versión para macOS está en desarrollo y tendrá su propia guía.
 
-Descarga **kofxi-port-source.zip** de la versión en la página de Releases del repositorio y extráelo. La carpeta **kofxi-port** contiene el proyecto del juego, el código de DreamRecomp y libchdr, la serie de parches hasta 0117, el código de los cambios de Windows y GekkoNet (rollback en red, en third_party/GekkoNet con asio y zpp_bits). El directorio recomp/games/kofxi conserva el TOML completo del traductor, los 4.314 puntos de entrada adicionales y symbols.tsv. El TOML distribuido para jugar conserva únicamente las opciones y los datos de arranque.
+Descarga **kofxi-port-source.zip** de la versión en la página de Releases del repositorio y extráelo. La carpeta **kofxi-port** contiene el proyecto del juego, el código de DreamRecomp y libchdr, la serie de parches hasta 0118, el código de los cambios de Windows, GekkoNet (rollback en red, en third_party/GekkoNet con asio y zpp_bits) y el servidor de partidas por internet (server/kofxi-match). El directorio recomp/games/kofxi conserva el TOML completo del traductor, los 4.314 puntos de entrada adicionales y symbols.tsv. El TOML distribuido para jugar conserva únicamente las opciones y los datos de arranque.
 
 ## Requisitos
 
@@ -69,6 +69,11 @@ cmake --build build/windows --target kofxi_boot --parallel 4
 | Prueba de lag interno (KOFXI_LAGTEST=1, sin red): por cada golpe de P1 simula 12 cuadros con y sin la pulsación desde el cuadro anterior y anota en startup.log en qué cuadro el juego lee el mando y en cuál cambia la imagen | recomp/devices/kofxi_idle.cpp (LagTest), recomp/devices/aw_pad.cpp (g_kofxi_lag_watch) y recomp/patches/0115-lagtest-render-hook.patch |
 | Run-ahead sin red (SYSTEM › RUN-AHEAD, OFF/1/2, clave run_ahead): guardar, simular N cuadros sin sonido, dibujar y presentar solo el último, volver; seguro automático por trabajo por cuadro | recomp/devices/kofxi_idle.cpp (RunAhead) y recomp/patches/0116-run-ahead-menu-and-present.patch |
 | Dibujo sin esperar a la GPU: el render ya no espera su cerca; se espera al empezar el siguiente o cuando la CPU lee los píxeles (contador, nombres, menús) | recomp/patches/0117-offscreen-async-readback.patch y 0116 (source_px en present_draw) |
+| Juego por internet con código de partida: el anfitrión se registra en el servidor en un hilo aparte (código de 6 caracteres, consulta cada 1,5 s), el invitado lo pide con «join=code:XXXXXX», los dos envían a la vez a todas las direcciones del otro (red local, IPv4 vista por STUN, IPv6) y sigue la primera que responde; protocolo de sala 6 | recomp/devices/kofxi_net_lobby.cpp (host_register, own_endpoints_form, reply_endpoints, local_ipv6) |
+| Peticiones HTTPS al servidor con WinHTTP (única pieza de red propia de Windows; en otros sistemas solo http:// para pruebas) | recomp/devices/kofxi_http.cpp y recomp/CMakeLists.txt (enlaza winhttp) |
+| Adaptador UDP de GekkoNet con IPv4 e IPv6 en el mismo puerto (texto «IP:PUERTO» o «[IPv6]:PUERTO») y aviso cada 0,5 s al rival durante el arranque para que los routers no cierren el camino | recomp/devices/kofxi_udp.cpp y recomp/devices/kofxi_net.cpp (keepalive_tick) |
+| Fila HOST IP / CODE (acepta letras), código detectado al conectar, clave net_server en [jugador], línea INTERNET CODE en el menú del anfitrión y «INTERNET» en lugar de una IP pública en pantalla | recomp/patches/0118-internet-match-code.patch |
+| Servidor de encuentro (Cloudflare Workers + Durable Objects, plan gratuito): crea salas con código, intercambia direcciones y las borra solas; se publica con publicar.cmd | server/kofxi-match |
 | Bloque 0x8c064746 de la tabla de saltos de 0x8c064470 (antes corría en el intérprete de respaldo) | recomp/games/kofxi/kofxi.toml ([functions] extra) |
 | Alineación por rondas al inicio de la sesión (el PC adelantado espera lo medido, se vuelve a medir tras 30 cuadros, hasta 4 rondas) y retraso AUTO 1 con ping bajo 20 ms | recomp/devices/kofxi_net.cpp (bloque align_ en el evento de avance, kofxi_net_audio_muted) y recomp/devices/kofxi_net_lobby.cpp (kofxi_net_suggest_delay) |
 | Equipos de cada pelea, victorias versus confirmadas 20 cuadros después del KO, marcador final, escena de pelea y lados para el indicador | recomp/devices/kofxi_net.cpp (bloque de escena en el evento de avance) y recomp/devices/versus.cpp (kofxi_team_ids, kofxi_char_name) |

@@ -50,9 +50,9 @@ All function keys, F1 to F12:
 
 Other keys: **9** is P1 SERVICE, **Esc** goes back in menus, **Enter** confirms. Board keys (F3, F4, F5 and 9) are defaults and can be remapped in Controllers; the other function keys are fixed.
 
-## Netplay (LAN, beta)
+## Netplay (LAN and internet, beta)
 
-Two PCs on the same home network can play a versus match with rollback netcode ([GekkoNet](https://github.com/HeatXD/GekkoNet)). Both PCs need **the same version**: the same `kofxi_boot.exe` and the same game data prepared from the same ROM. If either differs, the connection is refused with a message. So far netplay has been tested on a home LAN only, not over the internet.
+Two PCs can play a versus match with rollback netcode ([GekkoNet](https://github.com/HeatXD/GekkoNet)), on the same home network or over the internet with a match code, without a VPN and without opening ports. Both PCs need **the same version**: the same `kofxi_boot.exe` and the same game data prepared from the same ROM. If either differs, the connection is refused with a message. Internet play has been tested between a home connection and a phone hotspot.
 
 **Before you play.** Map your controls on each PC in **F2 → Controllers** as **player 1** and close the screen to save them, or use the quick remap in **Test Controller** (below). In netplay every player uses the player 1 controls of their own PC, even the one who appears as player 2. Controls are not sent to the other PC.
 
@@ -62,10 +62,18 @@ Two PCs on the same home network can play a versus match with rollback netcode (
 
 1. On the host PC: **F2 → Netplay**, set **Mode** to **HOST (PLAYER 1)** and choose **WAIT FOR PLAYER 2**.
 2. On the other PC: **F2 → Netplay**, set **Mode** to **JOIN (PLAYER 2)**. The page searches the local network and lists the games waiting there with the host's name and IP: choose one and press Enter. The IP is always shown because two players may use the same name. A game marked **OTHER VERSION** has a different EXE or game data and cannot be joined.
-3. If no game is listed, type the host's IP in **Host IP** and choose **CONNECT**. To find it, run `ipconfig` in PowerShell on the host and look for the IPv4 address (for example `192.168.1.20`). On the keyboard, type the digits and dots, or press **Ctrl+V** to paste a copied IP. On a gamepad, press the bottom button on Host IP, change each character with Up/Down, move with Left/Right and press the bottom button again to finish. The last hosts you connected to appear under **RECENT**, with their name and IP.
+3. If no game is listed, type the host's IP in **Host IP / Code** and choose **CONNECT**. To find it, run `ipconfig` in PowerShell on the host and look for the IPv4 address (for example `192.168.1.20`). On the keyboard, type the digits and dots, or press **Ctrl+V** to paste a copied IP. On a gamepad, press the bottom button on Host IP / Code, change each character with Up/Down, move with Left/Right and press the bottom button again to finish. The last hosts you connected to appear under **RECENT**, with their name and IP.
 4. The host sends its save memories to the guest and both games restart in netplay mode at the versus character select. The host is player 1 and the guest is player 2.
 
-On Windows, the first time, Windows Firewall may ask for permission: allow **private networks**. Netplay uses UDP port **7000** on both PCs. If they cannot see each other, both PCs must be on the same network (the first three numbers of the IP must match, for example `192.168.1.x`).
+**Playing over the internet.**
+
+1. The host chooses **WAIT FOR PLAYER 2** as usual. A moment later the page shows **INTERNET CODE: ABC-D23**, six letters and digits. Send it to the other player by chat. The local network list keeps working at the same time.
+2. The guest sets **Mode** to **JOIN (PLAYER 2)**, types the code in **Host IP / Code** (with or without the dash) and chooses **CONNECT**. The code never contains 0, O, 1 or I.
+3. Both games send packets to every address of the other one at the same time (home network, internet IPv4 and IPv6) and keep the first that answers, usually in 1 to 3 seconds. Then the session starts exactly as on a LAN.
+
+The code only works while the host is waiting. The match server is a small free service on Cloudflare (`server/kofxi-match` in the source): it only exchanges the two PCs' addresses, and the match itself goes directly between both PCs. Over the internet the menu shows **INTERNET** instead of the other player's IP, so nobody's public IP appears on a stream; the session log still records it. If the guest cannot connect within 25 seconds, the routers on both sides block direct connections (strict NAT, common on some mobile networks); a relay for those cases is planned. Ping depends on both connections: a wired connection gives the lowest, and a phone hotspot adds 30 to 50 ms. **Input Delay AUTO** adapts to it. To use another match server, or none, set `net_server = 'https://...'` or `net_server = 'off'` in the `[jugador]` section of config/kofxi.toml.
+
+On Windows, the first time, Windows Firewall may ask for permission: allow **private networks**, and **public networks** too for internet play (a phone hotspot is usually a public network). Netplay uses UDP port **7000** on both PCs. If they cannot see each other, both PCs must be on the same network (the first three numbers of the IP must match, for example `192.168.1.x`).
 
 | Option | Meaning |
 |---|---|
