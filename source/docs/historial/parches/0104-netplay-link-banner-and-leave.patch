@@ -1,0 +1,125 @@
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-27 20:39:33.684621137 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-27 20:40:13.867164843 -0300
+@@ -864,7 +864,11 @@
+             // another and usable as a reference image.
+             KofxiNetStatus hud_net;
+             const bool net_hud = kofxi_net_status(hud_net);
+-            if ((show_fps || net_hud) && !menu.is_open() && !system.is_open() && shown_from_renderer) {
++            // Con el aviso grande el juego suele estar detenido (esperando o congelado) y el cuadro no
++            // se vuelve a dibujar: dibujar encima del mismo buffer oscureceria la imagen cada vez.
++            const bool net_banner = net_hud && (hud_net.remote_gone || hud_net.unstable || hud_net.recovered);
++            if ((show_fps || net_hud) && !net_banner && !menu.is_open() && !system.is_open() &&
++                shown_from_renderer) {
+                 // Solo el contador: se dibuja en el buffer de lectura del renderer (memoria del
+                 // host, ya leida por la GPU) y la GPU copia ese buffer como en el camino sin
+                 // overlay. Evita copiar el cuadro entero por la CPU y leer el staging, que es
+@@ -1034,6 +1038,15 @@
+             else open_system();
+             return;
+         }
++        // El rival ya no esta: Enter o A vuelven a jugar solo (el juego quedo congelado).
++        if (!system.is_open() && !menu.is_open()) {
++            KofxiNetStatus ns;
++            if (kofxi_net_status(ns) && ns.remote_gone &&
++                (window.pressed(Control::Start) || window.pressed(Control::A))) {
++                net_leave();
++                return;
++            }
++        }
+         if (system.is_open() && !menu.is_open()) {
+             if (!window.typed().empty()) system.type_text(window.typed());
+             if (window.pressed(Control::Back)) {
+@@ -1251,7 +1264,11 @@
+             st.line1 = std::string("PLAYER ") + std::to_string(ns.player) + " VS " + ns.peer;
+             st.line2 = "PING " + std::to_string(ns.ping) + " MS  DELAY " + std::to_string(ns.delay) +
+                        "  ROLLBACK " + std::to_string(ns.window);
+-            st.line3 = ns.desync ? "DESYNC DETECTED" : ns.remote_gone ? "OPPONENT DISCONNECTED" : "";
++            st.line3 = ns.desync              ? "DESYNC DETECTED"
++                       : ns.remote_gone         ? std::string(net_gone_text(ns.remote_reason))
++                       : ns.unstable            ? "CONNECTION UNSTABLE, RECONNECTING " +
++                                                      std::to_string(ns.unstable_left)
++                                                : std::string("CHEATS OFF ONLINE, BOARD TEST/SERVICE OFF");
+         } else if (net_lobby == 1) {
+             st.state = 1;
+             std::lock_guard<std::mutex> lock(net_mutex);
+@@ -1285,6 +1302,8 @@
+         settings_dirty = true;
+         save_settings_if_dirty();
+         // Cierre ordenado de la sesion (resumen y entradas en logs/red) antes de relanzar sin red.
++        // Primero el aviso de despedida, para que el rival vea "salio de la partida" al instante.
++        kofxi_net_goodbye(1);
+         kofxi_net_finish();
+         put_env("KOFXI_NET", "");
+         put_env("KOFXI_NET_SESSION", "");
+@@ -1307,10 +1326,61 @@
+         return cached;
+     }
+ 
++    static const char* net_gone_text(int reason) {
++        return reason == 2   ? "OPPONENT LEFT THE MATCH"
++               : reason == 3 ? "OPPONENT CLOSED THE GAME"
++                             : "CONNECTION LOST";
++    }
++
++    // Aviso grande en el centro (fase 9.1): conexion inestable con cuenta regresiva, conexion
++    // recuperada, o el rival ya no esta (con la forma de volver a jugar solo).
++    void draw_net_banner(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const KofxiNetStatus& ns) {
++        std::string title, detail, hint;
++        std::uint32_t band = dream::render::kUiOrange;
++        if (ns.remote_gone) {
++            title = net_gone_text(ns.remote_reason);
++            detail = "THE NETPLAY SESSION HAS ENDED";
++            hint = "ENTER OR A: PLAY OFFLINE    F2: MENU";
++        } else if (ns.unstable) {
++            title = "CONNECTION UNSTABLE";
++            detail = "RECONNECTING... " + std::to_string(ns.unstable_left);
++            band = 0xFF2DC8EEu;  // amarillo (RGBA con el rojo en el byte bajo)
++        } else if (ns.recovered) {
++            title = "CONNECTION RESTORED";
++            band = 0xFF3CB43Cu;  // verde
++        } else {
++            return;
++        }
++        const unsigned s = std::max(2u, 2u * (w / kGuestWidth));
++        const int line = static_cast<int>(dream::render::text_height(s)) + static_cast<int>(2 * s);
++        const int rows = 1 + (detail.empty() ? 0 : 1) + (hint.empty() ? 0 : 1);
++        unsigned tw = dream::render::text_width(title, s + s / 2);
++        tw = std::max(tw, dream::render::text_width(detail, s));
++        tw = std::max(tw, dream::render::text_width(hint, s));
++        const int bw = static_cast<int>(tw) + static_cast<int>(16 * s);
++        const int bh = line * (rows + 1) + static_cast<int>(dream::render::text_height(s / 2 + 1));
++        const int bx = (static_cast<int>(w) - bw) / 2, by = (static_cast<int>(h) - bh) / 2;
++        if (ns.remote_gone) dream::render::fill_rect(px, w, w, h, 0, 0, static_cast<int>(w), static_cast<int>(h),
++                                                     dream::render::kUiShade);
++        dream::render::fill_rect(px, w, w, h, bx, by, bw, bh, 0xE0141414u);
++        dream::render::fill_rect(px, w, w, h, bx, by, bw, static_cast<int>(2 * s), band);
++        int y = by + line / 2 + static_cast<int>(2 * s);
++        auto centered = [&](const std::string& t, unsigned scale, std::uint32_t fg) {
++            dream::render::TextStyle st{fg, 0, scale};
++            const int x = static_cast<int>(w) / 2 - static_cast<int>(dream::render::text_width(t, scale)) / 2;
++            dream::render::draw_text(px, w, w, h, x, y, t, st);
++            y += static_cast<int>(dream::render::text_height(scale)) + static_cast<int>(3 * s);
++        };
++        centered(title, s + s / 2, band);
++        if (!detail.empty()) centered(detail, s, dream::render::kUiWhite);
++        if (!hint.empty()) centered(hint, s, dream::render::kUiGrey);
++    }
++
+     // Linea en pantalla durante la partida en red.
+     void draw_net_hud(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
+         KofxiNetStatus ns;
+         if (!kofxi_net_status(ns)) return;
++        if (!menu.is_open() && !system.is_open()) draw_net_banner(px, w, h, ns);
+         char line[128];
+         if (ns.prefix)
+             std::snprintf(line, sizeof line, "NETPLAY  GOING TO CHARACTER SELECT...");
+@@ -1319,7 +1389,7 @@
+         else if (ns.desync)
+             std::snprintf(line, sizeof line, "NETPLAY  DESYNC DETECTED (FRAME %llu)", ns.desync_frame);
+         else if (ns.remote_gone)
+-            std::snprintf(line, sizeof line, "NETPLAY  OPPONENT DISCONNECTED");
++            std::snprintf(line, sizeof line, "NETPLAY  %s", net_gone_text(ns.remote_reason));
+         else
+             std::snprintf(line, sizeof line, "P%d  PING %u MS  DELAY %u  RB %u%s", ns.player, ns.ping, ns.delay,
+                           ns.last_rollback, ns.waiting ? "  WAITING" : "");

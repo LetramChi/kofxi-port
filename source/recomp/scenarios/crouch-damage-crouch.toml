@@ -1,0 +1,77 @@
+# Control de daño: mismo 2B de Shen contra Malin crouch.
+# P1 camina y hace down+B en 170/215/260/305/350. La version "crouch" hace
+# que P2 mantenga down desde el frame 140. Con KOFXI_C_DAMAGE_TRACE=1 se
+# comparan base/parameter_byte/receiver_scale/bucket_scale y el effect.
+version = 1
+seed = 1
+duration_frames = 420
+boot_timeout_frames = 40000
+
+[p1]
+team = ["shen-woo", "ash", "oswald"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["malin", "kim", "duck-king"]
+order = "ABC"
+leader = 1
+
+[[clock]]
+at = 0
+value = 99
+hold = true
+
+[[resource_controls]]
+player = 1
+at = 10
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 10
+first = 336
+second = 224
+
+[[actions]]
+player = 1
+at = 30
+frames = 120
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 170
+frames = 6
+buttons = ["down", "lk"]
+
+[[actions]]
+player = 1
+at = 215
+frames = 6
+buttons = ["down", "lk"]
+
+[[actions]]
+player = 1
+at = 260
+frames = 6
+buttons = ["down", "lk"]
+
+[[actions]]
+player = 1
+at = 305
+frames = 6
+buttons = ["down", "lk"]
+
+[[actions]]
+player = 1
+at = 350
+frames = 6
+buttons = ["down", "lk"]
+
+[[actions]]
+player = 2
+at = 140
+frames = 250
+buttons = ["down"]

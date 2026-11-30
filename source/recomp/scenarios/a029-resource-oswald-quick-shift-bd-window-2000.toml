@@ -1,0 +1,40 @@
+version = 1
+seed = 1
+duration_frames = 2000
+boot_timeout_frames = 12000
+
+# Variación del Quick Shift natural con Oswald activo: BD (x+y) selecciona al
+# tercer miembro, Shen, en la ventana medida del frame 1708.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "BAC"
+leader = 2
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 1640
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 1700
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 1708
+frames = 3
+buttons = ["lk", "hk"]
+
+[[actions]]
+player = 1
+at = 1900
+frames = 3
+buttons = ["lp"]

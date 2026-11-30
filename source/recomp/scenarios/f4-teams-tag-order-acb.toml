@@ -1,0 +1,36 @@
+version = 1
+seed = 1
+duration_frames = 200
+boot_timeout_frames = 12000
+
+# Lote de equipos: reglas de orden y lider. El jugador 1 pulsa el cambio (x+y) en el
+# frame 20 y, para saber QUIEN quedo controlado, pulsa a en el frame 100 (y otra vez en
+# el 160): el personaje que ejecute esas acciones es el que controla. El jugador 2 no
+# actua. Mismo guion con dos ordenes distintos.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ACB"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 20
+frames = 3
+buttons = ["lk", "hk"]
+
+[[actions]]
+player = 1
+at = 100
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 160
+frames = 3
+buttons = ["hp"]

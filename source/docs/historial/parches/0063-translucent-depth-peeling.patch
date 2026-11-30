@@ -1,0 +1,622 @@
+diff -ruN a/render/include/dream/render/vk/offscreen.h b/render/include/dream/render/vk/offscreen.h
+--- a/render/include/dream/render/vk/offscreen.h	2026-11-05 17:51:29
++++ b/render/include/dream/render/vk/offscreen.h	2026-11-05 17:54:40
+@@ -58,8 +58,14 @@
+     Context* ctx_ = nullptr;
+     VkExtent2D extent_{};
+     AttachmentImage colour_, depth_;
++    // Depth-peeling copies: the opaque depth bounds the layers, and the two previous/next images
++    // ping-pong the last peeled layer without sampling the depth attachment being written.
++    AttachmentImage opaque_depth_, peeled_depth_[2];
+     VkRenderPass render_pass_ = VK_NULL_HANDLE;
+     VkFramebuffer framebuffer_ = VK_NULL_HANDLE;
++    VkRenderPass peel_depth_pass_ = VK_NULL_HANDLE;
++    VkRenderPass peel_colour_pass_ = VK_NULL_HANDLE;
++    VkFramebuffer peel_framebuffer_ = VK_NULL_HANDLE;
+     VkCommandPool pool_ = VK_NULL_HANDLE;
+     VkCommandBuffer cmd_ = VK_NULL_HANDLE;
+     VkFence fence_ = VK_NULL_HANDLE;
+diff -ruN a/render/include/dream/render/vk/renderer.h b/render/include/dream/render/vk/renderer.h
+--- a/render/include/dream/render/vk/renderer.h	2026-11-05 17:51:36
++++ b/render/include/dream/render/vk/renderer.h	2026-11-05 17:54:25
+@@ -48,6 +48,14 @@
+     // the same buffer as `cmd` provided draw() is called before the render pass begins.
+     void draw(VkCommandBuffer cmd, const Frame& frame, const FrameGeometry& geometry,
+               VkExtent2D target);
++    // Depth peeling: the passes draw either the solid lists or one translucent layer. Pipelines
++    // are tied to the render pass they were created for, so the caller provides the peel pass and
++    // the two depth views (opaque bounds and the previous blended layer).
++    enum class DrawMode { All, OpaqueOnly, TranslucentLayer, TranslucentDepth };
++    void set_peel_render_passes(VkRenderPass depth_pass, VkRenderPass colour_pass);
++    void set_peel_depth_views(VkImageView opaque, VkImageView previous);
++    void draw_part(VkCommandBuffer cmd, const Frame& frame, const FrameGeometry& geometry,
++                   VkExtent2D target, DrawMode mode, int peel_layer);
+     // Decodes and uploads every texture the frame needs. Call outside the render pass.
+     void prepare(VkCommandBuffer upload, const Frame& frame);
+     // Bring-up aid: draw every list with blending off, to see the geometry a frame contains
+@@ -68,10 +76,12 @@
+         std::uint32_t src_blend : 3;  // TSP SrcInstr
+         std::uint32_t dst_blend : 3;  // TSP DstInstr
+         std::uint32_t blend : 1;      // blending on at all (the translucent list)
+-        std::uint32_t padding : 19;
++        std::uint32_t peel : 1;       // depth-peeling layer pipeline (LESS, depth writes on)
++        std::uint32_t no_colour : 1;  // peeling depth pre-pass: depth only, no colour writes
++        std::uint32_t padding : 17;
+         std::uint32_t bits() const noexcept {
+             return depth_mode | (depth_write << 3) | (cull_mode << 4) | (src_blend << 6) |
+-                   (dst_blend << 9) | (blend << 12);
++                   (dst_blend << 9) | (blend << 12) | (peel << 13) | (no_colour << 14);
+         }
+         bool operator==(const PipelineKey& o) const noexcept { return bits() == o.bits(); }
+     };
+@@ -83,6 +93,13 @@
+ 
+     Context* ctx_ = nullptr;
+     VkRenderPass render_pass_ = VK_NULL_HANDLE;
++    VkRenderPass peel_depth_pass_ = VK_NULL_HANDLE;
++    VkRenderPass peel_colour_pass_ = VK_NULL_HANDLE;
++    VkDescriptorSetLayout depth_layout_ = VK_NULL_HANDLE;
++    VkDescriptorPool depth_pool_ = VK_NULL_HANDLE;
++    VkDescriptorSet depth_set_ = VK_NULL_HANDLE;
++    VkSampler depth_sampler_ = VK_NULL_HANDLE;
++    AttachmentImage dummy_depth_;
+     VkShaderModule vs_ = VK_NULL_HANDLE, fs_ = VK_NULL_HANDLE;
+     VkPipelineLayout layout_ = VK_NULL_HANDLE;
+     std::unordered_map<PipelineKey, VkPipeline, KeyHash> pipelines_;
+diff -ruN a/render/shaders/geometry.frag b/render/shaders/geometry.frag
+--- a/render/shaders/geometry.frag	2026-11-05 17:51:29
++++ b/render/shaders/geometry.frag	2026-11-05 18:01:00
+@@ -15,10 +15,15 @@
+     int mode;         // bit 0-1 shading instruction, 2 textured, 3 ignore texture alpha,
+                       // 4 offset colour, 5 alpha test, 6 use alpha
+     float alpha_ref;  // punch-through threshold, from the hardware's own register
++    int peel;         // 0 normal; 1..N layer being peeled (depth peeling)
+ }
+ push;
+ 
+ layout(set = 0, binding = 0) uniform sampler2D tex;
++// Depth peeling state: the opaque depth bounds the layers, and the previous layer is what has
++// already been blended. Only read when push.peel is non-zero.
++layout(set = 1, binding = 0) uniform sampler2D opaque_depth;
++layout(set = 1, binding = 1) uniform sampler2D previous_depth;
+ 
+ layout(location = 0) in vec4 v_base;
+ layout(location = 1) in vec4 v_offset;
+@@ -65,5 +70,18 @@
+     o_colour = clamp(colour, 0.0, 1.0);
+ 
+     const float w = 100000.0 * inv_w;
+-    gl_FragDepth = log2(1.0 + max(w, -0.999999)) / 34.0;
++    const float depth = log2(1.0 + max(w, -0.999999)) / 34.0;
++    if (push.peel != 0) {
++        // texelFetch with the fragment's own pixel: no sampler state, filtering or UV rounding.
++        const ivec2 pixel = ivec2(gl_FragCoord.xy);
++        // Behind (or at) opaque geometry: already hidden in the colour target.
++        const float opaque = texelFetch(opaque_depth, pixel, 0).r;
++        if (depth <= opaque + 1e-6)
++            discard;
++        // The previous pass drew the farthest remaining layer. Anything at or behind it has
++        // already been blended, so the next layer is strictly nearer.
++        if (push.peel > 1 && depth <= texelFetch(previous_depth, pixel, 0).r + 1e-6)
++            discard;
++    }
++    gl_FragDepth = depth;
+ }
+diff -ruN a/render/src/vk/offscreen.cpp b/render/src/vk/offscreen.cpp
+--- a/render/src/vk/offscreen.cpp	2026-11-05 17:51:29
++++ b/render/src/vk/offscreen.cpp	2026-11-05 18:08:08
+@@ -62,7 +62,8 @@
+         return false;
+     }
+     const VkFormat depth_format = pick_depth_format(ctx.physical_device());
+-    if (!depth_.create(ctx, depth_format, extent_, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
++    if (!depth_.create(ctx, depth_format, extent_,
++                       VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                        VK_IMAGE_ASPECT_DEPTH_BIT)) {
+         error_ = "could not create the offscreen depth attachment";
+         return false;
+@@ -80,7 +81,8 @@
+     attachments[1].format = depth_format;
+     attachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
+     attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+-    attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
++    // The depth is copied for peeling, so it must survive the pass.
++    attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+     attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+     attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+     attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+@@ -158,6 +160,71 @@
+         error_ = "could not allocate the readback buffer";
+         return false;
+     }
++    // Depth-peeling support. The sampled copies must match the depth attachment's format so the
++    // depth aspect can be copied into them.
++    if (!opaque_depth_.create(ctx, depth_format, extent_,
++                              VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
++                              VK_IMAGE_ASPECT_DEPTH_BIT) ||
++        !peeled_depth_[0].create(ctx, depth_format, extent_,
++                                 VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
++                                 VK_IMAGE_ASPECT_DEPTH_BIT) ||
++        !peeled_depth_[1].create(ctx, depth_format, extent_,
++                                 VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
++                                 VK_IMAGE_ASPECT_DEPTH_BIT)) {
++        error_ = "could not create the depth-peeling images";
++        return false;
++    }
++    VkAttachmentDescription peel_attachments[2]{};
++    peel_attachments[0] = attachments[0];
++    peel_attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;  // keep the opaque colour
++    peel_attachments[0].initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
++    peel_attachments[0].finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
++    peel_attachments[1] = attachments[1];
++    peel_attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;  // far plane, one layer per pass
++    peel_attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
++    peel_attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
++    VkRenderPassCreateInfo peel_info{};
++    peel_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
++    peel_info.attachmentCount = 2;
++    peel_info.pAttachments = peel_attachments;
++    peel_info.subpassCount = 1;
++    peel_info.pSubpasses = &subpass;
++    peel_info.dependencyCount = 1;
++    peel_info.pDependencies = &after;
++    if (vkCreateRenderPass(ctx.device(), &peel_info, nullptr, &peel_depth_pass_) != VK_SUCCESS) {
++        error_ = "vkCreateRenderPass failed for the peeling target";
++        return false;
++    }
++    VkAttachmentDescription colour_attachments[2]{};
++    colour_attachments[0] = peel_attachments[0];
++    colour_attachments[1] = peel_attachments[1];
++    colour_attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;  // keep the depth pre-pass result
++    colour_attachments[1].initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
++    VkRenderPassCreateInfo colour_info{};
++    colour_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
++    colour_info.attachmentCount = 2;
++    colour_info.pAttachments = colour_attachments;
++    colour_info.subpassCount = 1;
++    colour_info.pSubpasses = &subpass;
++    colour_info.dependencyCount = 1;
++    colour_info.pDependencies = &after;
++    if (vkCreateRenderPass(ctx.device(), &colour_info, nullptr, &peel_colour_pass_) !=
++        VK_SUCCESS) {
++        error_ = "vkCreateRenderPass failed for the peeling colour pass";
++        return false;
++    }
++    VkFramebufferCreateInfo peel_fb{};
++    peel_fb.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
++    peel_fb.renderPass = peel_depth_pass_;
++    peel_fb.attachmentCount = 2;
++    peel_fb.pAttachments = views;
++    peel_fb.width = width;
++    peel_fb.height = height;
++    peel_fb.layers = 1;
++    if (vkCreateFramebuffer(ctx.device(), &peel_fb, nullptr, &peel_framebuffer_) != VK_SUCCESS) {
++        error_ = "vkCreateFramebuffer failed for the peeling target";
++        return false;
++    }
+     return true;
+ }
+ 
+@@ -170,17 +237,29 @@
+             vkDestroyCommandPool(dev, pool_, nullptr);  // frees cmd_ with it
+         if (framebuffer_)
+             vkDestroyFramebuffer(dev, framebuffer_, nullptr);
++        if (peel_framebuffer_)
++            vkDestroyFramebuffer(dev, peel_framebuffer_, nullptr);
+         if (render_pass_)
+             vkDestroyRenderPass(dev, render_pass_, nullptr);
++        if (peel_depth_pass_)
++            vkDestroyRenderPass(dev, peel_depth_pass_, nullptr);
++        if (peel_colour_pass_)
++            vkDestroyRenderPass(dev, peel_colour_pass_, nullptr);
+     }
+     fence_ = VK_NULL_HANDLE;
+     pool_ = VK_NULL_HANDLE;
+     cmd_ = VK_NULL_HANDLE;
+     framebuffer_ = VK_NULL_HANDLE;
++    peel_framebuffer_ = VK_NULL_HANDLE;
+     render_pass_ = VK_NULL_HANDLE;
++    peel_depth_pass_ = VK_NULL_HANDLE;
++    peel_colour_pass_ = VK_NULL_HANDLE;
+     readback_.destroy();
+     colour_.destroy();
+     depth_.destroy();
++    opaque_depth_.destroy();
++    peeled_depth_[0].destroy();
++    peeled_depth_[1].destroy();
+     have_pixels_ = false;
+     ctx_ = nullptr;
+ }
+@@ -220,8 +299,123 @@
+     const VkRect2D scissor{{0, 0}, extent_};
+     vkCmdSetViewport(cmd_, 0, 1, &viewport);
+     vkCmdSetScissor(cmd_, 0, 1, &scissor);
+-    renderer.draw(cmd_, frame, geometry, extent_);
++    const int peel_requested = [] {
++        const char* value = std::getenv("KOFXI_TRANSLUCENT_PEEL");
++        return value ? std::atoi(value) : 0;
++    }();
++    // -1 is a diagnostic: draw only the solid lists, to tell whether a missing sprite belongs to
++    // them or is being covered by a translucent layer.
++    const bool opaque_only = peel_requested < 0;
++    const int peel_layers = std::clamp(peel_requested, 0, 16);
++    if (opaque_only) {
++        renderer.draw_part(cmd_, frame, geometry, extent_, Renderer::DrawMode::OpaqueOnly, 0);
++    } else if (peel_layers > 0) {
++        renderer.set_peel_render_passes(peel_depth_pass_, peel_colour_pass_);
++        renderer.draw_part(cmd_, frame, geometry, extent_, Renderer::DrawMode::OpaqueOnly, 0);
++    } else {
++        renderer.draw(cmd_, frame, geometry, extent_);
++    }
+     vkCmdEndRenderPass(cmd_);
++
++    if (peel_layers > 0) {
++        // Depth peeling, farthest layer first so the normal source-alpha blend stays back to
++        // front. Each pass writes the layer it drew into the shared depth attachment; that copy is
++        // the bound the next pass discards against.
++        const auto image_barrier = [&](VkImage image, VkImageAspectFlags aspect,
++                                       VkImageLayout from, VkImageLayout to,
++                                       VkAccessFlags src_access, VkAccessFlags dst_access,
++                                       VkPipelineStageFlags src_stage,
++                                       VkPipelineStageFlags dst_stage) {
++            VkImageMemoryBarrier barrier{};
++            barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
++            barrier.oldLayout = from;
++            barrier.newLayout = to;
++            barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++            barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++            barrier.image = image;
++            barrier.subresourceRange = {aspect, 0, 1, 0, 1};
++            barrier.srcAccessMask = src_access;
++            barrier.dstAccessMask = dst_access;
++            vkCmdPipelineBarrier(cmd_, src_stage, dst_stage, 0, 0, nullptr, 0, nullptr, 1,
++                                 &barrier);
++        };
++        const auto copy_depth = [&](AttachmentImage& destination) {
++            image_barrier(depth_.image(), VK_IMAGE_ASPECT_DEPTH_BIT,
++                          VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
++                          VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
++                          VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
++                          VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
++            image_barrier(destination.image(), VK_IMAGE_ASPECT_DEPTH_BIT,
++                          VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
++                          VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
++                          VK_PIPELINE_STAGE_TRANSFER_BIT);
++            VkImageCopy region{};
++            region.srcSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
++            region.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
++            region.extent = {extent_.width, extent_.height, 1};
++            vkCmdCopyImage(cmd_, depth_.image(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
++                           destination.image(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
++            image_barrier(destination.image(), VK_IMAGE_ASPECT_DEPTH_BIT,
++                          VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
++                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
++                          VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
++                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
++            image_barrier(depth_.image(), VK_IMAGE_ASPECT_DEPTH_BIT,
++                          VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
++                          VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
++                          VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
++                          VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT);
++        };
++        image_barrier(colour_.image(), VK_IMAGE_ASPECT_COLOR_BIT,
++                      VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
++                      VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT,
++                      VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
++                      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
++        copy_depth(opaque_depth_);
++        for (int layer = 1; layer <= peel_layers; ++layer) {
++            renderer.set_peel_depth_views(
++                opaque_depth_.view(),
++                layer > 1 ? peeled_depth_[(layer - 2) % 2].view() : VK_NULL_HANDLE);
++            VkClearValue peel_clears[2]{};
++            peel_clears[1].depthStencil = {1.0f, 0};
++            // First the layer's depth (colour writes off), then that exact layer's colour. One pass
++            // cannot do both: fragments of several layers would blend before depth settles.
++            VkRenderPassBeginInfo depth_begin{};
++            depth_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
++            depth_begin.renderPass = peel_depth_pass_;
++            depth_begin.framebuffer = peel_framebuffer_;
++            depth_begin.renderArea.extent = extent_;
++            depth_begin.clearValueCount = 2;
++            depth_begin.pClearValues = peel_clears;
++            vkCmdBeginRenderPass(cmd_, &depth_begin, VK_SUBPASS_CONTENTS_INLINE);
++            vkCmdSetViewport(cmd_, 0, 1, &viewport);
++            vkCmdSetScissor(cmd_, 0, 1, &scissor);
++            renderer.draw_part(cmd_, frame, geometry, extent_,
++                               Renderer::DrawMode::TranslucentDepth, layer);
++            vkCmdEndRenderPass(cmd_);
++
++            VkRenderPassBeginInfo colour_begin{};
++            colour_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
++            colour_begin.renderPass = peel_colour_pass_;
++            colour_begin.framebuffer = peel_framebuffer_;
++            colour_begin.renderArea.extent = extent_;
++            colour_begin.clearValueCount = 2;
++            colour_begin.pClearValues = peel_clears;
++            vkCmdBeginRenderPass(cmd_, &colour_begin, VK_SUBPASS_CONTENTS_INLINE);
++            vkCmdSetViewport(cmd_, 0, 1, &viewport);
++            vkCmdSetScissor(cmd_, 0, 1, &scissor);
++            renderer.draw_part(cmd_, frame, geometry, extent_,
++                               Renderer::DrawMode::TranslucentLayer, layer);
++            vkCmdEndRenderPass(cmd_);
++            copy_depth(peeled_depth_[(layer - 1) % 2]);
++        }
++        image_barrier(colour_.image(), VK_IMAGE_ASPECT_COLOR_BIT,
++                      VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
++                      VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
++                      VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
++                      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
++                      VK_PIPELINE_STAGE_TRANSFER_BIT);
++    }
+ 
+     // The render pass left the colour image as a transfer source, so the copy needs no barrier of
+     // its own; the subpass dependency above orders it.
+diff -ruN a/render/src/vk/renderer.cpp b/render/src/vk/renderer.cpp
+--- a/render/src/vk/renderer.cpp	2026-11-05 17:51:29
++++ b/render/src/vk/renderer.cpp	2026-11-05 18:06:47
+@@ -2,6 +2,7 @@
+ #include "dream/render/vk/renderer.h"
+ 
+ #include <algorithm>
++#include <cstdio>
+ #include <cstdlib>
+ #include <array>
+ #include <cstring>
+@@ -90,6 +91,7 @@
+     float offset[2];
+     std::int32_t mode;
+     float alpha_ref;
++    std::int32_t peel;  // 0 normal, 1..N layer; matches the fragment shader's push constant
+ };
+ 
+ // What identifies a texture within one frame: the control word, plus the TSP bits that carry the
+@@ -185,13 +187,71 @@
+         return false;
+     }
+ 
++    // Set 1 carries the depth textures for peeling. It always exists so a single pipeline layout
++    // works for both the normal and the peeling pass; without peeling it points at a 1x1 dummy.
++    VkDescriptorSetLayoutBinding depth_bindings[2]{};
++    for (unsigned i = 0; i < 2; ++i) {
++        depth_bindings[i].binding = i;
++        depth_bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
++        depth_bindings[i].descriptorCount = 1;
++        depth_bindings[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
++    }
++    VkDescriptorSetLayoutCreateInfo depth_layout_info{};
++    depth_layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
++    depth_layout_info.bindingCount = 2;
++    depth_layout_info.pBindings = depth_bindings;
++    if (vkCreateDescriptorSetLayout(ctx.device(), &depth_layout_info, nullptr, &depth_layout_) !=
++        VK_SUCCESS) {
++        error_ = "vkCreateDescriptorSetLayout(depth) failed";
++        return false;
++    }
++    if (!dummy_depth_.create(ctx, pick_depth_format(ctx.physical_device()), {1, 1},
++                             VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT)) {
++        error_ = "could not create the dummy depth image";
++        return false;
++    }
++    VkSamplerCreateInfo depth_sampler_info{};
++    depth_sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
++    depth_sampler_info.magFilter = VK_FILTER_NEAREST;
++    depth_sampler_info.minFilter = VK_FILTER_NEAREST;
++    depth_sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
++    depth_sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
++    depth_sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
++    depth_sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
++    if (vkCreateSampler(ctx.device(), &depth_sampler_info, nullptr, &depth_sampler_) !=
++        VK_SUCCESS) {
++        error_ = "vkCreateSampler(depth) failed";
++        return false;
++    }
++    VkDescriptorPoolSize depth_pool_size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2};
++    VkDescriptorPoolCreateInfo depth_pool_info{};
++    depth_pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
++    depth_pool_info.maxSets = 1;
++    depth_pool_info.poolSizeCount = 1;
++    depth_pool_info.pPoolSizes = &depth_pool_size;
++    if (vkCreateDescriptorPool(ctx.device(), &depth_pool_info, nullptr, &depth_pool_) != VK_SUCCESS) {
++        error_ = "vkCreateDescriptorPool(depth) failed";
++        return false;
++    }
++    VkDescriptorSetAllocateInfo depth_alloc{};
++    depth_alloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
++    depth_alloc.descriptorPool = depth_pool_;
++    depth_alloc.descriptorSetCount = 1;
++    depth_alloc.pSetLayouts = &depth_layout_;
++    if (vkAllocateDescriptorSets(ctx.device(), &depth_alloc, &depth_set_) != VK_SUCCESS) {
++        error_ = "vkAllocateDescriptorSets(depth) failed";
++        return false;
++    }
++    set_peel_depth_views(VK_NULL_HANDLE, VK_NULL_HANDLE);
++
+     VkPushConstantRange range{};
+     range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+     range.size = sizeof(PushConstants);
++    const VkDescriptorSetLayout layouts[2] = {set_layout_, depth_layout_};
+     VkPipelineLayoutCreateInfo plci{};
+     plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+-    plci.setLayoutCount = 1;
+-    plci.pSetLayouts = &set_layout_;
++    plci.setLayoutCount = 2;
++    plci.pSetLayouts = layouts;
+     plci.pushConstantRangeCount = 1;
+     plci.pPushConstantRanges = &range;
+     if (vkCreatePipelineLayout(ctx.device(), &plci, nullptr, &layout_) != VK_SUCCESS) {
+@@ -201,6 +261,38 @@
+     return true;
+ }
+ 
++void Renderer::set_peel_render_passes(VkRenderPass depth_pass, VkRenderPass colour_pass) {
++    if (peel_depth_pass_ == depth_pass && peel_colour_pass_ == colour_pass)
++        return;
++    peel_depth_pass_ = depth_pass;
++    peel_colour_pass_ = colour_pass;
++    for (auto& [key, pipeline] : pipelines_)
++        vkDestroyPipeline(ctx_->device(), pipeline, nullptr);
++    pipelines_.clear();
++    pipelines = 0;
++}
++
++void Renderer::set_peel_depth_views(VkImageView opaque, VkImageView previous) {
++    if (!depth_set_)
++        return;
++    const VkImageView views[2] = {opaque ? opaque : dummy_depth_.view(),
++                                  previous ? previous : dummy_depth_.view()};
++    VkDescriptorImageInfo info[2]{};
++    VkWriteDescriptorSet writes[2]{};
++    for (unsigned i = 0; i < 2; ++i) {
++        info[i].sampler = depth_sampler_;
++        info[i].imageView = views[i];
++        info[i].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
++        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
++        writes[i].dstSet = depth_set_;
++        writes[i].dstBinding = i;
++        writes[i].descriptorCount = 1;
++        writes[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
++        writes[i].pImageInfo = &info[i];
++    }
++    vkUpdateDescriptorSets(ctx_->device(), 2, writes, 0, nullptr);
++}
++
+ VkPipeline Renderer::pipeline_for(const PipelineKey& key) {
+     if (auto it = pipelines_.find(key); it != pipelines_.end())
+         return it->second;
+@@ -256,11 +348,17 @@
+     ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+     ds.depthTestEnable = VK_TRUE;
+     ds.depthWriteEnable = key.depth_write ? VK_TRUE : VK_FALSE;
+-    ds.depthCompareOp = depth_compare(key.depth_mode);
++    // Peeling finds the layer with LESS (farthest first) in the depth-only pass, then draws exactly
++    // that layer with EQUAL in the colour pass.
++    ds.depthCompareOp = key.peel
++                             ? (key.no_colour ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_LESS_OR_EQUAL)
++                             : depth_compare(key.depth_mode);
+ 
+     VkPipelineColorBlendAttachmentState blend{};
+-    blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+-                           VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
++    blend.colorWriteMask = key.no_colour
++                               ? 0u
++                               : (VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
++                                  VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT);
+     if (key.blend) {
+         blend.blendEnable = VK_TRUE;
+         blend.srcColorBlendFactor = src_factor(key.src_blend);
+@@ -295,6 +393,12 @@
+     gpci.pDynamicState = &dy;
+     gpci.layout = layout_;
+     gpci.renderPass = render_pass_;
++    if (key.peel) {
++        const VkRenderPass pass = key.no_colour && peel_depth_pass_ ? peel_depth_pass_
++                                                                  : peel_colour_pass_;
++        if (pass)
++            gpci.renderPass = pass;
++    }
+ 
+     VkPipeline pipeline = VK_NULL_HANDLE;
+     if (vkCreateGraphicsPipelines(ctx_->device(), VK_NULL_HANDLE, 1, &gpci, nullptr, &pipeline) !=
+@@ -346,6 +450,11 @@
+ 
+ void Renderer::draw(VkCommandBuffer cmd, const Frame& frame, const FrameGeometry& geometry,
+                     VkExtent2D target) {
++    draw_part(cmd, frame, geometry, target, DrawMode::All, 0);
++}
++
++void Renderer::draw_part(VkCommandBuffer cmd, const Frame& frame, const FrameGeometry& geometry,
++                         VkExtent2D target, DrawMode mode, int peel_layer) {
+     drawn_polygons = 0;
+     drawn_vertices = 0;
+     textured_polygons = 0;
+@@ -464,10 +573,13 @@
+             items.push_back({&p, nearest, farthest, blended, alpha_test});
+         }
+     };
+-    add_list(ListType::Opaque, false, false);
+-    add_list(ListType::PunchThrough, false, true);
++    if (mode != DrawMode::TranslucentLayer) {
++        add_list(ListType::Opaque, false, false);
++        add_list(ListType::PunchThrough, false, true);
++    }
+     const std::size_t translucent_start = items.size();
+-    add_list(ListType::Translucent, true, false);
++    if (mode != DrawMode::OpaqueOnly)
++        add_list(ListType::Translucent, true, false);
+     // Back to front: the farthest surface has the smallest 1/w and must be drawn first.
+     std::stable_sort(items.begin() + static_cast<std::ptrdiff_t>(translucent_start), items.end(),
+                      [](const Item& a, const Item& b) { return a.depth < b.depth; });
+@@ -577,6 +689,22 @@
+     // come out right and a per-strip sort cannot. Per-pixel sorting is a later refinement
+     // (docs/runtime-render.md); a per-strip sort is what most Dreamcast rendering used for years
+     // and is right for all but intersecting transparency.
++    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 1, 1, &depth_set_, 0,
++                            nullptr);
++    if (std::getenv("KOFXI_DRAW_DEBUG")) {
++        unsigned use_alpha = 0, opaque_blend = 0, additive = 0;
++        for (const Polygon& p : frame.lists[2]) {
++            if (tsp_use_alpha(p.tsp)) ++use_alpha;
++            if (tsp_src_instr(p.tsp) == 4 && tsp_dst_instr(p.tsp) == 5 && !tsp_use_alpha(p.tsp))
++                ++opaque_blend;
++            if (tsp_src_instr(p.tsp) == 1) ++additive;
++        }
++        std::fprintf(stderr,
++                     "draw mode=%u items=%zu translucent=%zu opaque=%zu use_alpha=%u "
++                     "opaque_blend=%u one_src=%u\n",
++                     static_cast<unsigned>(mode), items.size(), frame.lists[2].size(),
++                     frame.lists[0].size(), use_alpha, opaque_blend, additive);
++    }
+     VkPipeline bound = VK_NULL_HANDLE;
+     for (const Item& item : items) {
+         const Polygon& p = *item.poly;
+@@ -584,11 +712,19 @@
+         key.depth_mode = isp_depth_mode(p.isp) & 7u;
+         // A translucent surface tests depth but does not write it: writing would hide surfaces
+         // behind it that still have to be blended in.
+-        key.depth_write = (item.blended || isp_z_write_disable(p.isp)) ? 0u : 1u;
++        // The depth pre-pass writes the layer's depth; the colour pass tests against it but does
++        // not write, so the same layer is not blended twice.
++        key.depth_write = (mode == DrawMode::TranslucentDepth)
++                              ? 1u
++                              : (peel_layer > 0 ? 0u
++                                                : ((item.blended || isp_z_write_disable(p.isp)) ? 0u
++                                                                                                : 1u));
+         key.cull_mode = isp_cull_mode(p.isp) & 3u;
+         key.blend = item.blended ? 1u : 0u;
+         key.src_blend = tsp_src_instr(p.tsp) & 7u;
+         key.dst_blend = tsp_dst_instr(p.tsp) & 7u;
++        key.peel = peel_layer > 0 ? 1u : 0u;
++        key.no_colour = mode == DrawMode::TranslucentDepth ? 1u : 0u;
+         key.padding = 0;
+         VkPipeline pipeline = pipeline_for(key);
+         if (!pipeline)
+@@ -628,6 +764,7 @@
+         if (item.blended)
+             ++blended_polygons;
+         push.alpha_ref = geometry.alpha_ref;
++        push.peel = peel_layer;
+         vkCmdPushConstants(cmd, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                            0, sizeof push, &push);
+         vkCmdDraw(cmd, p.count, 1, p.first, 0);
+@@ -647,6 +784,20 @@
+         vkDestroyDescriptorSetLayout(ctx_->device(), set_layout_, nullptr);
+         set_layout_ = VK_NULL_HANDLE;
+     }
++    if (depth_pool_) {
++        vkDestroyDescriptorPool(ctx_->device(), depth_pool_, nullptr);
++        depth_pool_ = VK_NULL_HANDLE;
++        depth_set_ = VK_NULL_HANDLE;
++    }
++    if (depth_layout_) {
++        vkDestroyDescriptorSetLayout(ctx_->device(), depth_layout_, nullptr);
++        depth_layout_ = VK_NULL_HANDLE;
++    }
++    if (depth_sampler_) {
++        vkDestroySampler(ctx_->device(), depth_sampler_, nullptr);
++        depth_sampler_ = VK_NULL_HANDLE;
++    }
++    dummy_depth_.destroy();
+     vertices_.destroy();
+     if (layout_) {
+         vkDestroyPipelineLayout(ctx_->device(), layout_, nullptr);

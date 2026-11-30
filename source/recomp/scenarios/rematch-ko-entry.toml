@@ -1,0 +1,168 @@
+version = 1
+seed = 1
+duration_frames = 4000
+boot_timeout_frames = 12000
+
+# Revancha en la entrada de 0x0308 (declaración del ganador), no en 0x030A.
+# P2 empieza con los tres miembros a 1 de vida para llegar al KO en ~990 frames.
+# Ambos jugadores sostienen A+Start desde el frame 960, de modo que la puerta ve
+# los words crudos en la entrada de 0x0308 (~1534) aunque el juego no procese
+# Start en esa pantalla. Después de la revancha, P1 se mueve y golpea para
+# comprobar que el combate nuevo responde.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[health]]
+player = 2
+at = 59
+value = 1
+
+[[resource_controls]]
+player = 2
+at = 60
+first = 1
+second = 0x00700070
+address = 0x8C27CCC8
+
+[[resource_controls]]
+player = 2
+at = 61
+first = 1
+second = 0x00700070
+address = 0x8C27CCE8
+
+# P1 avanza y golpea hasta agotar el equipo de P2 (KO en ~990).
+[[actions]]
+player = 1
+at = 10
+frames = 1190
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 75
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 150
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 225
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 300
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 375
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 450
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 525
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 600
+frames = 8
+buttons = ["hp"]
+
+# A+Start sostenido en la ventana de la declaración del ganador (entrada de 0x0308).
+[[actions]]
+player = 1
+at = 960
+frames = 700
+buttons = ["lp", "start"]
+[[actions]]
+player = 2
+at = 960
+frames = 700
+buttons = ["lp", "start"]
+
+# Combate nuevo: moverse y golpear para verificar daño, reloj y relevos.
+[[actions]]
+player = 1
+at = 2400
+frames = 1500
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 2450
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 2550
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 2650
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 2750
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 2850
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 2950
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 3050
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 3150
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 3250
+frames = 8
+buttons = ["hp"]
+
+[[captures]]
+at = 1540
+label = "ko-rematch"
+
+[[captures]]
+at = 2200
+label = "actors"
+
+[[captures]]
+at = 3000
+label = "play"
+
+[[captures]]
+at = 3900
+label = "end"

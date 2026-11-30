@@ -1,0 +1,2224 @@
+#!/usr/bin/env python3
+"""
+KOF XI UNI Data Editor — Web-based editor for PAL+UNI character data.
+
+Expands the Sprite Viewer with the ability to inspect and edit gameplay
+data stored in UNI file sections (speeds, damage, hitbox parameters, etc.).
+
+Usage:
+    python uni_editor.py [fs_extracted_dir]
+
+Opens http://localhost:8272 in your browser.
+"""
+
+import os
+import sys
+import json
+import glob
+import io
+import base64
+import copy
+import struct
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlparse, parse_qs
+import webbrowser
+
+from pal_uni_parser import (
+    PALFile, UNIFile, Palette, TileDescriptor,
+    load_character, render_sprite, get_tile_refs,
+    decode_tile_8x8, parse_section_records, parse_frame_table,
+    CharacterData, UNISection, FrameEntry,
+)
+
+# ---------------------------------------------------------------------------
+# Character name table (KOF XI roster order by char_index)
+# ---------------------------------------------------------------------------
+CHAR_NAMES = {
+    0x00: "Ash Crimson",
+    0x01: "Oswald",
+    0x02: "Shen Woo",
+    0x03: "Elisabeth Blanctorche",
+    0x04: "Duo Lon",
+    0x05: "Benimaru Nikaido",
+    0x06: "Terry Bogard",
+    0x07: "Kim Kaphwan",
+    0x08: "Duck King",
+    0x09: "Ryo Sakazaki",
+    0x0A: "Yuri Sakazaki",
+    0x0B: "King",
+    0x0C: "B. Jenet",
+    0x0D: "Gato",
+    0x0E: "Tizoc / The Griffon",
+    0x0F: "Ralf Jones",
+    0x10: "Clark Still",
+    0x11: "Whip",
+    0x12: "Athena Asamiya",
+    0x13: "Kensou",
+    0x14: "Momoko",
+    0x15: "Vanessa",
+    0x16: "Blue Mary",
+    0x17: "Ramon",
+    0x18: "Malin",
+    0x19: "Kasumi Todoh",
+    0x1A: "Eiji Kisaragi",
+    0x1B: "K'",
+    0x1C: "Kula Diamond",
+    0x1D: "Maxima",
+    0x1E: "Kyo Kusanagi",
+    0x1F: "Iori Yagami",
+    0x20: "Shingo Yabuki",
+    0x21: "Gai Tendo",
+    0x22: "Hayate",
+    0x23: "Adel Bernstein",
+    0x24: "Silber",
+    0x25: "Jyazu",
+    0x26: "Shion",
+    0x27: "Magaki",
+}
+
+# Section names and descriptions
+SECTION_INFO = {
+    1:  ("Frame Attributes", "Tabla de atributos de frame — lookups indexados"),
+    2:  ("Hitbox Parameters", "Bloque de parámetros de hitbox/colisión — 256 bytes"),
+    3:  ("Animation Sequences", "Descriptores de secuencias de animación"),
+    4:  ("Move Definitions", "Definiciones de movimientos/comandos del personaje"),
+    5:  ("State Machine", "Sub-header + configuración de estados"),
+    6:  ("Extended Move Data", "Datos adicionales de movimientos (scaling, knockback)"),
+    7:  ("Control Config", "Configuración corta de control"),
+    8:  ("Move Parameters", "Parámetros de movimientos (daño, knockback, stun)"),
+    9:  ("Control Config 2", "Configuración corta adicional"),
+    10: ("Animation Frames", "Tabla de offsets de frames de animación (1027+ entries)"),
+    11: ("Tile Descriptors", "Metadatos de tiles de sprites"),
+    12: ("Sprite Config", "Header de configuración de sprites (paleta/formato)"),
+    13: ("SOSB Container 1", "Contenedor SOSB #1 de sprites"),
+    14: ("Sprite Coords 1", "Tabla de coordenadas/transformaciones de sprites"),
+    15: ("SOSB Container 2", "Contenedor SOSB #2 de sprites"),
+    16: ("Sprite Coords 2", "Tabla de coordenadas/transformaciones #2"),
+    17: ("Animation Timing", "Datos de timing de animación"),
+    18: ("Extended Frames", "Datos extendidos de movimientos/frames"),
+    19: ("Animation Config", "Configuraciones adicionales de animación"),
+    20: ("Extra Config", "Bloque de configuración pequeño"),
+    22: ("Pixel Data (4bpp)", "Datos crudos de píxeles de sprites — 60-70% del archivo"),
+}
+
+# Sections that use count+offset record format
+RECORD_SECTIONS = {1, 3, 4, 5, 6, 7, 8, 9}
+
+
+# ---------------------------------------------------------------------------
+# Globals
+# ---------------------------------------------------------------------------
+FS_DIR = "fs_extracted"
+DEFAULT_PORT = 8272
+char_cache = {}
+# Modified UNI data: {char_hex: bytearray}
+modified_data = {}
+
+
+def get_char_pairs():
+    """Scan for PAL+UNI pairs. Searches FS_DIR and subdirectories."""
+    pairs = []
+    # Collect all PAL and UNI files from FS_DIR and its subdirectories
+    pal_files = sorted(set(glob.glob(os.path.join(FS_DIR, "**", "*.PAL"), recursive=True)))
+    uni_files_map = {}
+    for uni_path in glob.glob(os.path.join(FS_DIR, "**", "*.UNI"), recursive=True):
+        uni_files_map[os.path.basename(uni_path)] = uni_path
+
+    seen = set()
+    for pal_path in pal_files:
+        basename = os.path.basename(pal_path)
+        parts = basename.replace(".PAL", "").split("_")
+        if len(parts) != 2:
+            continue
+        file_idx = int(parts[0])
+        char_hex = parts[1]
+        if char_hex in seen:
+            continue
+        uni_name = "%04d_%s.UNI" % (file_idx + 1, char_hex)
+        # Check same directory first, then any known UNI
+        uni_path = os.path.join(os.path.dirname(pal_path), uni_name)
+        if not os.path.exists(uni_path):
+            uni_path = uni_files_map.get(uni_name)
+        if uni_path and os.path.exists(uni_path):
+            pairs.append((char_hex, pal_path, uni_path))
+            seen.add(char_hex)
+    return pairs
+
+
+def get_character(char_hex):
+    """Load character data (cached)."""
+    if char_hex not in char_cache:
+        pairs = get_char_pairs()
+        for ch, pp, up in pairs:
+            if ch == char_hex:
+                char_cache[char_hex] = load_character(pp, up, int(char_hex, 16))
+                break
+    return char_cache.get(char_hex)
+
+
+def get_uni_data(char_hex):
+    """Get the current UNI raw data (modified or original)."""
+    if char_hex in modified_data:
+        return bytes(modified_data[char_hex])
+    char = get_character(char_hex)
+    if char:
+        return char.uni_file.raw_data
+    return None
+
+
+def get_working_uni(char_hex):
+    """Get a parsed UNIFile from current working data."""
+    data = get_uni_data(char_hex)
+    if data:
+        return UNIFile.parse(data)
+    return None
+
+
+def sprite_to_base64(td, pixel_data, palette):
+    """Render sprite as base64-encoded PNG."""
+    img = render_sprite(td, pixel_data, palette)
+    if img is None:
+        return None
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+# ---------------------------------------------------------------------------
+# HTTP Handler
+# ---------------------------------------------------------------------------
+class EditorHandler(BaseHTTPRequestHandler):
+
+    def log_message(self, format, *args):
+        pass
+
+    def _json(self, obj, status=200):
+        body = json.dumps(obj).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _png(self, data):
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _html(self, html):
+        body = html.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _static(self, filepath):
+        """Serve a file from the editor_static/ directory."""
+        ext_map = {
+            ".html": "text/html; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".js": "application/javascript; charset=utf-8",
+            ".png": "image/png",
+            ".svg": "image/svg+xml",
+        }
+        ext = os.path.splitext(filepath)[1].lower()
+        content_type = ext_map.get(ext, "application/octet-stream")
+
+        static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "editor_static")
+        full_path = os.path.realpath(os.path.join(static_dir, filepath))
+        if not full_path.startswith(os.path.realpath(static_dir)):
+            self.send_response(403)
+            self.end_headers()
+            return
+        if not os.path.isfile(full_path):
+            self.send_response(404)
+            self.end_headers()
+            return
+
+        with open(full_path, "rb") as f:
+            data = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _binary(self, data, filename):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Disposition", "attachment; filename=%s" % filename)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_OPTIONS(self):
+        self.send_response(200)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+
+    # ------------------------------------------------------------------
+    # GET handlers
+    # ------------------------------------------------------------------
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        params = parse_qs(parsed.query)
+
+        if path == "/":
+            self._static("index.html")
+
+        elif path.startswith("/editor_static/"):
+            self._static(path[len("/editor_static/"):])
+
+        elif path == "/api/characters":
+            pairs = get_char_pairs()
+            chars = []
+            for ch, pp, up in pairs:
+                idx = int(ch, 16)
+                name = CHAR_NAMES.get(idx, "Character 0x%s" % ch.upper())
+                chars.append({"hex": ch, "index": idx, "name": name})
+            self._json(chars)
+
+        elif path == "/api/character_info":
+            ch = params.get("char", [None])[0]
+            if not ch:
+                self._json({"error": "Missing char param"}, 400)
+                return
+            char = get_character(ch)
+            if not char:
+                self._json({"error": "Character not found"}, 404)
+                return
+            uni = get_working_uni(ch) or char.uni_file
+            info = {
+                "char_hex": ch,
+                "char_index": char.char_index,
+                "name": CHAR_NAMES.get(char.char_index, "Unknown"),
+                "num_palettes": len(char.pal_file.palettes),
+                "num_tiles": len(uni.tile_descriptors),
+                "num_frames": len(uni.frame_offsets),
+                "modified": ch in modified_data,
+                "sections": {str(sid): {
+                    "offset": s.offset,
+                    "size": s.size,
+                    "name": SECTION_INFO.get(sid, ("Section %d" % sid, ""))[0],
+                    "desc": SECTION_INFO.get(sid, ("", ""))[1],
+                    "has_records": sid in RECORD_SECTIONS,
+                } for sid, s in sorted(uni.sections.items())},
+                "tiles_summary": [
+                    {
+                        "index": td.index,
+                        "wu": td.width_units,
+                        "hu": td.height_units,
+                        "fmt0": td.format_byte0,
+                        "fmt1": td.format_byte1,
+                        "num_refs": len(get_tile_refs(td)),
+                    }
+                    for td in uni.tile_descriptors
+                ],
+            }
+            self._json(info)
+
+        elif path == "/api/sprite":
+            ch = params.get("char", [None])[0]
+            td_idx = int(params.get("td", ["0"])[0])
+            pal_idx = int(params.get("pal", ["0"])[0])
+            scale = int(params.get("scale", ["2"])[0])
+            scale = max(1, min(scale, 8))
+
+            char = get_character(ch)
+            if not char:
+                self._json({"error": "Character not found"}, 404)
+                return
+            uni = get_working_uni(ch) or char.uni_file
+            if td_idx < 0 or td_idx >= len(uni.tile_descriptors):
+                self._json({"error": "Invalid tile descriptor index"}, 400)
+                return
+            if pal_idx < 0 or pal_idx >= len(char.pal_file.palettes):
+                pal_idx = 0
+
+            td = uni.tile_descriptors[td_idx]
+            s22 = uni.sections.get(22)
+            if not s22:
+                self._json({"error": "No pixel data section"}, 500)
+                return
+
+            img = render_sprite(td, s22.data, char.pal_file.palettes[pal_idx])
+            if img is None:
+                self._json({"error": "Could not render sprite"}, 404)
+                return
+
+            if scale > 1:
+                from PIL import Image
+                img = img.resize((img.width * scale, img.height * scale), Image.NEAREST)
+
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            self._png(buf.getvalue())
+
+        elif path == "/api/sprite_sheet":
+            ch = params.get("char", [None])[0]
+            pal_idx = int(params.get("pal", ["0"])[0])
+            start = int(params.get("start", ["0"])[0])
+            count = int(params.get("count", ["50"])[0])
+            count = min(count, 200)
+
+            char = get_character(ch)
+            if not char:
+                self._json({"error": "Character not found"}, 404)
+                return
+
+            uni = get_working_uni(ch) or char.uni_file
+            s22 = uni.sections.get(22)
+            if not s22:
+                self._json({"error": "No pixel data"}, 500)
+                return
+
+            if pal_idx >= len(char.pal_file.palettes):
+                pal_idx = 0
+            pal = char.pal_file.palettes[pal_idx]
+
+            tds = uni.tile_descriptors[start:start + count]
+            sprites = []
+            for td in tds:
+                b64 = sprite_to_base64(td, s22.data, pal)
+                sprites.append({
+                    "index": td.index,
+                    "wu": td.width_units,
+                    "hu": td.height_units,
+                    "fmt1": td.format_byte1,
+                    "image": b64,
+                })
+            self._json({"sprites": sprites, "total": len(uni.tile_descriptors)})
+
+        elif path == "/api/palette_preview":
+            ch = params.get("char", [None])[0]
+            pal_idx = int(params.get("pal", ["0"])[0])
+
+            char = get_character(ch)
+            if not char:
+                self._json({"error": "Character not found"}, 404)
+                return
+            if pal_idx >= len(char.pal_file.palettes):
+                pal_idx = 0
+
+            colors = char.pal_file.palettes[pal_idx].to_rgba()
+            hex_colors = []
+            for r, g, b, a in colors:
+                if a == 0:
+                    hex_colors.append("transparent")
+                else:
+                    hex_colors.append("#%02x%02x%02x" % (r, g, b))
+            self._json({"palette_index": pal_idx, "colors": hex_colors})
+
+        elif path == "/api/section_hex":
+            ch = params.get("char", [None])[0]
+            sid = int(params.get("section", ["1"])[0])
+            offset = int(params.get("offset", ["0"])[0])
+            length = int(params.get("length", ["512"])[0])
+            length = min(length, 4096)
+
+            uni = get_working_uni(ch)
+            if not uni or sid not in uni.sections:
+                self._json({"error": "Section not found"}, 404)
+                return
+
+            sec = uni.sections[sid]
+            chunk = sec.data[offset:offset + length]
+            hex_pairs = ["%02X" % b for b in chunk]
+            self._json({
+                "section_id": sid,
+                "section_offset": sec.offset,
+                "section_size": sec.size,
+                "view_offset": offset,
+                "view_length": len(chunk),
+                "hex": hex_pairs,
+                "name": SECTION_INFO.get(sid, ("Section %d" % sid, ""))[0],
+            })
+
+        elif path == "/api/section_records":
+            ch = params.get("char", [None])[0]
+            sid = int(params.get("section", ["4"])[0])
+
+            uni = get_working_uni(ch)
+            if not uni or sid not in uni.sections:
+                self._json({"error": "Section not found"}, 404)
+                return
+
+            sec = uni.sections[sid]
+            records = parse_section_records(sec.data)
+            result = []
+            for rec in records:
+                hex_str = " ".join("%02X" % b for b in rec.data[:64])
+                result.append({
+                    "index": rec.index,
+                    "offset": rec.offset,
+                    "size": rec.size,
+                    "hex": hex_str,
+                    "bytes": ["%02X" % b for b in rec.data],
+                })
+            self._json({
+                "section_id": sid,
+                "name": SECTION_INFO.get(sid, ("Section %d" % sid, ""))[0],
+                "record_count": len(records),
+                "records": result,
+            })
+
+        elif path == "/api/frames":
+            ch = params.get("char", [None])[0]
+            pal_idx = int(params.get("pal", ["0"])[0])
+            start = int(params.get("start", ["0"])[0])
+            count = int(params.get("count", ["20"])[0])
+            count = min(count, 50)
+
+            char = get_character(ch)
+            if not char:
+                self._json({"error": "Character not found"}, 404)
+                return
+            uni = get_working_uni(ch) or char.uni_file
+            s10 = uni.sections.get(10)
+            s22 = uni.sections.get(22)
+            if not s10 or not s22:
+                self._json({"error": "Missing section 10 or 22"}, 500)
+                return
+            if pal_idx >= len(char.pal_file.palettes):
+                pal_idx = 0
+            pal = char.pal_file.palettes[pal_idx]
+
+            frames = parse_frame_table(s10.data, len(uni.tile_descriptors))
+            total = len(frames)
+            page_frames = frames[start:start + count]
+
+            result = []
+            for fr in page_frames:
+                # Render sprite thumbnails for each referenced TD
+                td_sprites = []
+                seen_tds = set()
+                for td_idx in fr.td_indices:
+                    if td_idx in seen_tds:
+                        continue
+                    seen_tds.add(td_idx)
+                    if 0 <= td_idx < len(uni.tile_descriptors):
+                        td = uni.tile_descriptors[td_idx]
+                        b64 = sprite_to_base64(td, s22.data, pal)
+                        td_sprites.append({
+                            "td_index": td_idx,
+                            "wu": td.width_units,
+                            "hu": td.height_units,
+                            "image": b64,
+                        })
+                header_hex = " ".join("%02X" % b for b in fr.raw_header)
+                result.append({
+                    "index": fr.index,
+                    "offset": fr.offset,
+                    "size": fr.size,
+                    "type": fr.frame_type,
+                    "flags": fr.flags,
+                    "grid_w": fr.grid_w,
+                    "grid_h": fr.grid_h,
+                    "td_indices": fr.td_indices,
+                    "sprites": td_sprites,
+                    "header_hex": header_hex,
+                })
+            self._json({"frames": result, "total": total})
+
+        elif path == "/api/download_uni":
+            ch = params.get("char", [None])[0]
+            data = get_uni_data(ch)
+
+            if not data:
+                self._json({"error": "No data"}, 404)
+                return
+            char = get_character(ch)
+            basename = os.path.basename(char.uni_path) if char else "modified.UNI"
+            name = "modified_%s" % basename
+            self._binary(data, name)
+
+        else:
+            self.send_response(404)
+            self.end_headers()
+
+    # ------------------------------------------------------------------
+    # POST handlers
+    # ------------------------------------------------------------------
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        content_len = int(self.headers.get("Content-Length", 0))
+        body = self.rfile.read(content_len) if content_len > 0 else b""
+
+        try:
+            payload = json.loads(body) if body else {}
+        except json.JSONDecodeError:
+            self._json({"error": "Invalid JSON"}, 400)
+            return
+
+        if path == "/api/update_bytes":
+            ch = payload.get("char")
+            sid = payload.get("section")
+            offset = payload.get("offset", 0)
+            hex_values = payload.get("bytes", [])
+
+            if not ch or sid is None:
+                self._json({"error": "Missing char or section"}, 400)
+                return
+
+            char = get_character(ch)
+            if not char:
+                self._json({"error": "Character not found"}, 404)
+                return
+
+            # Initialize modified data from original if needed
+            if ch not in modified_data:
+                modified_data[ch] = bytearray(char.uni_file.raw_data)
+
+            # Find section offset in file
+            uni = UNIFile.parse(bytes(modified_data[ch]))
+            if sid not in uni.sections:
+                self._json({"error": "Section not found"}, 404)
+                return
+
+            sec = uni.sections[sid]
+            abs_offset = sec.offset + offset
+
+            # Validate bounds
+            new_bytes = []
+            for h in hex_values:
+                try:
+                    val = int(h, 16) if isinstance(h, str) else int(h)
+                    if val < 0 or val > 255:
+                        self._json({"error": "Byte value out of range: %s" % h}, 400)
+                        return
+                    new_bytes.append(val)
+                except (ValueError, TypeError):
+                    self._json({"error": "Invalid hex value: %s" % h}, 400)
+                    return
+
+            end = abs_offset + len(new_bytes)
+            if end > len(modified_data[ch]):
+                self._json({"error": "Write would exceed file bounds"}, 400)
+                return
+
+            # Apply changes
+            for i, b in enumerate(new_bytes):
+                modified_data[ch][abs_offset + i] = b
+
+            self._json({
+                "ok": True,
+                "section": sid,
+                "offset": offset,
+                "abs_offset": abs_offset,
+                "bytes_written": len(new_bytes),
+            })
+
+        elif path == "/api/reset_changes":
+            ch = payload.get("char")
+            if ch and ch in modified_data:
+                del modified_data[ch]
+            self._json({"ok": True, "reset": ch})
+
+        else:
+            self._json({"error": "Unknown endpoint"}, 404)
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+    padding: 10px 20px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    border-bottom: 2px solid #e94560;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    flex-wrap: wrap;
+}
+
+.app-header h1 {
+    font-size: 18px;
+    color: #e94560;
+    white-space: nowrap;
+}
+
+.controls {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.controls label { font-size: 12px; color: #aaa; }
+
+.controls select, .controls input {
+    background: #0a0a1a;
+    color: #e0e0e0;
+    border: 1px solid #333;
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+}
+
+.controls select { min-width: 160px; }
+.controls input[type=number] { width: 55px; }
+
+.controls button, .btn {
+    background: #e94560;
+    color: white;
+    border: none;
+    padding: 5px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 12px;
+}
+.controls button:hover, .btn:hover { background: #c73a52; }
+.btn-secondary { background: #16213e; border: 1px solid #444; }
+.btn-secondary:hover { background: #1a3a5e; }
+.btn-success { background: #28a745; }
+.btn-success:hover { background: #218838; }
+.btn-warning { background: #ffc107; color: #000; }
+.btn-warning:hover { background: #e0a800; }
+
+.badge-modified {
+    background: #ffc107;
+    color: #000;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: bold;
+}
+
+/* Tabs */
+.tab-bar {
+    display: flex;
+    gap: 2px;
+    margin-left: auto;
+}
+.tab-btn {
+    background: #0a0a1a;
+    color: #888;
+    border: 1px solid #333;
+    border-bottom: none;
+    padding: 6px 16px;
+    cursor: pointer;
+    font-size: 12px;
+    border-radius: 4px 4px 0 0;
+}
+.tab-btn:hover { color: #e0e0e0; }
+.tab-btn.active { background: #1a1a2e; color: #e94560; border-color: #e94560; }
+
+/* Layout */
+.main-layout {
+    display: flex;
+    height: calc(100vh - 50px);
+}
+
+.sidebar {
+    width: 260px;
+    min-width: 220px;
+    background: #16213e;
+    border-right: 1px solid #333;
+    overflow-y: auto;
+    padding: 6px;
+    font-size: 12px;
+}
+
+.sidebar h3 {
+    font-size: 11px;
+    color: #888;
+    text-transform: uppercase;
+    padding: 4px;
+    margin-top: 6px;
+}
+
+.content {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px;
+}
+
+/* Sidebar items */
+.td-list { list-style: none; }
+.td-item {
+    padding: 3px 6px;
+    font-size: 11px;
+    cursor: pointer;
+    border-radius: 3px;
+    font-family: monospace;
+    display: flex;
+    justify-content: space-between;
+}
+.td-item:hover { background: #1a3a5e; }
+.td-item.active { background: #e94560; color: white; }
+.td-item .dims { color: #888; font-size: 10px; }
+.td-item.active .dims { color: #fcc; }
+
+.sec-item {
+    padding: 4px 6px;
+    font-size: 11px;
+    cursor: pointer;
+    border-radius: 3px;
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+}
+.sec-item:hover { background: #1a3a5e; }
+.sec-item.active { background: #e94560; color: white; }
+.sec-item .sec-size { color: #888; font-size: 10px; font-family: monospace; }
+.sec-item.active .sec-size { color: #fcc; }
+
+/* Palette strip */
+.palette-strip {
+    display: flex;
+    gap: 1px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin: 4px 0;
+}
+
+.pal-swatch {
+    width: 16px;
+    height: 16px;
+    border: 1px solid #555;
+    border-radius: 2px;
+}
+
+/* Sprite views */
+.sprite-view {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+}
+
+.sprite-canvas-wrap {
+    background: repeating-conic-gradient(#333 0% 25%, #2a2a2a 0% 50%) 50%/16px 16px;
+    border: 2px solid #333;
+    border-radius: 8px;
+    padding: 12px;
+    display: inline-block;
+}
+.sprite-canvas-wrap img { image-rendering: pixelated; display: block; }
+
+.sprite-info {
+    background: #16213e;
+    border-radius: 8px;
+    padding: 10px 16px;
+    font-size: 12px;
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+.sprite-info .field { display: flex; gap: 4px; }
+.sprite-info .label { color: #888; }
+.sprite-info .value { color: #e0e0e0; font-family: monospace; }
+
+.sheet-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: center;
+}
+.sheet-cell {
+    background: repeating-conic-gradient(#333 0% 25%, #2a2a2a 0% 50%) 50%/8px 8px;
+    border: 2px solid transparent;
+    border-radius: 4px;
+    padding: 4px;
+    cursor: pointer;
+    text-align: center;
+}
+.sheet-cell:hover { border-color: #e94560; }
+.sheet-cell.active { border-color: #e94560; }
+.sheet-cell img { image-rendering: pixelated; display: block; max-width: 96px; max-height: 96px; }
+.sheet-cell .cell-label { font-size: 10px; color: #888; margin-top: 2px; font-family: monospace; }
+
+.nav-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+.nav-row button {
+    background: #16213e;
+    border: 1px solid #444;
+    color: #ddd;
+    padding: 5px 14px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 12px;
+}
+.nav-row button:hover { background: #1a3a5e; }
+.nav-row button:disabled { opacity: 0.3; cursor: default; }
+
+/* Hex editor */
+.hex-editor {
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-size: 13px;
+    background: #0a0a1a;
+    border: 1px solid #333;
+    border-radius: 6px;
+    padding: 12px;
+    overflow-x: auto;
+}
+
+.hex-row {
+    display: flex;
+    gap: 0;
+    line-height: 1.8;
+    align-items: center;
+}
+
+.hex-offset {
+    color: #666;
+    width: 70px;
+    flex-shrink: 0;
+    text-align: right;
+    padding-right: 12px;
+    user-select: none;
+}
+
+.hex-bytes {
+    display: flex;
+    gap: 0;
+    flex-wrap: nowrap;
+}
+
+.hex-byte {
+    width: 28px;
+    text-align: center;
+    color: #8be9fd;
+    cursor: pointer;
+    border-radius: 2px;
+    padding: 1px 0;
+}
+.hex-byte:hover { background: #1a3a5e; }
+.hex-byte.modified { color: #ffc107; font-weight: bold; }
+.hex-byte.editing {
+    background: #e94560;
+    color: white;
+}
+.hex-byte.zero { color: #444; }
+
+.hex-ascii {
+    padding-left: 12px;
+    color: #666;
+    white-space: pre;
+    user-select: none;
+    border-left: 1px solid #333;
+    margin-left: 8px;
+}
+
+.hex-toolbar {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+}
+
+.hex-input {
+    background: #0a0a1a;
+    color: #e0e0e0;
+    border: 1px solid #444;
+    padding: 4px 8px;
+    font-family: monospace;
+    font-size: 13px;
+    width: 50px;
+    text-align: center;
+    border-radius: 3px;
+}
+.hex-input:focus { border-color: #e94560; outline: none; }
+
+/* Record viewer */
+.record-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    font-family: monospace;
+}
+.record-table th {
+    background: #16213e;
+    padding: 6px 8px;
+    text-align: left;
+    position: sticky;
+    top: 0;
+    border-bottom: 2px solid #e94560;
+    font-family: 'Segoe UI', sans-serif;
+    font-size: 11px;
+    text-transform: uppercase;
+    color: #888;
+}
+.record-table td {
+    padding: 4px 8px;
+    border-bottom: 1px solid #222;
+    vertical-align: top;
+}
+.record-table tr:hover { background: #1a1a3e; }
+.record-table .rec-hex {
+    color: #8be9fd;
+    word-break: break-all;
+    max-width: 500px;
+    font-size: 11px;
+}
+.record-table .rec-idx { color: #888; width: 50px; }
+.record-table .rec-off { color: #666; width: 70px; }
+.record-table .rec-sz { color: #aaa; width: 50px; }
+
+.record-row { cursor: pointer; }
+.record-row.active { background: #1a3a5e !important; }
+
+.loading {
+    color: #888;
+    font-style: italic;
+    padding: 30px;
+    text-align: center;
+}
+
+#status-bar {
+    font-size: 11px;
+    color: #888;
+    padding: 4px 12px;
+    text-align: right;
+    background: #0a0a1a;
+    border-top: 1px solid #333;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 100;
+}
+
+/* Frame cards */
+.frame-card {
+    background: #16213e;
+    border: 1px solid #333;
+    border-radius: 8px;
+    margin-bottom: 10px;
+    overflow: hidden;
+}
+.frame-header-row {
+    display: flex;
+    align-items: center;
+    padding: 8px 12px;
+    background: #0f1a2e;
+    border-bottom: 1px solid #333;
+}
+.frame-meta {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+.frame-title {
+    font-weight: bold;
+    font-size: 13px;
+    color: #e94560;
+    font-family: monospace;
+}
+.frame-badge {
+    background: #e94560;
+    color: white;
+    padding: 1px 8px;
+    border-radius: 10px;
+    font-size: 10px;
+    white-space: nowrap;
+}
+.frame-body {
+    display: flex;
+    gap: 12px;
+    padding: 10px 12px;
+    align-items: flex-start;
+}
+.frame-sprites {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 120px;
+    align-items: flex-start;
+}
+.frame-sprite-cell {
+    background: repeating-conic-gradient(#333 0% 25%, #2a2a2a 0% 50%) 50%/8px 8px;
+    border: 2px solid #333;
+    border-radius: 4px;
+    padding: 3px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s;
+}
+.frame-sprite-cell:hover { border-color: #e94560; }
+.frame-sprite-cell img {
+    image-rendering: pixelated;
+    display: block;
+    max-width: 80px;
+    max-height: 80px;
+}
+.frame-sprite-label {
+    font-size: 9px;
+    color: #888;
+    margin-top: 2px;
+    font-family: monospace;
+}
+.frame-hex-data {
+    flex: 1;
+    font-family: monospace;
+    font-size: 11px;
+    min-width: 0;
+}
+.frame-hex-label {
+    color: #888;
+    font-size: 10px;
+    text-transform: uppercase;
+    margin-bottom: 2px;
+}
+.frame-hex-content {
+    color: #8be9fd;
+    word-break: break-all;
+    line-height: 1.6;
+    background: #0a0a1a;
+    padding: 6px 8px;
+    border-radius: 4px;
+    border: 1px solid #222;
+}
+.frame-td-list {
+    color: #50fa7b;
+    font-size: 11px;
+    margin-top: 6px;
+    word-break: break-all;
+}
+
+/* Record sprites panel */
+.record-sprites-panel {
+    margin-top: 10px;
+    padding: 10px;
+    background: #0f1a2e;
+    border: 1px solid #333;
+    border-radius: 6px;
+}
+.record-sprites-title {
+    font-size: 11px;
+    color: #50fa7b;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+    font-weight: bold;
+}
+.record-sprites-grid {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: flex-start;
+}
+.rec-sprite-placeholder {
+    background: repeating-conic-gradient(#333 0% 25%, #2a2a2a 0% 50%) 50%/8px 8px;
+    border: 2px solid #333;
+    border-radius: 4px;
+    padding: 3px;
+    text-align: center;
+    transition: border-color 0.15s;
+}
+.rec-sprite-placeholder:hover { border-color: #e94560; }
+.rec-sprite-img {
+    min-width: 32px;
+    min-height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* Section detail panel */
+.section-detail {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.section-header {
+    background: #16213e;
+    border-radius: 8px;
+    padding: 12px 16px;
+}
+.section-header h2 { font-size: 16px; color: #e94560; margin-bottom: 4px; }
+.section-header .desc { font-size: 12px; color: #888; }
+.section-header .meta {
+    display: flex;
+    gap: 16px;
+    margin-top: 8px;
+    font-size: 12px;
+    font-family: monospace;
+}
+.section-header .meta span { color: #aaa; }
+
+/* Record detail editor */
+.record-detail {
+    background: #0d0d20;
+    border: 1px solid #333;
+    border-radius: 6px;
+    padding: 12px;
+}
+.record-detail h3 {
+    font-size: 14px;
+    margin-bottom: 8px;
+    color: #e94560;
+}
+
+.byte-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    margin: 8px 0;
+}
+.byte-cell {
+    width: 32px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: monospace;
+    font-size: 12px;
+    background: #1a1a2e;
+    border: 1px solid #333;
+    border-radius: 2px;
+    cursor: pointer;
+    color: #8be9fd;
+}
+.byte-cell:hover { border-color: #e94560; }
+.byte-cell.selected { background: #e94560; color: white; border-color: #e94560; }
+.byte-cell.zero { color: #444; }
+.byte-cell.modified { color: #ffc107; font-weight: bold; }
+
+.field-editor {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+    padding: 8px;
+    background: #16213e;
+    border-radius: 4px;
+}
+.field-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.field-group label {
+    font-size: 10px;
+    color: #888;
+    text-transform: uppercase;
+}
+.field-group input {
+    background: #0a0a1a;
+    color: #e0e0e0;
+    border: 1px solid #444;
+    padding: 4px 6px;
+    font-family: monospace;
+    font-size: 12px;
+    width: 80px;
+    border-radius: 3px;
+}
+.field-group input:focus { border-color: #e94560; outline: none; }
+</style>
+</head>
+<body>
+
+<div class="app-header">
+    <h1>KOF XI UNI Editor</h1>
+    <div class="controls">
+        <label>Character:</label>
+        <select id="charSelect"></select>
+        <label>Palette:</label>
+        <input type="number" id="palInput" value="0" min="0" max="191">
+        <label>Scale:</label>
+        <input type="number" id="scaleInput" value="3" min="1" max="8">
+        <span id="modBadge" style="display:none" class="badge-modified">MODIFIED</span>
+    </div>
+    <div class="tab-bar">
+        <button class="tab-btn active" data-tab="sprites">Sprites</button>
+        <button class="tab-btn" data-tab="frames">Frames</button>
+        <button class="tab-btn" data-tab="sections">Data Editor</button>
+    </div>
+</div>
+
+<div class="main-layout">
+    <div class="sidebar" id="sidebar"></div>
+    <div class="content" id="content">
+        <div class="loading">Select a character to begin</div>
+    </div>
+</div>
+<div id="status-bar">Ready</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const $$ = s => document.querySelectorAll(s);
+const API = '';
+let charInfo = null;
+let currentChar = null;
+let currentTd = 0;
+let currentTab = 'sprites';
+let currentSection = null;
+let currentRecord = null;
+let sheetPage = 0;
+let framePage = 0;
+const SHEET_SIZE = 50;
+const FRAME_PAGE_SIZE = 20;
+const HEX_PAGE = 256;
+let hexOffset = 0;
+let editingByteIdx = -1;
+let originalHex = {};  // track original values for highlighting
+
+// ---- Init ----
+async function init() {
+    const res = await fetch(`${API}/api/characters`);
+    const chars = await res.json();
+    const sel = $('#charSelect');
+    for (const c of chars) {
+        const opt = document.createElement('option');
+        opt.value = c.hex;
+        opt.textContent = `${c.name} (0x${c.hex.toUpperCase()})`;
+        sel.appendChild(opt);
+    }
+    sel.addEventListener('change', () => loadCharacter(sel.value));
+    $('#palInput').addEventListener('change', onPaletteChange);
+    $('#scaleInput').addEventListener('change', onRefresh);
+
+    $$('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    document.addEventListener('keydown', onKey);
+
+    if (chars.length > 0) loadCharacter(chars[0].hex);
+}
+
+function switchTab(tab) {
+    currentTab = tab;
+    $$('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    buildSidebar();
+    onRefresh();
+}
+
+async function loadCharacter(hex) {
+    currentChar = hex;
+    currentTd = 0;
+    currentSection = null;
+    currentRecord = null;
+    sheetPage = 0;
+    framePage = 0;
+    hexOffset = 0;
+    originalHex = {};
+
+    const res = await fetch(`${API}/api/character_info?char=${hex}`);
+    charInfo = await res.json();
+
+    $('#palInput').max = charInfo.num_palettes - 1;
+    $('#modBadge').style.display = charInfo.modified ? '' : 'none';
+
+    buildSidebar();
+    onRefresh();
+    status(`Loaded ${charInfo.name} — ${charInfo.num_tiles} sprites, ${Object.keys(charInfo.sections).length} sections`);
+}
+
+function buildSidebar() {
+    const sb = $('#sidebar');
+    if (!charInfo) { sb.innerHTML = ''; return; }
+
+    if (currentTab === 'sprites') {
+        let html = `<h3>Palette</h3><div class="palette-strip" id="palStrip"></div>`;
+        html += `<h3>View</h3>
+            <div style="padding:4px">
+                <select id="viewMode" style="width:100%;background:#0a0a1a;color:#e0e0e0;border:1px solid #333;padding:4px;border-radius:4px;font-size:12px">
+                    <option value="sheet" selected>Sheet</option>
+                    <option value="single">Single Sprite</option>
+                </select>
+            </div>`;
+        html += `<h3 id="tdHeader">Tile Descriptors (${charInfo.num_tiles})</h3>`;
+        html += `<ul class="td-list" id="tdList">`;
+        for (const t of charInfo.tiles_summary) {
+            html += `<li class="td-item ${t.index === currentTd ? 'active' : ''}" data-idx="${t.index}">
+                <span>TD ${t.index}</span><span class="dims">${t.wu*8}×${t.hu*8}</span>
+            </li>`;
+        }
+        html += `</ul>`;
+        sb.innerHTML = html;
+
+        sb.querySelectorAll('.td-item').forEach(el => {
+            el.addEventListener('click', () => {
+                currentTd = parseInt(el.dataset.idx);
+                updateTdSelection();
+                const vm = $('#viewMode');
+                if (vm && vm.value === 'single') showSingleSprite();
+            });
+        });
+
+        const vm = $('#viewMode');
+        if (vm) vm.addEventListener('change', onRefresh);
+
+        loadPalette();
+    } else if (currentTab === 'frames') {
+        let html = `<h3>Palette</h3><div class="palette-strip" id="palStrip"></div>`;
+        html += `<h3>Animation Frames</h3>
+            <div style="padding:4px;font-size:11px;color:#888">
+                Shows animation frames with their associated sprites (tile descriptors).
+                Each frame references one or more sprites that compose the visual.
+            </div>`;
+        html += `<h3 style="margin-top:12px">Actions</h3>
+            <div style="padding:4px;display:flex;flex-direction:column;gap:6px">
+                <button class="btn btn-success" id="btnDownload">⬇ Download UNI</button>
+                <button class="btn btn-warning" id="btnReset">↺ Reset Changes</button>
+            </div>`;
+        sb.innerHTML = html;
+
+        const dlBtn = sb.querySelector('#btnDownload');
+        if (dlBtn) dlBtn.addEventListener('click', downloadUni);
+        const rstBtn = sb.querySelector('#btnReset');
+        if (rstBtn) rstBtn.addEventListener('click', resetChanges);
+
+        loadPalette();
+    } else if (currentTab === 'sections') {
+        let html = `<h3>Palette</h3><div class="palette-strip" id="palStrip"></div>`;
+        html += `<h3>Sections</h3>`;
+        const secs = Object.entries(charInfo.sections).sort((a,b) => parseInt(a[0]) - parseInt(b[0]));
+        for (const [sidStr, info] of secs) {
+            const sid = parseInt(sidStr);
+            const active = currentSection === sid;
+            const badge = info.has_records ? '<span style="color:#50fa7b;font-size:9px">REC</span>' : '';
+            html += `<div class="sec-item ${active ? 'active' : ''}" data-sid="${sid}">
+                <span>S${sid} ${info.name}</span>
+                <span class="sec-size">${formatSize(info.size)} ${badge}</span>
+            </div>`;
+        }
+
+        html += `<h3 style="margin-top:12px">Actions</h3>
+            <div style="padding:4px;display:flex;flex-direction:column;gap:6px">
+                <button class="btn btn-success" id="btnDownload">⬇ Download UNI</button>
+                <button class="btn btn-warning" id="btnReset">↺ Reset Changes</button>
+            </div>`;
+
+        sb.innerHTML = html;
+
+        sb.querySelectorAll('.sec-item').forEach(el => {
+            el.addEventListener('click', () => {
+                currentSection = parseInt(el.dataset.sid);
+                currentRecord = null;
+                hexOffset = 0;
+                buildSidebar();
+                showSectionDetail();
+            });
+        });
+
+        const dlBtn = sb.querySelector('#btnDownload');
+        if (dlBtn) dlBtn.addEventListener('click', downloadUni);
+        const rstBtn = sb.querySelector('#btnReset');
+        if (rstBtn) rstBtn.addEventListener('click', resetChanges);
+
+        loadPalette();
+    }
+}
+
+function updateTdSelection() {
+    $$('.td-item').forEach(el => {
+        el.classList.toggle('active', parseInt(el.dataset.idx) === currentTd);
+    });
+    const active = document.querySelector('.td-item.active');
+    if (active) active.scrollIntoView({ block: 'nearest' });
+}
+
+async function loadPalette() {
+    const pal = $('#palInput').value;
+    const res = await fetch(`${API}/api/palette_preview?char=${currentChar}&pal=${pal}`);
+    const data = await res.json();
+    const strip = $('#palStrip');
+    if (!strip) return;
+    strip.innerHTML = '';
+    for (let i = 0; i < data.colors.length; i++) {
+        const div = document.createElement('div');
+        div.className = 'pal-swatch';
+        div.style.background = data.colors[i] === 'transparent'
+            ? 'repeating-conic-gradient(#666 0% 25%, #999 0% 50%) 50%/8px 8px'
+            : data.colors[i];
+        div.title = `Color ${i}: ${data.colors[i]}`;
+        strip.appendChild(div);
+    }
+}
+
+function onPaletteChange() {
+    loadPalette();
+    onRefresh();
+}
+
+function onRefresh() {
+    if (!currentChar) return;
+    if (currentTab === 'sprites') {
+        const vm = $('#viewMode');
+        if (vm && vm.value === 'single') showSingleSprite();
+        else showSheet();
+    } else if (currentTab === 'frames') {
+        showFrames();
+    } else if (currentTab === 'sections') {
+        if (currentSection !== null) showSectionDetail();
+        else showSectionsOverview();
+    }
+}
+
+// ---- Sprite Views ----
+function showSingleSprite() {
+    updateTdSelection();
+    const pal = $('#palInput').value;
+    const scale = $('#scaleInput').value;
+    const t = charInfo.tiles_summary[currentTd] || charInfo.tiles_summary[0];
+    const content = $('#content');
+    content.innerHTML = `
+        <div class="sprite-view">
+            <div class="nav-row">
+                <button id="prevTd" ${currentTd <= 0 ? 'disabled' : ''}>◀ Prev</button>
+                <span style="font-family:monospace;font-size:13px">TD ${currentTd} / ${charInfo.num_tiles - 1}</span>
+                <button id="nextTd" ${currentTd >= charInfo.num_tiles - 1 ? 'disabled' : ''}>Next ▶</button>
+            </div>
+            <div class="sprite-canvas-wrap">
+                <img id="spriteImg" src="${API}/api/sprite?char=${currentChar}&td=${currentTd}&pal=${pal}&scale=${scale}" alt="Sprite TD ${currentTd}">
+            </div>
+            <div class="sprite-info">
+                <div class="field"><span class="label">Index:</span> <span class="value">${t.index}</span></div>
+                <div class="field"><span class="label">Size:</span> <span class="value">${t.wu*8} × ${t.hu*8} px</span></div>
+                <div class="field"><span class="label">Grid:</span> <span class="value">${t.wu} × ${t.hu} tiles</span></div>
+                <div class="field"><span class="label">Format:</span> <span class="value">0x${hex2(t.fmt0)} 0x${hex2(t.fmt1)}</span></div>
+                <div class="field"><span class="label">Refs:</span> <span class="value">${t.num_refs}</span></div>
+            </div>
+        </div>
+    `;
+    $('#prevTd').addEventListener('click', () => { if(currentTd>0){currentTd--;showSingleSprite();} });
+    $('#nextTd').addEventListener('click', () => { if(currentTd<charInfo.num_tiles-1){currentTd++;showSingleSprite();} });
+}
+
+async function showSheet() {
+    const pal = $('#palInput').value;
+    const start = sheetPage * SHEET_SIZE;
+    const content = $('#content');
+    content.innerHTML = '<div class="loading">Loading sprites...</div>';
+
+    const res = await fetch(`${API}/api/sprite_sheet?char=${currentChar}&pal=${pal}&start=${start}&count=${SHEET_SIZE}`);
+    const data = await res.json();
+    const total = data.total;
+    const maxPage = Math.ceil(total / SHEET_SIZE) - 1;
+
+    let html = `<div class="sprite-view">
+        <div class="nav-row">
+            <button id="prevPage" ${sheetPage<=0?'disabled':''}>◀ Prev</button>
+            <span style="font-size:12px">Page ${sheetPage+1}/${maxPage+1} (${total} sprites)</span>
+            <button id="nextPage" ${sheetPage>=maxPage?'disabled':''}>Next ▶</button>
+        </div>
+        <div class="sheet-grid">`;
+
+    for (const sp of data.sprites) {
+        if (sp.image) {
+            html += `<div class="sheet-cell ${sp.index===currentTd?'active':''}" data-idx="${sp.index}">
+                <img src="data:image/png;base64,${sp.image}" alt="TD ${sp.index}">
+                <div class="cell-label">TD ${sp.index}</div>
+            </div>`;
+        } else {
+            html += `<div class="sheet-cell" data-idx="${sp.index}">
+                <div style="width:48px;height:48px;display:flex;align-items:center;justify-content:center;color:#666">—</div>
+                <div class="cell-label">TD ${sp.index}</div>
+            </div>`;
+        }
+    }
+    html += `</div></div>`;
+    content.innerHTML = html;
+
+    content.querySelectorAll('.sheet-cell').forEach(el => {
+        el.addEventListener('click', () => {
+            currentTd = parseInt(el.dataset.idx);
+            updateTdSelection();
+            const vm = $('#viewMode');
+            if(vm) vm.value = 'single';
+            showSingleSprite();
+        });
+    });
+
+    $('#prevPage')?.addEventListener('click', () => { if(sheetPage>0){sheetPage--;showSheet();} });
+    $('#nextPage')?.addEventListener('click', () => { if(sheetPage<maxPage){sheetPage++;showSheet();} });
+}
+
+// ---- Frames View ----
+async function showFrames() {
+    const pal = $('#palInput').value;
+    const start = framePage * FRAME_PAGE_SIZE;
+    const content = $('#content');
+    content.innerHTML = '<div class="loading">Loading animation frames...</div>';
+
+    const res = await fetch(`${API}/api/frames?char=${currentChar}&pal=${pal}&start=${start}&count=${FRAME_PAGE_SIZE}`);
+    const data = await res.json();
+    const total = data.total;
+    const maxPage = Math.max(0, Math.ceil(total / FRAME_PAGE_SIZE) - 1);
+
+    let html = `<div class="section-detail">
+        <div class="section-header">
+            <h2>Animation Frames — ${charInfo.name}</h2>
+            <div class="desc">Each frame references sprites (Tile Descriptors) that compose the character's visual for that animation step.
+            Frame header contains type, flags, grid size, and position data. Sub-entries reference individual sprite layers.</div>
+        </div>
+        <div class="nav-row" style="margin:8px 0">
+            <button id="prevFramePage" class="btn btn-secondary" ${framePage<=0?'disabled':''}>◀ Prev</button>
+            <span style="font-size:12px">Page ${framePage+1}/${maxPage+1} (${total} frames)</span>
+            <button id="nextFramePage" class="btn btn-secondary" ${framePage>=maxPage?'disabled':''}>Next ▶</button>
+        </div>`;
+
+    for (const fr of data.frames) {
+        const typeName = {0:'Idle',1:'Move',2:'Attack',3:'Hit',4:'Jump',5:'Stand'}[fr.type] || 'Type '+fr.type;
+        html += `<div class="frame-card">
+            <div class="frame-header-row">
+                <div class="frame-meta">
+                    <span class="frame-title">Frame ${fr.index}</span>
+                    <span class="frame-badge">${typeName}</span>
+                    <span class="frame-badge" style="background:#16213e;color:#8be9fd">flags: 0x${fr.flags.toString(16).padStart(2,'0')}</span>
+                    <span class="frame-badge" style="background:#16213e;color:#aaa">grid: ${fr.grid_w}×${fr.grid_h}</span>
+                    <span class="frame-badge" style="background:#16213e;color:#aaa">${fr.size} bytes</span>
+                    <span class="frame-badge" style="background:#16213e;color:#50fa7b">${fr.td_indices.length} sprite refs</span>
+                </div>
+            </div>
+            <div class="frame-body">
+                <div class="frame-sprites">`;
+
+        if (fr.sprites.length > 0) {
+            for (const sp of fr.sprites) {
+                if (sp.image) {
+                    html += `<div class="frame-sprite-cell" title="TD ${sp.td_index} (${sp.wu*8}×${sp.hu*8}px)">
+                        <img src="data:image/png;base64,${sp.image}" alt="TD ${sp.td_index}">
+                        <div class="frame-sprite-label">TD ${sp.td_index}</div>
+                    </div>`;
+                } else {
+                    html += `<div class="frame-sprite-cell" title="TD ${sp.td_index}">
+                        <div style="width:48px;height:48px;display:flex;align-items:center;justify-content:center;color:#666">—</div>
+                        <div class="frame-sprite-label">TD ${sp.td_index}</div>
+                    </div>`;
+                }
+            }
+        } else {
+            html += `<div style="color:#666;font-size:11px;padding:8px">No sprite references</div>`;
+        }
+
+        html += `</div>
+                <div class="frame-hex-data">
+                    <div class="frame-hex-label">Header (32 bytes):</div>
+                    <div class="frame-hex-content">${fr.header_hex}</div>
+                    <div class="frame-td-list">TD refs: [${fr.td_indices.join(', ')}]</div>
+                </div>
+            </div>
+        </div>`;
+    }
+
+    html += `</div>`;
+    content.innerHTML = html;
+
+    // Sprite click → jump to sprites tab
+    content.querySelectorAll('.frame-sprite-cell').forEach(el => {
+        el.addEventListener('click', () => {
+            const title = el.getAttribute('title') || '';
+            const m = title.match(/TD (\d+)/);
+            if (m) {
+                currentTd = parseInt(m[1]);
+                switchTab('sprites');
+                const vm = $('#viewMode');
+                if (vm) vm.value = 'single';
+                showSingleSprite();
+            }
+        });
+    });
+
+    $('#prevFramePage')?.addEventListener('click', () => { if(framePage>0){framePage--;showFrames();} });
+    $('#nextFramePage')?.addEventListener('click', () => { if(framePage<maxPage){framePage++;showFrames();} });
+
+    status(`Animation Frames: showing ${data.frames.length} of ${total} frames`);
+}
+
+// ---- Section Views ----
+function showSectionsOverview() {
+    const content = $('#content');
+    const secs = Object.entries(charInfo.sections).sort((a,b)=>parseInt(a[0])-parseInt(b[0]));
+    let html = `<div class="section-detail">
+        <div class="section-header">
+            <h2>UNI File Sections — ${charInfo.name}</h2>
+            <div class="desc">Select a section from the sidebar to inspect and edit its data.</div>
+        </div>
+        <table class="record-table">
+            <tr><th>Section</th><th>Name</th><th>Offset</th><th>Size</th><th>Type</th><th>Description</th></tr>`;
+    for (const [sidStr, info] of secs) {
+        const sid = parseInt(sidStr);
+        html += `<tr class="record-row" data-sid="${sid}">
+            <td class="rec-idx">${sid}</td>
+            <td>${info.name}</td>
+            <td class="rec-off">0x${info.offset.toString(16).toUpperCase().padStart(6,'0')}</td>
+            <td class="rec-sz">${formatSize(info.size)}</td>
+            <td>${info.has_records ? '<span style="color:#50fa7b">Records</span>' : 'Binary'}</td>
+            <td style="color:#888;font-size:11px">${info.desc}</td>
+        </tr>`;
+    }
+    html += `</table></div>`;
+    content.innerHTML = html;
+
+    content.querySelectorAll('.record-row').forEach(el => {
+        el.addEventListener('click', () => {
+            currentSection = parseInt(el.dataset.sid);
+            currentRecord = null;
+            hexOffset = 0;
+            buildSidebar();
+            showSectionDetail();
+        });
+    });
+}
+
+async function showSectionDetail() {
+    const content = $('#content');
+    const secInfo = charInfo.sections[String(currentSection)];
+    if (!secInfo) return;
+
+    content.innerHTML = '<div class="loading">Loading section data...</div>';
+
+    let html = `<div class="section-detail">
+        <div class="section-header">
+            <h2>Section ${currentSection}: ${secInfo.name}</h2>
+            <div class="desc">${secInfo.desc}</div>
+            <div class="meta">
+                <span>Offset: 0x${secInfo.offset.toString(16).toUpperCase().padStart(6,'0')}</span>
+                <span>Size: ${secInfo.size} bytes (${formatSize(secInfo.size)})</span>
+            </div>
+        </div>`;
+
+    if (secInfo.has_records) {
+        // Fetch records
+        const res = await fetch(`${API}/api/section_records?char=${currentChar}&section=${currentSection}`);
+        const data = await res.json();
+
+        html += `<div style="display:flex;gap:8px;align-items:center;margin:4px 0">
+            <span style="font-size:13px;color:#e94560;font-weight:bold">${data.record_count} records</span>
+            <button class="btn btn-secondary" id="toggleView" style="font-size:11px">Show Hex View</button>
+        </div>`;
+
+        html += `<table class="record-table" id="recordTable">
+            <tr><th>#</th><th>Offset</th><th>Size</th><th>Data (hex)</th></tr>`;
+        for (const rec of data.records) {
+            html += `<tr class="record-row ${currentRecord===rec.index?'active':''}" data-ridx="${rec.index}">
+                <td class="rec-idx">${rec.index}</td>
+                <td class="rec-off">0x${rec.offset.toString(16).padStart(4,'0')}</td>
+                <td class="rec-sz">${rec.size}</td>
+                <td class="rec-hex">${rec.hex}</td>
+            </tr>`;
+        }
+        html += `</table>`;
+
+        // Record detail editor
+        html += `<div id="recordEditor" style="margin-top:12px"></div>`;
+
+        // Also prepare hex view (hidden by default)
+        html += `<div id="hexViewContainer" style="display:none;margin-top:12px"></div>`;
+
+        html += `</div>`;
+        content.innerHTML = html;
+
+        // Record click handlers
+        content.querySelectorAll('.record-row').forEach(el => {
+            el.addEventListener('click', async () => {
+                currentRecord = parseInt(el.dataset.ridx);
+                content.querySelectorAll('.record-row').forEach(r => r.classList.remove('active'));
+                el.classList.add('active');
+                await showRecordEditor(data.records[currentRecord]);
+            });
+        });
+
+        // Toggle view button
+        const toggleBtn = content.querySelector('#toggleView');
+        if (toggleBtn) {
+            toggleBtn.addEventListener('click', async () => {
+                const table = content.querySelector('#recordTable');
+                const hexC = content.querySelector('#hexViewContainer');
+                const editor = content.querySelector('#recordEditor');
+                if (table.style.display !== 'none') {
+                    table.style.display = 'none';
+                    if(editor) editor.style.display = 'none';
+                    hexC.style.display = '';
+                    toggleBtn.textContent = 'Show Record View';
+                    await loadHexView(hexC);
+                } else {
+                    table.style.display = '';
+                    if(editor) editor.style.display = '';
+                    hexC.style.display = 'none';
+                    toggleBtn.textContent = 'Show Hex View';
+                }
+            });
+        }
+
+        // Auto-select first record
+        if (data.records.length > 0 && currentRecord === null) {
+            currentRecord = 0;
+            await showRecordEditor(data.records[0]);
+        }
+    } else {
+        // Non-record section: show hex editor directly
+        html += `</div>`;
+        content.innerHTML = html;
+        const hexC = document.createElement('div');
+        hexC.id = 'hexViewContainer';
+        content.querySelector('.section-detail').appendChild(hexC);
+        await loadHexView(hexC);
+    }
+
+    status(`Section ${currentSection}: ${secInfo.name} — ${secInfo.size} bytes`);
+}
+
+async function showRecordEditor(rec) {
+    const editor = $('#recordEditor');
+    if (!editor) return;
+
+    const bytes = rec.bytes;
+    let html = `<div class="record-detail">
+        <h3>Record ${rec.index} — ${rec.size} bytes (offset 0x${rec.offset.toString(16).padStart(4,'0')})</h3>
+        <div class="byte-grid" id="byteGrid">`;
+    for (let i = 0; i < bytes.length; i++) {
+        const isZero = bytes[i] === '00';
+        html += `<div class="byte-cell ${isZero?'zero':''}" data-bidx="${i}" title="Offset +${i} (0x${i.toString(16).padStart(2,'0')})">${bytes[i]}</div>`;
+    }
+    html += `</div>`;
+
+    // Interpretation panel
+    html += `<div class="field-editor" id="fieldEditor">
+        <div class="field-group">
+            <label>Selected Byte</label>
+            <div style="display:flex;gap:4px">
+                <input type="text" id="byteHex" maxlength="2" placeholder="--" style="width:40px">
+                <span style="color:#888;font-size:11px;line-height:28px">hex</span>
+            </div>
+        </div>
+        <div class="field-group">
+            <label>As U8</label>
+            <input type="number" id="byteU8" min="0" max="255" placeholder="--" style="width:60px">
+        </div>
+        <div class="field-group">
+            <label>As I8</label>
+            <input type="number" id="byteI8" min="-128" max="127" placeholder="--" style="width:60px" readonly>
+        </div>`;
+
+    // If 2+ bytes, show u16/i16
+    if (bytes.length >= 2) {
+        html += `<div class="field-group">
+            <label>U16 (LE from sel)</label>
+            <input type="number" id="valU16" min="0" max="65535" placeholder="--" style="width:80px">
+        </div>
+        <div class="field-group">
+            <label>I16 (LE from sel)</label>
+            <input type="number" id="valI16" min="-32768" max="32767" placeholder="--" style="width:80px" readonly>
+        </div>`;
+    }
+    if (bytes.length >= 4) {
+        html += `<div class="field-group">
+            <label>U32 (LE from sel)</label>
+            <input type="number" id="valU32" min="0" max="4294967295" placeholder="--" style="width:110px">
+        </div>`;
+    }
+
+    html += `<div class="field-group" style="justify-content:flex-end">
+            <label>&nbsp;</label>
+            <button class="btn btn-success" id="applyRecBtn" style="margin-top:auto">Apply Changes</button>
+        </div>
+    </div>`;
+
+    html += `</div>`;
+
+    // Referenced Sprites panel — scan record for u16 values that are valid TD indices
+    const numTiles = charInfo ? charInfo.num_tiles : 0;
+    const tdCandidates = [];
+    const seenTd = new Set();
+    const MAX_SPRITE_PREVIEW = 24;  // limit for UI layout and request count
+    for (let i = 0; i + 1 < bytes.length; i += 2) {
+        const lo = parseInt(bytes[i], 16);
+        const hi = parseInt(bytes[i + 1], 16);
+        const val = lo | (hi << 8);
+        if (val > 0 && val < numTiles && !seenTd.has(val)) {
+            tdCandidates.push({ offset: i, td: val });
+            seenTd.add(val);
+            if (tdCandidates.length >= MAX_SPRITE_PREVIEW) break;
+        }
+    }
+    if (tdCandidates.length > 0) {
+        html += `<div class="record-sprites-panel">
+            <div class="record-sprites-title">Referenced Sprites (${tdCandidates.length} unique u16 LE values matching Tile Descriptors)</div>
+            <div class="record-sprites-grid" id="recSprites">`;
+        for (const c of tdCandidates) {
+            html += `<div class="rec-sprite-placeholder" data-td="${c.td}" data-off="${c.offset}">
+                <div class="rec-sprite-img" id="rsp_${c.td}"><span style="color:#666">...</span></div>
+                <div class="frame-sprite-label">TD ${c.td} (@+${c.offset})</div>
+            </div>`;
+        }
+        html += `</div></div>`;
+    }
+
+    html += `</div>`;
+    editor.innerHTML = html;
+
+    // Load sprite thumbnails for referenced TDs
+    if (tdCandidates.length > 0) {
+        const pal = $('#palInput').value;
+        for (const c of tdCandidates) {
+            const imgEl = editor.querySelector(`#rsp_${c.td}`);
+            if (!imgEl) continue;
+            const img = new Image();
+            img.src = `${API}/api/sprite?char=${currentChar}&td=${c.td}&pal=${pal}&scale=1`;
+            img.alt = `TD ${c.td}`;
+            img.style.imageRendering = 'pixelated';
+            img.style.maxWidth = '80px';
+            img.style.maxHeight = '80px';
+            img.style.display = 'block';
+            img.onload = () => { imgEl.innerHTML = ''; imgEl.appendChild(img); };
+            img.onerror = () => { imgEl.innerHTML = '<span style="color:#666">—</span>'; };
+        }
+
+        // Click sprite → jump to Sprites tab
+        editor.querySelectorAll('.rec-sprite-placeholder').forEach(el => {
+            el.style.cursor = 'pointer';
+            el.addEventListener('click', () => {
+                const td = parseInt(el.dataset.td);
+                currentTd = td;
+                switchTab('sprites');
+                const vm = $('#viewMode');
+                if (vm) vm.value = 'single';
+                showSingleSprite();
+            });
+        });
+    }
+
+    // Selected byte tracking
+    let selectedByte = -1;
+    const grid = editor.querySelectorAll('.byte-cell');
+    grid.forEach(cell => {
+        cell.addEventListener('click', () => {
+            selectedByte = parseInt(cell.dataset.bidx);
+            grid.forEach(c => c.classList.remove('selected'));
+            cell.classList.add('selected');
+            updateFieldValues(bytes, selectedByte);
+        });
+    });
+
+    // Hex input handler
+    const hexIn = editor.querySelector('#byteHex');
+    const u8In = editor.querySelector('#byteU8');
+
+    if (hexIn) {
+        hexIn.addEventListener('input', () => {
+            const v = parseInt(hexIn.value, 16);
+            if (!isNaN(v) && v >= 0 && v <= 255 && selectedByte >= 0) {
+                bytes[selectedByte] = v.toString(16).toUpperCase().padStart(2, '0');
+                grid[selectedByte].textContent = bytes[selectedByte];
+                grid[selectedByte].classList.toggle('zero', v === 0);
+                grid[selectedByte].classList.add('modified');
+                updateFieldValues(bytes, selectedByte);
+            }
+        });
+    }
+
+    if (u8In) {
+        u8In.addEventListener('input', () => {
+            const v = parseInt(u8In.value);
+            if (!isNaN(v) && v >= 0 && v <= 255 && selectedByte >= 0) {
+                bytes[selectedByte] = v.toString(16).toUpperCase().padStart(2, '0');
+                grid[selectedByte].textContent = bytes[selectedByte];
+                grid[selectedByte].classList.toggle('zero', v === 0);
+                grid[selectedByte].classList.add('modified');
+                hexIn.value = bytes[selectedByte];
+                updateFieldValues(bytes, selectedByte);
+            }
+        });
+    }
+
+    const u16In = editor.querySelector('#valU16');
+    if (u16In) {
+        u16In.addEventListener('input', () => {
+            const v = parseInt(u16In.value);
+            if (!isNaN(v) && v >= 0 && v <= 65535 && selectedByte >= 0 && selectedByte + 1 < bytes.length) {
+                const lo = v & 0xFF;
+                const hi = (v >> 8) & 0xFF;
+                bytes[selectedByte] = lo.toString(16).toUpperCase().padStart(2, '0');
+                bytes[selectedByte + 1] = hi.toString(16).toUpperCase().padStart(2, '0');
+                grid[selectedByte].textContent = bytes[selectedByte];
+                grid[selectedByte + 1].textContent = bytes[selectedByte + 1];
+                grid[selectedByte].classList.add('modified');
+                grid[selectedByte + 1].classList.add('modified');
+                updateFieldValues(bytes, selectedByte);
+            }
+        });
+    }
+
+    const u32In = editor.querySelector('#valU32');
+    if (u32In) {
+        u32In.addEventListener('input', () => {
+            const v = parseInt(u32In.value);
+            if (!isNaN(v) && v >= 0 && v <= 0xFFFFFFFF && selectedByte >= 0 && selectedByte + 3 < bytes.length) {
+                for (let i = 0; i < 4; i++) {
+                    const b = (v >> (i * 8)) & 0xFF;
+                    bytes[selectedByte + i] = b.toString(16).toUpperCase().padStart(2, '0');
+                    grid[selectedByte + i].textContent = bytes[selectedByte + i];
+                    grid[selectedByte + i].classList.add('modified');
+                }
+                updateFieldValues(bytes, selectedByte);
+            }
+        });
+    }
+
+    // Apply button
+    const applyBtn = editor.querySelector('#applyRecBtn');
+    if (applyBtn) {
+        applyBtn.addEventListener('click', () => applyRecordChanges(rec));
+    }
+}
+
+function updateFieldValues(bytes, idx) {
+    const v = parseInt(bytes[idx], 16);
+    const hexIn = $('#byteHex');
+    const u8In = $('#byteU8');
+    const i8In = $('#byteI8');
+    if (hexIn) hexIn.value = bytes[idx];
+    if (u8In) u8In.value = v;
+    if (i8In) i8In.value = v > 127 ? v - 256 : v;
+
+    if (idx + 1 < bytes.length) {
+        const lo = parseInt(bytes[idx], 16);
+        const hi = parseInt(bytes[idx + 1], 16);
+        const u16 = lo | (hi << 8);
+        const i16 = u16 > 32767 ? u16 - 65536 : u16;
+        const u16In = $('#valU16');
+        const i16In = $('#valI16');
+        if (u16In) u16In.value = u16;
+        if (i16In) i16In.value = i16;
+    }
+
+    if (idx + 3 < bytes.length) {
+        let u32 = 0;
+        for (let i = 0; i < 4; i++) u32 |= (parseInt(bytes[idx + i], 16) << (i * 8));
+        const u32In = $('#valU32');
+        if (u32In) u32In.value = u32 >>> 0;
+    }
+}
+
+async function applyRecordChanges(rec) {
+    // Collect all modified bytes from the byte grid
+    const grid = document.querySelectorAll('#byteGrid .byte-cell');
+    const allBytes = [];
+    grid.forEach(cell => {
+        allBytes.push(cell.textContent.trim());
+    });
+
+    const res = await fetch(`${API}/api/update_bytes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            char: currentChar,
+            section: currentSection,
+            offset: rec.offset,
+            bytes: allBytes,
+        }),
+    });
+    const result = await res.json();
+    if (result.ok) {
+        status(`✓ Updated ${result.bytes_written} bytes at section ${currentSection} offset 0x${rec.offset.toString(16)}`);
+        $('#modBadge').style.display = '';
+        charInfo.modified = true;
+        // Refresh record data
+        showSectionDetail();
+    } else {
+        status(`✗ Error: ${result.error}`);
+    }
+}
+
+// ---- Hex view ----
+async function loadHexView(container) {
+    const res = await fetch(`${API}/api/section_hex?char=${currentChar}&section=${currentSection}&offset=${hexOffset}&length=${HEX_PAGE}`);
+    const data = await res.json();
+
+    let html = `<div class="hex-toolbar">
+        <button class="btn btn-secondary" id="hexPrev" ${hexOffset<=0?'disabled':''}>◀ Prev</button>
+        <span style="font-size:12px;font-family:monospace">
+            0x${hexOffset.toString(16).toUpperCase().padStart(4,'0')} — 0x${(hexOffset+data.view_length-1).toString(16).toUpperCase().padStart(4,'0')}
+            / ${data.section_size} bytes
+        </span>
+        <button class="btn btn-secondary" id="hexNext" ${hexOffset+HEX_PAGE>=data.section_size?'disabled':''}>Next ▶</button>
+        <span style="flex:1"></span>
+        <label style="font-size:11px;color:#888">Edit byte:</label>
+        <input type="text" class="hex-input" id="hexEditInput" maxlength="2" placeholder="--">
+        <button class="btn" id="hexApply">Apply</button>
+    </div>`;
+
+    html += `<div class="hex-editor">`;
+    const bytes = data.hex;
+    const COLS = 16;
+    for (let row = 0; row < bytes.length; row += COLS) {
+        const rowOff = hexOffset + row;
+        html += `<div class="hex-row">`;
+        html += `<span class="hex-offset">${rowOff.toString(16).toUpperCase().padStart(6,'0')}</span>`;
+        html += `<span class="hex-bytes">`;
+        let ascii = '';
+        for (let col = 0; col < COLS; col++) {
+            const idx = row + col;
+            if (idx < bytes.length) {
+                const b = bytes[idx];
+                const val = parseInt(b, 16);
+                const cls = val === 0 ? 'zero' : '';
+                html += `<span class="hex-byte ${cls}" data-off="${rowOff + col}" title="Offset 0x${(rowOff+col).toString(16)}">${b}</span>`;
+                ascii += (val >= 32 && val < 127) ? String.fromCharCode(val) : '.';
+            } else {
+                html += `<span class="hex-byte" style="visibility:hidden">  </span>`;
+                ascii += ' ';
+            }
+            if (col === 7) html += `<span style="width:8px"></span>`;
+        }
+        html += `</span>`;
+        html += `<span class="hex-ascii">${escapeHtml(ascii)}</span>`;
+        html += `</div>`;
+    }
+    html += `</div>`;
+    container.innerHTML = html;
+
+    // Hex byte click → select for editing
+    let selectedHexOff = -1;
+    container.querySelectorAll('.hex-byte').forEach(el => {
+        el.addEventListener('click', () => {
+            container.querySelectorAll('.hex-byte').forEach(e => e.classList.remove('editing'));
+            el.classList.add('editing');
+            selectedHexOff = parseInt(el.dataset.off);
+            const input = container.querySelector('#hexEditInput');
+            if (input) { input.value = el.textContent.trim(); input.focus(); input.select(); }
+        });
+    });
+
+    // Navigation
+    const prevBtn = container.querySelector('#hexPrev');
+    const nextBtn = container.querySelector('#hexNext');
+    if (prevBtn) prevBtn.addEventListener('click', () => { hexOffset = Math.max(0, hexOffset - HEX_PAGE); loadHexView(container); });
+    if (nextBtn) nextBtn.addEventListener('click', () => { hexOffset += HEX_PAGE; loadHexView(container); });
+
+    // Apply hex edit
+    const applyBtn = container.querySelector('#hexApply');
+    const editInput = container.querySelector('#hexEditInput');
+    if (applyBtn && editInput) {
+        const doApply = async () => {
+            if (selectedHexOff < 0) { status('Select a byte first'); return; }
+            const val = editInput.value.trim();
+            if (!/^[0-9a-fA-F]{1,2}$/.test(val)) { status('Invalid hex value'); return; }
+            const res = await fetch(`${API}/api/update_bytes`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    char: currentChar,
+                    section: currentSection,
+                    offset: selectedHexOff,
+                    bytes: [val.toUpperCase().padStart(2, '0')],
+                }),
+            });
+            const result = await res.json();
+            if (result.ok) {
+                status(`✓ Byte at 0x${selectedHexOff.toString(16)} set to 0x${val.toUpperCase().padStart(2,'0')}`);
+                $('#modBadge').style.display = '';
+                charInfo.modified = true;
+                loadHexView(container);
+            } else {
+                status(`✗ Error: ${result.error}`);
+            }
+        };
+        applyBtn.addEventListener('click', doApply);
+        editInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') doApply(); });
+    }
+}
+
+// ---- Downloads & Reset ----
+function downloadUni() {
+    if (!currentChar) return;
+    window.location.href = `${API}/api/download_uni?char=${currentChar}`;
+    status('Downloading modified UNI file...');
+}
+
+async function resetChanges() {
+    if (!currentChar) return;
+    if (!confirm('Reset all changes to ' + charInfo.name + '?')) return;
+    const res = await fetch(`${API}/api/reset_changes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ char: currentChar }),
+    });
+    const result = await res.json();
+    if (result.ok) {
+        charInfo.modified = false;
+        $('#modBadge').style.display = 'none';
+        status('Changes reset');
+        if (currentTab === 'sections' && currentSection !== null) showSectionDetail();
+    }
+}
+
+// ---- Keyboard ----
+function onKey(e) {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    if (currentTab === 'sprites') {
+        const vm = $('#viewMode');
+        if (vm && vm.value === 'single') {
+            if (e.key === 'ArrowLeft' && currentTd > 0) { currentTd--; showSingleSprite(); e.preventDefault(); }
+            if (e.key === 'ArrowRight' && currentTd < charInfo.num_tiles - 1) { currentTd++; showSingleSprite(); e.preventDefault(); }
+        }
+    }
+}
+
+// ---- Utilities ----
+function hex2(n) { return n.toString(16).padStart(2, '0'); }
+function formatSize(n) {
+    if (n >= 1024*1024) return (n/1024/1024).toFixed(1) + ' MB';
+    if (n >= 1024) return (n/1024).toFixed(1) + ' KB';
+    return n + ' B';
+}
+function escapeHtml(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function status(msg) { $('#status-bar').textContent = msg; }
+
+init();
+</script>
+</body>
+</html>
+"""
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+def main():
+    global FS_DIR
+
+    if len(sys.argv) > 1:
+        FS_DIR = sys.argv[1]
+
+    if not os.path.isdir(FS_DIR):
+        print("Error: Directory '%s' not found." % FS_DIR)
+        print("Usage: python uni_editor.py [fs_extracted_dir] [port]")
+        print("\nYou can also use sample files:")
+        print("  python uni_editor.py rom_samples")
+        sys.exit(1)
+
+    port = int(sys.argv[2]) if len(sys.argv) > 2 else DEFAULT_PORT
+
+    pairs = get_char_pairs()
+    print("Found %d character pairs in %s" % (len(pairs), FS_DIR))
+
+    server = HTTPServer(("127.0.0.1", port), EditorHandler)
+    url = "http://127.0.0.1:%d" % port
+    print("Starting UNI editor at %s" % url)
+    print("Press Ctrl+C to stop.\n")
+
+    try:
+        webbrowser.open(url)
+    except Exception:
+        pass
+
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopping.")
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,96 @@
+version = 1
+seed = 1
+duration_frames = 1200
+boot_timeout_frames = 12000
+
+# Cadena de tres KOs: los tres slots de P2 quedan con salud 1 en el frame 60.
+# P1 avanza y golpea varias veces; cada golpe que cruza 1 -> 0 retira al miembro
+# activo. Objetivo: agotar el equipo y alcanzar la cadena de resultado.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[health]]
+player = 2
+at = 59
+value = 1
+
+# slot 1 de P2: health = 1, stun/guard = 112 cada uno.
+[[resource_controls]]
+player = 2
+at = 60
+first = 1
+second = 0x00700070
+address = 0x8C27CCC8
+
+# slot 2 de P2: health = 1, stun/guard = 112 cada uno.
+[[resource_controls]]
+player = 2
+at = 61
+first = 1
+second = 0x00700070
+address = 0x8C27CCE8
+
+[[actions]]
+player = 1
+at = 10
+frames = 1190
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 75
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 150
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 225
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 300
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 375
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 450
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 525
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 600
+frames = 8
+buttons = ["hp"]
+
+[[captures]]
+at = 700
+label = "after-three-ko"

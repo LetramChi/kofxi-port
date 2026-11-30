@@ -1,0 +1,156 @@
+# Judgement de KOF XI: pelea de dos sentidos.
+# P1 reproduce los golpes de la corrida manual (196/231/275) y P2 camina y
+# ataca despues (golpe a P1 en 357). Las capturas de RAM en 190/200/240/300/
+# 320/360 permiten leer el score en 0x8C27D392. Es un escenario de diagnostico:
+# usa capturas completas de RAM (16 MiB cada una) y no es aceptacion.
+version = 1
+seed = 1
+duration_frames = 420
+boot_timeout_frames = 40000
+
+[p1]
+team = ["shen-woo", "ash", "oswald"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["malin", "kim", "duck-king"]
+order = "ABC"
+leader = 1
+
+[[clock]]
+at = 0
+value = 99
+hold = true
+
+[[resource_controls]]
+player = 1
+at = 10
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 10
+first = 336
+second = 224
+
+[[actions]]
+player = 1
+at = 6
+frames = 7
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 13
+frames = 7
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 20
+frames = 8
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 28
+frames = 7
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 35
+frames = 6
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 44
+frames = 6
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 53
+frames = 6
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 64
+frames = 5
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 73
+frames = 84
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 187
+frames = 8
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 215
+frames = 14
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 265
+frames = 6
+buttons = ["lk"]
+
+[[actions]]
+player = 2
+at = 250
+frames = 70
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 315
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 355
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 395
+frames = 4
+buttons = ["hp"]
+
+[[captures]]
+at = 190
+label = "p1-before"
+
+[[captures]]
+at = 200
+label = "p1-hit1"
+
+[[captures]]
+at = 240
+label = "p1-hit2"
+
+[[captures]]
+at = 300
+label = "p2-before"
+
+[[captures]]
+at = 320
+label = "p2-hit1"
+
+[[captures]]
+at = 360
+label = "p2-hit2"

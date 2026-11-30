@@ -1,0 +1,105 @@
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-27 13:58:39.585924679 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-27 13:59:20.686178247 -0300
+@@ -32,6 +32,7 @@
+ #pragma comment(lib, "dbghelp.lib")
+ #endif
+ #include <ctime>
++#include <filesystem>
+ #include <fstream>
+ #include <iterator>
+ #include <string>
+@@ -875,20 +876,26 @@
+                     draw_net_hud(const_cast<std::uint32_t*>(offscreen.pixels()), shown.width,
+                                  shown.height);
+                 presenter.upload_buffer(cmd, offscreen.pixel_buffer(), shown.width, shown.height);
+-            } else if (show_fps || net_hud || menu.is_open() || system.is_open())
+-                presenter.upload(cmd, source, shown.width, shown.height,
+-                                 [this, net_hud](std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
+-                                     if (show_fps)
+-                                         draw_counter(px, w, h);
+-                                     if (net_hud)
+-                                         draw_net_hud(px, w, h);
+-                                     // Last, so the screen sits over the counter rather than under it.
+-                                     if (menu.is_open())
+-                                         menu.draw(px, w, w, h, window.devices());
+-                                     else if (system.is_open())
+-                                         system.draw(px, w, w, h);
+-                                 });
+-            else if (shown_from_renderer)
++            } else if (show_fps || net_hud || menu.is_open() || system.is_open()) {
++                // Los menus mezclan con el fondo (leen cada pixel). Dibujarlos sobre el staging, que
++                // es memoria write-combined (en una GPU dedicada con ReBAR, memoria de video al otro
++                // lado del PCIe), costaba varios ms por cuadro y en red frenaba tambien al rival.
++                // Se dibujan en una copia en memoria normal y el staging solo recibe la escritura.
++                const std::size_t count = static_cast<std::size_t>(shown.width) * shown.height;
++                overlay_scratch_.assign(source, source + count);
++                std::uint32_t* px = overlay_scratch_.data();
++                const std::uint32_t w = shown.width, h = shown.height;
++                if (show_fps)
++                    draw_counter(px, w, h);
++                if (net_hud)
++                    draw_net_hud(px, w, h);
++                // Last, so the screen sits over the counter rather than under it.
++                if (menu.is_open())
++                    menu.draw(px, w, w, h, window.devices());
++                else if (system.is_open())
++                    system.draw(px, w, w, h);
++                presenter.upload(cmd, px, w, h);
++            } else if (shown_from_renderer)
+                 presenter.upload_buffer(cmd, offscreen.pixel_buffer(), shown.width, shown.height);
+             else
+                 presenter.upload(cmd, source, shown.width, shown.height);
+@@ -1629,6 +1636,7 @@
+          reported_error = false;
+ 
+ private:
++    std::vector<std::uint32_t> overlay_scratch_;  // cuadro + menus, en memoria normal (ver present)
+     dream::mem::DcMemory* memory_;
+     const dream::pvr::Core* pvr_;
+     std::vector<std::uint32_t> targets_;  // every buffer the renderer has drawn into
+@@ -2452,6 +2460,25 @@
+     // Keep an explicit Atomiswave SRAM image across Dreamcast BIOS initialisation.
+     // Flycast SRAM can lack a Dreamcast factory header while holding valid KOF XI records.
+     std::vector<char> supplied_flash;
++    // En red los dos lados tienen que arrancar con la misma flash de consola: la de la carpeta de la
++    // sesion (KOFXI_SAVE_DIR, la copia del anfitrion), sin importar que --flash traiga la linea de
++    // ordenes, y nunca se escribe de vuelta (ni --flash-persist ni --dump-flash).
++    if (const char* net = std::getenv("KOFXI_NET"); net && *net) {
++        flash_persist = false;
++        flash_dump.clear();
++        if (const char* dir = std::getenv("KOFXI_SAVE_DIR"); dir && *dir) {
++            const std::string session_flash = std::string(dir) + "/console.bin";
++            std::error_code ec;
++            if (std::filesystem::is_regular_file(session_flash, ec)) flash_image = session_flash;
++        }
++        std::fprintf(stderr, "kofxi red: flash de consola %s\n",
++                     flash_image.empty() ? "(ninguna)" : flash_image.c_str());
++#ifdef _WIN32
++        _putenv_s("KOFXI_NET_FLASH", flash_image.empty() ? "(ninguna)" : flash_image.c_str());
++#else
++        setenv("KOFXI_NET_FLASH", flash_image.empty() ? "(ninguna)" : flash_image.c_str(), 1);
++#endif
++    }
+     if (!flash_image.empty()) {
+         std::ifstream f(flash_image, std::ios::binary);
+         supplied_flash.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+@@ -3574,6 +3601,10 @@
+ }
+ 
+ int main(int argc, char** argv) {
++    // Para relanzar se guarda la linea de ordenes tal como llego, antes de que el arranque de Windows
++    // le agregue --config/--flash/...: asi el proceso nuevo pasa por el mismo arranque que uno abierto
++    // a mano (y la sesion en red elige sus partidas guardadas), en vez de heredar las del anterior.
++    kofxi::remember_command_line(argc, argv);
+ #if defined(_WIN32) && defined(KOFXI_WINDOWS_UI)
+     std::vector<std::string> launch_args(argv, argv + argc);
+     try {
+@@ -3588,7 +3619,6 @@
+     launch_argv.push_back(nullptr);
+     argv = launch_argv.data();
+ #endif
+-    kofxi::remember_command_line(argc, argv);
+     SessionKeep keep;
+     int rc = 0;
+     // Cada vuelta es una maquina nueva (RAM, CPU, dispositivos y audio desde cero); la ventana se conserva.

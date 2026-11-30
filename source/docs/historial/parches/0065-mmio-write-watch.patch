@@ -1,0 +1,25 @@
+diff -ruN a/runtime/include/dream/runtime/mem/dc_memory.h b/runtime/include/dream/runtime/mem/dc_memory.h
+--- a/runtime/include/dream/runtime/mem/dc_memory.h	2026-11-05 19:44:18
++++ b/runtime/include/dream/runtime/mem/dc_memory.h	2026-11-05 19:44:18
+@@ -109,6 +109,9 @@
+     // guest's cycle count here, so a timer or drive status read sees the present rather than the
+     // last interrupt poll (Katana's syTmrGetCount busy-waits on TMU0 between polls).
+     std::function<void()> on_device_access;
++    // Opt-in observer for device (MMIO) writes, called before the device sees them: guest address,
++    // value and size. Used to find which code uploads the PVR palette (0xA05F9000).
++    std::function<void(std::uint32_t addr, std::uint32_t value, unsigned size)> on_mmio_write;
+     // Development write watch: stores that touch [watch_lo, watch_hi) call on_watch_write with
+     // the guest address and value (the launcher's DREAM_WATCH_WRITE).
+     std::uint32_t watch_lo = 1, watch_hi = 0;
+diff -ruN a/runtime/src/mem/dc_memory.cpp b/runtime/src/mem/dc_memory.cpp
+--- a/runtime/src/mem/dc_memory.cpp	2026-11-05 19:44:18
++++ b/runtime/src/mem/dc_memory.cpp	2026-11-05 19:44:18
+@@ -245,6 +245,8 @@
+         // tell the device twice. Note it and let the caller abandon the comparison.
+         if (journaling)
+             journal_saw_device = true;
++        if (on_mmio_write)
++            on_mmio_write(a, static_cast<std::uint32_t>(v), sizeof(T));
+         t.mmio->write(t.mmio_addr, static_cast<std::uint32_t>(v), sizeof(T));
+     }
+ }

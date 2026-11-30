@@ -1,0 +1,82 @@
+diff --git a/runtime/include/dream/runtime/memory.h b/runtime/include/dream/runtime/memory.h
+--- a/runtime/include/dream/runtime/memory.h
++++ b/runtime/include/dream/runtime/memory.h
+@@ -51,6 +51,15 @@
+         WritePcScope scope(*this, pc); write16(addr, value);
+     }
+     void write32_at(std::uint32_t pc, std::uint32_t addr, std::uint32_t value) {
++        // The common main-RAM store takes the same direct path as a fast read: no virtual
++        // dispatch and no store-PC scope. DcMemory arms fast_write_ram_ only while no store
++        // observer, journal, hash or watch is active, so every observable store still reaches
++        // write32() with its side effects. Device, store-queue and register stores miss the
++        // region test and keep the original path.
++        if (fast_write_ram_ && is_main_ram(addr)) {
++            std::memcpy(fast_write_ram_ + (addr & 0x00FFFFFFu), &value, sizeof value);
++            return;
++        }
+         WritePcScope scope(*this, pc); write32(addr, value);
+     }
+     void write64_at(std::uint32_t pc, std::uint32_t addr, std::uint64_t value) {
+@@ -72,6 +81,10 @@
+     // Emitted code uses this direct path for the common main-RAM case; device and other regions
+     // retain the normal virtual dispatch and all of its side effects.
+     void set_fast_main_ram(std::uint8_t* ram) noexcept { fast_main_ram_ = ram; }
++    // Points at main RAM only while the fast store is safe. DcMemory::enable_fast_writes()
++    // clears it whenever a store observer, journal, hash or watch is armed, which keeps
++    // --write-hash, --write-log and DREAM_WATCH_WRITE byte for byte as they were.
++    void set_fast_write_ram(std::uint8_t* ram) noexcept { fast_write_ram_ = ram; }
+     std::uint8_t read8_fast(std::uint32_t addr) {
+         return fast_main_ram_ && is_main_ram(addr) ? fast_main_ram_[addr & 0x00FFFFFFu] : read8(addr);
+     }
+@@ -100,6 +113,7 @@
+                (addr & 0x1C000000u) == 0x0C000000u;
+     }
+     std::uint8_t* fast_main_ram_ = nullptr;
++    std::uint8_t* fast_write_ram_ = nullptr;
+ };
+ 
+ // 16 MB of main RAM at every alias of area 3 (0x0C000000 physical), nothing else. Accesses outside
+diff --git a/runtime/include/dream/runtime/mem/dc_memory.h b/runtime/include/dream/runtime/mem/dc_memory.h
+--- a/runtime/include/dream/runtime/mem/dc_memory.h
++++ b/runtime/include/dream/runtime/mem/dc_memory.h
+@@ -214,6 +214,12 @@
+     void sq_write32(std::uint32_t a, std::uint32_t v) override;
+     void sq_flush(std::uint32_t a) override;
+ 
++    // Let emitted code store straight into main RAM, skipping the virtual dispatch and the
++    // store-PC scope of the ordinary path. This is a no-op while on_ram_write, the journal,
++    // the write hash or the write watch is armed, so the development paths that observe stores
++    // keep seeing all of them. Call once every observer is configured, before the guest runs.
++    void enable_fast_writes() noexcept;
++
+     // The 32-bit VRAM view interleaves the two 4 MB banks word by word onto the 64-bit view.
+     static std::uint32_t vram_map32(std::uint32_t offset32) noexcept;
+ 
+diff --git a/runtime/src/mem/dc_memory.cpp b/runtime/src/mem/dc_memory.cpp
+--- a/runtime/src/mem/dc_memory.cpp
++++ b/runtime/src/mem/dc_memory.cpp
+@@ -111,6 +111,11 @@
+       ocram_(new std::uint8_t[kOcramSize]()) {
+     write32_stats_init();
+     set_fast_main_ram(ram_.get());
++}
++
++void DcMemory::enable_fast_writes() noexcept {
++    set_fast_write_ram((!on_ram_write && !journaling && !tracing_writes()) ? ram_.get()
++                                                                          : nullptr);
+ }
+ 
+ void DcMemory::map_mmio(std::uint32_t lo, std::uint32_t hi, MmioHandler* h) {
+diff --git a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -2212,6 +2212,9 @@
+         std::fprintf(stderr, "no translated function at entry 0x%08x\n", cfg.entry);
+         return 2;
+     }
++    // Arm the direct main-RAM store now that every observer is configured. It stays off when
++    // --write-hash, --write-log or DREAM_WATCH_WRITE armed one, so those runs are unchanged.
++    sys.memory.enable_fast_writes();
+     const char* stop = "returned from the entry function";
+     int rc = 0;
+     kofxi_host_sample_start();

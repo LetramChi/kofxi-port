@@ -1,0 +1,88 @@
+KOF XI: fila A/B+START REMATCH en la pagina CHEATS del menu del host.
+
+--- a/render/include/dream/render/input_menu.h	2026-11-12 14:11:27
++++ b/render/include/dream/render/input_menu.h	2026-11-12 14:11:46
+@@ -166,6 +166,9 @@
+     bool cheat_time_stop = false;    // reloj de ronda congelado (flag de debug Time Stop)
+     bool cheat_ldm_any = false;      // LDM con cualquier personaje, no solo el líder (flag L CMD FREE)
+     bool cheat_cpu_stop = false;     // la CPU no hace nada (flag de debug Seq Stop)
++    // A+Start / B+Start en la pantalla de victoria: revancha con el mismo equipo (y orden con A).
++    // Lo implementa el runtime del host (no toca el payload traducido); off por defecto.
++    bool cheat_rematch = false;
+     std::string versus_spec;  // legacy settings key; diagnostic scenarios use explicit environment
+ };
+ 
+@@ -219,6 +222,7 @@
+         kCheatTimeStop,
+         kCheatLdmAny,
+         kCheatCpuStop,
++        kCheatRematch,
+         kRowCount,
+         kDbgFirst = kRowCount  // kDbgFirst + i = kDebugFlags[i]
+     };
+--- a/render/src/input_menu.cpp	2026-11-12 14:11:27
++++ b/render/src/input_menu.cpp	2026-11-12 14:12:28
+@@ -222,8 +222,8 @@
+     }
+     if (page_ == kCheatsPage)
+         return {kPageRow, kCheatP1Life, kCheatP2Life, kCheatP1Super, kCheatP2Super, kCheatP1Tag,
+-                kCheatP2Tag, kCheatLdmAny, kCheatCpuStop, kCheatRoundTime, kCheatTimeStop,
+-                kCheatJudge, kCloseRow};
++                kCheatP2Tag, kCheatLdmAny, kCheatCpuStop, kCheatRematch, kCheatRoundTime,
++                kCheatTimeStop, kCheatJudge, kCloseRow};
+     std::vector<int> rows{kPageRow, kStartRow, kModeRow, kUnlockBossesRow, kSameCharsRow, kStageRow, kVsLimitRow};
+     // Los selectores de equipo solo existen en training: en versus los dos jugadores eligen libremente.
+     if (settings_.mode == 2)
+@@ -376,6 +376,9 @@
+         case kCheatCpuStop:
+             settings_.cheat_cpu_stop = !settings_.cheat_cpu_stop;
+             break;
++        case kCheatRematch:
++            settings_.cheat_rematch = !settings_.cheat_rematch;
++            break;
+         case kCheatJudge:
+             settings_.cheat_judge = cycle(settings_.cheat_judge, 4);
+             break;
+@@ -444,6 +447,7 @@
+         case kCheatP1Tag: settings_.cheat_tag[0] = !settings_.cheat_tag[0]; break;
+         case kCheatP2Tag: settings_.cheat_tag[1] = !settings_.cheat_tag[1]; break;
+         case kCheatCpuStop: settings_.cheat_cpu_stop = !settings_.cheat_cpu_stop; break;
++        case kCheatRematch: settings_.cheat_rematch = !settings_.cheat_rematch; break;
+         case kCheatJudge: settings_.cheat_judge = (settings_.cheat_judge + 1) % 4; break;
+         case kCheatRoundTime: {
+             static const unsigned kTimes[] = {0, 10, 20, 30, 60};
+@@ -550,6 +554,7 @@
+         row(kCheatP2Tag, "P2 TAG 224", settings_.cheat_tag[1] ? "< ON >" : "< OFF >");
+         row(kCheatLdmAny, "LDM ANY CHAR", settings_.cheat_ldm_any ? "< ON >" : "< OFF >");
+         row(kCheatCpuStop, "CPU STOP", settings_.cheat_cpu_stop ? "< ON >" : "< OFF >");
++        row(kCheatRematch, "A/B+START REMATCH", settings_.cheat_rematch ? "< ON >" : "< OFF >");
+         row(kCheatRoundTime, "ROUND TIME",
+             settings_.cheat_round_time == 0 ? std::string("< OFF >")
+                                             : "< " + std::to_string(settings_.cheat_round_time) + " S >");
+--- a/runtime/boot/boot_main.cpp	2026-11-12 14:11:27
++++ b/runtime/boot/boot_main.cpp	2026-11-12 14:12:55
+@@ -154,6 +154,8 @@
+             s.cheat_ldm_any = value == "on";
+         else if (key == "cheat_cpu_stop")
+             s.cheat_cpu_stop = value == "on";
++        else if (key == "cheat_rematch")
++            s.cheat_rematch = value == "on";
+         else if (key == "versus_spec")
+             s.versus_spec = value;
+         else if (key.size() == 5 && key.compare(0, 4, "char") == 0 && key[4] >= '0' && key[4] <= '5') {
+@@ -205,6 +207,7 @@
+     out << "cheat_time_stop=" << (s.cheat_time_stop ? "on" : "off") << '\n';
+     out << "cheat_ldm_any=" << (s.cheat_ldm_any ? "on" : "off") << '\n';
+     out << "cheat_cpu_stop=" << (s.cheat_cpu_stop ? "on" : "off") << '\n';
++    out << "cheat_rematch=" << (s.cheat_rematch ? "on" : "off") << '\n';
+     for (unsigned i = 0; i < 6; ++i) out << "char" << i << '=' << s.characters[i] << '\n';
+     if (!s.versus_spec.empty())
+         out << "versus_spec=" << s.versus_spec << '\n';
+@@ -229,6 +232,7 @@
+     c.time_stop = s.cheat_time_stop;
+     c.ldm_any = s.cheat_ldm_any;
+     c.cpu_stop = s.cheat_cpu_stop;
++    c.rematch = s.cheat_rematch;
+     c.stage = s.cheat_stage;
+     c.vs_limit = s.cheat_vs_limit;
+     for (unsigned g = 0; g < 3; ++g) c.dbg[g] = s.dbg[g];

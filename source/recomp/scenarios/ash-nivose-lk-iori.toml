@@ -1,0 +1,65 @@
+# A002 caller control. Nivose LK action 190 observed in both user arcade captures.
+# Input from arcade capture 20261010T140935.195789Z frames 6505..6565.
+# Game LK uses pad x (0x400), not pad b. Action and A002 entry required.
+version = 1
+seed = 1
+duration_frames = 180
+boot_timeout_frames = 12000
+[p1]
+team = ["ash", "shen-woo", "oswald"]
+order = "ABC"
+leader = 1
+[p2]
+team = ["iori", "kyo", "terry"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 0
+frames = 49
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 49
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 53
+frames = 3
+buttons = ["up"]
+
+[[actions]]
+player = 1
+at = 56
+frames = 3
+buttons = ["up", "lk"]
+
+[[actions]]
+player = 1
+at = 59
+frames = 1
+buttons = ["lk"]
+
+[[captures]]
+at = 85
+label = "nivose-85"
+
+[[captures]]
+at = 90
+label = "nivose-90"
+
+[[captures]]
+at = 95
+label = "nivose-95"
+
+[[captures]]
+at = 100
+label = "nivose-100"
+
+[[captures]]
+at = 110
+label = "nivose-110"

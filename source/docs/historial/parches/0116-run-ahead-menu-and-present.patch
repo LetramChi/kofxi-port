@@ -1,0 +1,194 @@
+diff -ruN a/render/include/dream/render/input_menu.h b/render/include/dream/render/input_menu.h
+--- a/render/include/dream/render/input_menu.h	2026-11-29 10:09:38.861621760 -0300
++++ b/render/include/dream/render/input_menu.h	2026-11-29 10:44:24.996045703 -0300
+@@ -103,6 +103,10 @@
+     // Orden de cuadro de baja latencia (fase 9.5): el cuadro se presenta apenas el juego lo termina y la
+     // espera del ritmo va antes de leer los controles. false: el orden clasico (esperar, presentar, leer).
+     bool low_latency = true;
++    // Run-ahead sin red (fase 9.6): 0 apagado, 1-2 cuadros. KOF XI dibuja un golpe 2 cuadros despues
++    // de leerlo (el port ya muestra cada dibujo al instante, sin el cuadro extra del doble bufer de la
++    // placa); cada cuadro de run-ahead quita uno (cuesta emular ese cuadro de mas en cada cuadro).
++    unsigned run_ahead = 0;
+     // Marco PNG (overlay) en pantalla completa. overlay_set: el ajuste se guardo alguna vez desde el
+     // menu y manda sobre mostrar_overlay del perfil.
+     bool overlay = true;
+@@ -237,6 +241,7 @@
+         kTspFilterRow,
+         kPresentRow,
+         kLatencyRow,
++        kRunAheadRow,
+         kFpsRow,
+         kVolumeRow,
+         kExitRow,
+diff -ruN a/render/src/input_menu.cpp b/render/src/input_menu.cpp
+--- a/render/src/input_menu.cpp	2026-11-29 10:09:38.860367367 -0300
++++ b/render/src/input_menu.cpp	2026-11-29 10:44:24.994504883 -0300
+@@ -279,7 +279,7 @@
+                           kDisplayModeRow,
+ #endif
+                           kScaleRow,
+-                          kFilterRow, kTspFilterRow, kPresentRow, kLatencyRow, kGpuRow,
++                          kFilterRow, kTspFilterRow, kPresentRow, kLatencyRow, kRunAheadRow, kGpuRow,
+ #ifdef KOFXI_WINDOWS_UI
+                           kOverlayRow,
+ #endif
+@@ -468,6 +468,9 @@
+         case kLatencyRow:
+             settings_.low_latency = !settings_.low_latency;
+             break;
++        case kRunAheadRow:
++            settings_.run_ahead = static_cast<unsigned>((static_cast<int>(settings_.run_ahead) + step + 3) % 3);
++            break;
+         case kPresentRow:
+             settings_.present = cycle(settings_.present, 3);
+             break;
+@@ -967,6 +970,10 @@
+         row(kPresentRow, "PRESENT", "< " + std::string(kPresent[present]) + " >");
+         row(kLatencyRow, "INPUT LAG", settings_.low_latency ? "< LOW >" : "< CLASSIC >");
+         {
++            static const char* const kRunAhead[] = {"< OFF >", "< 1 FRAME >", "< 2 FRAMES >"};
++            row(kRunAheadRow, "RUN-AHEAD", kRunAhead[std::min(settings_.run_ahead, 2u)]);
++        }
++        {
+             static const char* const kGpu[] = {"< AUTO >", "< INTEGRATED >", "< DEDICATED >"};
+             row(kGpuRow, "GPU", kGpu[std::min(settings_.gpu, 2u)]);
+         }
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-29 10:09:38.862884457 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-29 11:03:47.816127703 -0300
+@@ -79,6 +79,12 @@
+ bool kofxi_net_audio_muted();
+ // Prueba de lag interno (KOFXI_LAGTEST=1, fase 9.6): ve cada render, tambien los de la simulacion de prueba.
+ void kofxi_lagtest_render(const std::vector<std::uint32_t>& stream, const std::uint32_t* regs);
++// Run-ahead sin red (fase 9.6, recomp/devices/kofxi_idle.cpp).
++void kofxi_runahead_set(unsigned frames);
++bool kofxi_runahead_active();      // los cuadros reales no se dibujan ni se presentan: lo hace la rafaga
++int kofxi_runahead_render_mode();  // -1 sin run-ahead, 0 no dibujar este render, 1 dibujarlo
++bool kofxi_runahead_take_present();  // presentar en este vblank (ultimo cuadro adelantado)
++void kofxi_runahead_tick(double work_ms);  // trabajo de un cuadro real con su rafaga (seguro automatico)
+ // Opt-in direct fight entry, run at the vblank boundary (register_devices.cpp).
+ void kofxi_direct_entry_vblank(dream::System& sys);
+ // State hashes are sampled synchronously at the VBlank-out boundary.
+@@ -307,6 +313,8 @@
+             s.show_fps = value == "on";
+         else if (key == "low_latency")
+             s.low_latency = value != "off";
++        else if (key == "run_ahead")
++            s.run_ahead = static_cast<unsigned>(std::clamp(std::atoi(value.c_str()), 0, 2));
+         else if (key == "gpu")
+             s.gpu = value == "integrated" ? 1u : value == "dedicated" ? 2u : 0u;
+         else if (key == "overlay") {
+@@ -410,6 +418,7 @@
+         << '\n';
+     out << "fps=" << (s.show_fps ? "on" : "off") << '\n';
+     out << "low_latency=" << (s.low_latency ? "on" : "off") << '\n';
++    out << "run_ahead=" << std::min(s.run_ahead, 2u) << '\n';
+     if (s.overlay_set) out << "overlay=" << (s.overlay ? "on" : "off") << '\n';
+     out << "gpu=" << (s.gpu == 1 ? "integrated" : s.gpu == 2 ? "dedicated" : "auto") << '\n';
+     out << "volume=" << s.master_volume << '\n';
+@@ -940,8 +949,11 @@
+             // asking the *current* from_renderer here would then pair that old size with a freshly
+             // chosen buffer and read past the end of whichever is smaller. shown_from_renderer
+             // travels with shown for exactly that reason.
+-            const std::uint32_t* source =
+-                shown_from_renderer ? offscreen.pixels() : pixels.data();
++            // (fase 9.6: se pide recien cuando la CPU va a leer los pixeles; offscreen.pixels() espera a
++            // que la GPU termine el dibujo, y el camino sin overlay no lo necesita)
++            auto source_px = [&]() -> const std::uint32_t* {
++                return shown_from_renderer ? offscreen.pixels() : pixels.data();
++            };
+             // Composited into the frame as it is handed to the GPU, so it costs no extra copy of the
+             // picture. Deliberately not into the buffers screenshot() and capture() read: F12 and F11
+             // are meant to produce the game's own pixels, which is what makes one comparable with
+@@ -970,6 +982,7 @@
+                 // lado del PCIe), costaba varios ms por cuadro y en red frenaba tambien al rival.
+                 // Se dibujan en una copia en memoria normal y el staging solo recibe la escritura.
+                 const std::size_t count = static_cast<std::size_t>(shown.width) * shown.height;
++                const std::uint32_t* source = source_px();
+                 overlay_scratch_.assign(source, source + count);
+                 std::uint32_t* px = overlay_scratch_.data();
+                 const std::uint32_t w = shown.width, h = shown.height;
+@@ -986,7 +999,7 @@
+             } else if (shown_from_renderer)
+                 presenter.upload_buffer(cmd, offscreen.pixel_buffer(), shown.width, shown.height);
+             else
+-                presenter.upload(cmd, source, shown.width, shown.height);
++                presenter.upload(cmd, source_px(), shown.width, shown.height);
+         }
+ #ifdef KOFXI_WINDOWS_UI
+         prepare_artwork(cmd);
+@@ -1043,10 +1056,10 @@
+         if (presented % 1800 == 0 && lat_n) {
+             static const char* const kModes[] = {"VSYNC", "IMMEDIATE", "MAILBOX"};
+             std::printf("latencia: control->pantalla prom %.1f ms, max %.1f ms (%llu cuadros); espera GPU prom %.1f ms; "
+-                        "INPUT LAG %s, PRESENT %s\n",
++                        "INPUT LAG %s, PRESENT %s, RUN-AHEAD %u\n",
+                         lat_sum_ms / static_cast<double>(lat_n), lat_max_ms, static_cast<unsigned long long>(lat_n),
+                         acquire_sum_ms / 1800.0, settings.low_latency ? "LOW" : "CLASSIC",
+-                        kModes[std::min(settings.present, 2u)]);
++                        kModes[std::min(settings.present, 2u)], std::min(settings.run_ahead, 2u));
+             lat_sum_ms = lat_max_ms = 0;
+             lat_n = 0;
+         }
+@@ -1437,6 +1450,7 @@
+         settings = system.settings();
+         settings_dirty = true;
+         apply_cheats_from_settings(settings);
++        kofxi_runahead_set(settings.run_ahead);
+         presenter.set_smooth(settings.smooth);
+ #ifdef KOFXI_WINDOWS_UI
+         if (display.overlay_enabled != settings.overlay) {
+@@ -2932,6 +2946,7 @@
+     }
+     if (std::getenv("KOFXI_POINT_TEXTURES")) boot_settings.bilinear = false;
+     apply_cheats_from_settings(boot_settings);
++    kofxi_runahead_set(boot_settings.run_ahead);
+     // GPU elegida en SYSTEM (equipos con dos GPU). La variable KOFXI_GPU, si existe, gana.
+     if (boot_settings.gpu != 0 && !std::getenv("KOFXI_GPU")) {
+         const char* gpu = boot_settings.gpu == 1 ? "integrada" : "dedicada";
+@@ -3427,7 +3442,8 @@
+             if (previous_render)
+                 previous_render(stream);
+             kofxi_lagtest_render(stream, pvr.reg_block());
+-            if (!kofxi_rollback_resimulating()) live->render(stream);
++            const int ra = kofxi_runahead_render_mode();
++            if (ra < 0 ? !kofxi_rollback_resimulating() : ra > 0) live->render(stream);
+         };
+         // Real time, so the title runs at the speed it was written for. The guest clock is the
+         // reference: sleep only while ahead of it, never speed anything up to catch up, because a
+@@ -3453,13 +3469,18 @@
+             // maple), sin esperar, presentar ni leer los controles en vivo.
+             if (kofxi_rollback_resimulating()) {
+                 if (previous_vblank) previous_vblank();
++                // Run-ahead: el ultimo cuadro adelantado se presenta aqui (es lo que se ve).
++                if (kofxi_runahead_take_present()) live->present_draw(sys.spg.frames());
+                 return;
+             }
++            // Run-ahead: el cuadro real no se presenta (la imagen sale de la rafaga adelantada, despues de
++            // leer los controles); se espera el ritmo y se leen los controles igual que en LOW.
++            const bool run_ahead = kofxi_runahead_active() && !unthrottled;
+             // Baja latencia (fase 9.5): el cuadro que el juego acaba de terminar se muestra ya, no despues
+             // de la espera del ritmo; asi la imagen sale unos 10 ms antes. Los controles se leen despues
+             // de la espera, justo antes del cuadro siguiente, como antes.
+-            const bool low_latency = live->settings.low_latency && !unthrottled;
+-            if (low_latency)
++            const bool low_latency = (live->settings.low_latency || run_ahead) && !unthrottled;
++            if (low_latency && !run_ahead)
+                 live->present_draw(sys.spg.frames());
+             // Red: si vamos adelantados al rival, GekkoNet pide cuadros algo mas largos.
+             if (const long long debt = kofxi_net_take_pace_debt_ns(); debt > 0)
+@@ -3493,6 +3514,14 @@
+                     // rival todo el rato (etapa 3h). Se rehace el ritmo desde ahora.
+                     paused_for -= target - now;
+                 }
++                // Run-ahead: trabajo de este cuadro (rafaga + cuadro real + ventana), desde que termino la
++                // espera anterior hasta antes de esta. Mide si el PC alcanza sin confundir un tiron
++                // suelto con falta de potencia (6d: un solo tiron bajaba el nivel).
++                // (sin run-ahead tambien se mide: queda como referencia en el resumen final)
++                static std::chrono::steady_clock::time_point ra_wake{};
++                if (ra_wake != std::chrono::steady_clock::time_point{})
++                    kofxi_runahead_tick(std::chrono::duration<double, std::milli>(now - ra_wake).count());
++                ra_wake = std::chrono::steady_clock::now();
+             }
+             if (!(low_latency ? live->present_poll(sys.spg.frames(), sys.ctx.cycles)
+                               : live->present(sys.spg.frames(), sys.ctx.cycles)))

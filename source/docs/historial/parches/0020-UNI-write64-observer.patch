@@ -1,0 +1,12 @@
+--- a/runtime/src/mem/dc_memory.cpp
++++ b/runtime/src/mem/dc_memory.cpp
+@@ -365,6 +365,9 @@
+     store<std::uint32_t>(a, v);
+ }
+ void DcMemory::write64(std::uint32_t a, std::uint64_t v) {
++    if (on_ram_write && (a & 0xE0000000u) != 0xE0000000u &&
++        (a & 0x1C000000u) == 0x0C000000u)
++        on_ram_write(a, v, sizeof(v));
+     if ((a & 0xE0000000u) != 0xE0000000u && (a & 0x1C000000u) == 0x0C000000u &&
+         !journaling && !tracing_writes()) {
+         std::memcpy(ram_.get() + (a & (kRamSize - 1)), &v, sizeof(v));

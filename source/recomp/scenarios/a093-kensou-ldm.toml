@@ -1,0 +1,66 @@
+version = 1
+seed = 1
+duration_frames = 700
+boot_timeout_frames = 40000
+[p1]
+team = ["kensou", "athena", "oswald"]
+order = "ABC"
+leader = 1
+[p2]
+team = ["kula", "athena", "oswald"]
+order = "ABC"
+leader = 1
+[[resource_controls]]
+player = 1
+at = 95
+first = 336
+second = 336
+[[actions]]
+player = 1
+at = 100
+frames = 2
+buttons = ["down"]
+[[actions]]
+player = 1
+at = 102
+frames = 2
+buttons = ["down", "left"]
+[[actions]]
+player = 1
+at = 104
+frames = 2
+buttons = ["left"]
+[[actions]]
+player = 1
+at = 106
+frames = 2
+buttons = ["right"]
+[[actions]]
+player = 1
+at = 108
+frames = 2
+buttons = ["down"]
+[[actions]]
+player = 1
+at = 110
+frames = 2
+buttons = ["down", "right"]
+[[actions]]
+player = 1
+at = 112
+frames = 2
+buttons = ["right"]
+[[actions]]
+player = 1
+at = 114
+frames = 3
+buttons = ["right", "blowback"]
+[[captures]]
+at = 130
+label = "ldm-start"
+[[captures]]
+at = 200
+label = "ldm-mid"
+[[captures]]
+at = 400
+label = "ldm-end"

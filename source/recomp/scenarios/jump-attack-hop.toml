@@ -1,0 +1,63 @@
+# Ataques aereos de small hop: A/B/C/D -> 112/115/118/121 (N). Boton a +7F.
+version = 1
+seed = 1
+duration_frames = 480
+boot_timeout_frames = 40000
+
+[p1]
+team = ["ash", "gato", "ryo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["terry", "kim", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 90
+frames = 3
+buttons = ["up"]
+
+[[actions]]
+player = 1
+at = 97
+frames = 2
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 170
+frames = 3
+buttons = ["up"]
+
+[[actions]]
+player = 1
+at = 177
+frames = 2
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 250
+frames = 3
+buttons = ["up"]
+
+[[actions]]
+player = 1
+at = 257
+frames = 2
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 330
+frames = 3
+buttons = ["up"]
+
+[[actions]]
+player = 1
+at = 337
+frames = 2
+buttons = ["hk"]

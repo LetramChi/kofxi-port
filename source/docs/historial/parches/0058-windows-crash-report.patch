@@ -1,0 +1,188 @@
+Optional native crash reporter for the Windows build (DREAM_CRASH_REPORT=<file>), off by
+default. When the variable names a path, an unhandled structured exception (e.g. the access
+violation 0xC0000005 seen when Test/SERVICE input crashed the windowed build) writes a
+minidump there and prints the exception code, the faulting address and the return addresses
+of the faulting stack as module-relative RVAs. Translated guest functions are real C++
+functions (fn_<address>), so the RVAs name the guest call chain once symbolised against the
+matching kofxi_boot.map. Nothing is installed and nothing is printed unless the variable is
+set, so a healthy run is byte-for-byte unaffected.
+
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -14,6 +14,21 @@
+ #include <cstring>
+ #if defined(__APPLE__) || defined(__linux__)
+ #include <execinfo.h>
++#endif
++#if defined(_WIN32)
++// Optional native crash reporter: see kofxi_crash_filter below. Player builds are MSVC on Windows
++// and there is no in-process handler by default, so an access violation in translated code was
++// ending the process with only an exit code. windows.h is included here and nowhere else in this
++// file so the guard is local to the reporter.
++#ifndef WIN32_LEAN_AND_MEAN
++#define WIN32_LEAN_AND_MEAN
++#endif
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#include <dbghelp.h>
++#pragma comment(lib, "dbghelp.lib")
+ #endif
+ #include <ctime>
+ #include <fstream>
+@@ -71,6 +86,145 @@
+ struct StopRun {
+     const char* why;
+ };
++
++#ifdef _WIN32
++// Native crash reporter, installed only when DREAM_CRASH_REPORT names a file. It writes a minidump
++// there and prints the exception code, the faulting address and the return addresses of the
++// faulting stack as module-relative RVAs. Every translated guest function is a real C++ function
++// (`fn_<address>`), so symbolising those RVAs against the matching kofxi_boot.map names the guest
++// call chain even though the guest PC in the SH-4 context is only refreshed at interrupt checks.
++// Read-only and off by default: no code runs and no guest or host state changes while the run is
++// healthy, so this cannot affect a measurement or a comparison.
++std::uint64_t kofxi_module_rva(const void* p) {
++    const auto base = reinterpret_cast<std::uintptr_t>(::GetModuleHandleW(nullptr));
++    const auto addr = reinterpret_cast<std::uintptr_t>(p);
++    return static_cast<std::uint64_t>(addr - base);
++}
++
++// Basename of the module that owns `p`, or "?" when the address is not in a loaded image. The
++// topmost faulting PC is often in a system DLL (the graphics driver, SDL), which no map file can
++// name, so the reporter has to say which image it fell in.
++const char* kofxi_module_name(const void* p, char* out, std::size_t n) {
++    HMODULE mod = nullptr;
++    if (!::GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
++                                  GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
++                              static_cast<LPCSTR>(p), &mod) ||
++        !mod)
++        return "?";
++    char full[MAX_PATH] = {};
++    if (!::GetModuleFileNameA(mod, full, MAX_PATH))
++        return "?";
++    const char* slash = std::strrchr(full, '\\');
++    std::snprintf(out, n, "%s", slash ? slash + 1 : full);
++    return out;
++}
++
++LONG WINAPI kofxi_crash_filter(EXCEPTION_POINTERS* info) {
++    const char* path = std::getenv("DREAM_CRASH_REPORT");
++    if (!path || !*path)
++        return EXCEPTION_CONTINUE_SEARCH;
++    const EXCEPTION_RECORD* er = info->ExceptionRecord;
++    {
++        char mod[MAX_PATH] = {};
++        std::fprintf(stderr, "crash: code=0x%08lx module=%s rva=0x%llx thread=%lu\n",
++                     static_cast<unsigned long>(er->ExceptionCode),
++                     kofxi_module_name(er->ExceptionAddress, mod, sizeof mod),
++                     static_cast<unsigned long long>(kofxi_module_rva(er->ExceptionAddress)),
++                     static_cast<unsigned long>(::GetCurrentThreadId()));
++    }
++    if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2) {
++        const auto fault = static_cast<std::uintptr_t>(er->ExceptionInformation[1]);
++        std::fprintf(stderr, "crash: access %s at 0x%llx rva=0x%llx\n",
++                     er->ExceptionInformation[0] ? "write" : "read",
++                     static_cast<unsigned long long>(fault),
++                     static_cast<unsigned long long>(kofxi_module_rva(
++                         reinterpret_cast<const void*>(fault))));
++    }
++    // The general-purpose registers and the top of the faulting thread's stack. A fault inside a
++    // leaf helper (memcpy, strlen, ...) leaves the caller's arguments in the registers or in the
++    // caller's frame, which is all a post-mortem needs to tell a wild pointer from an over-long
++    // count. Read-only, and the stack it reads belongs to the faulting thread.
++    {
++        const CONTEXT& c = *info->ContextRecord;
++        std::fprintf(stderr,
++                     "crash: rip=%llx rsp=%llx rbp=%llx rax=%llx rbx=%llx rcx=%llx rdx=%llx\n",
++                     c.Rip, c.Rsp, c.Rbp, c.Rax, c.Rbx, c.Rcx, c.Rdx);
++        std::fprintf(stderr, "crash: rsi=%llx rdi=%llx r8=%llx r9=%llx r10=%llx r11=%llx\n",
++                     c.Rsi, c.Rdi, c.R8, c.R9, c.R10, c.R11);
++        std::fprintf(stderr, "crash: r12=%llx r13=%llx r14=%llx r15=%llx\n", c.R12, c.R13, c.R14,
++                     c.R15);
++        std::fprintf(stderr, "crash: stack:\n");
++        const auto* sp = reinterpret_cast<const unsigned long long*>(
++            static_cast<std::uintptr_t>(c.Rsp));
++        for (unsigned i = 0; i < 24; ++i)
++            std::fprintf(stderr, "  [rsp+%02x] %016llx\n", i * 8, sp[i]);
++    }
++    HANDLE h = ::CreateFileA(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
++                             nullptr);
++    if (h != INVALID_HANDLE_VALUE) {
++        MINIDUMP_EXCEPTION_INFORMATION mei{};
++        mei.ThreadId = ::GetCurrentThreadId();
++        mei.ExceptionPointers = info;
++        mei.ClientPointers = FALSE;
++        ::MiniDumpWriteDump(::GetCurrentProcess(), ::GetCurrentProcessId(), h,
++                            static_cast<MINIDUMP_TYPE>(MiniDumpNormal | MiniDumpWithDataSegs |
++                                                       MiniDumpWithHandleData |
++                                                       MiniDumpWithThreadInfo),
++                            &mei, nullptr, nullptr);
++        ::CloseHandle(h);
++        std::fprintf(stderr, "crash: minidump %s\n", path);
++    } else {
++        std::fprintf(stderr, "crash: cannot write minidump %s (err %lu)\n", path,
++                     static_cast<unsigned long>(::GetLastError()));
++    }
++    CONTEXT ctx = *info->ContextRecord;
++    STACKFRAME64 frame{};
++    frame.AddrPC.Offset = ctx.Rip;
++    frame.AddrPC.Mode = AddrModeFlat;
++    frame.AddrFrame.Offset = ctx.Rbp;
++    frame.AddrFrame.Mode = AddrModeFlat;
++    frame.AddrStack.Offset = ctx.Rsp;
++    frame.AddrStack.Mode = AddrModeFlat;
++    const HANDLE proc = ::GetCurrentProcess();
++    const HANDLE thread = ::GetCurrentThread();
++    ::SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
++    ::SymInitialize(proc, nullptr, TRUE);
++    std::fprintf(stderr, "crash: stack (rva [, symbol]):\n");
++    for (unsigned i = 0; i < 48; ++i) {
++        if (!::StackWalk64(IMAGE_FILE_MACHINE_AMD64, proc, thread, &frame, &ctx, nullptr,
++                           ::SymFunctionTableAccess64, ::SymGetModuleBase64, nullptr))
++            break;
++        const DWORD64 pc = frame.AddrPC.Offset;
++        if (!pc)
++            break;
++        struct {
++            SYMBOL_INFO info;
++            char buf[512];
++        } sym{};
++        sym.info.SizeOfStruct = sizeof(SYMBOL_INFO);
++        sym.info.MaxNameLen = sizeof(sym.buf);
++        DWORD64 disp = 0;
++        char mod[MAX_PATH] = {};
++        const auto rva = static_cast<unsigned long long>(kofxi_module_rva(
++            reinterpret_cast<const void*>(static_cast<std::uintptr_t>(pc))));
++        kofxi_module_name(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(pc)), mod,
++                          sizeof mod);
++        if (::SymFromAddr(proc, pc, &disp, &sym.info))
++            std::fprintf(stderr, "  %s rva=0x%llx %s+0x%llx\n", mod, rva, sym.info.Name,
++                         static_cast<unsigned long long>(disp));
++        else if (std::strcmp(mod, "kofxi_boot.exe") == 0)
++            std::fprintf(stderr, "  %s rva=0x%llx\n", mod, rva);
++        else {
++            const auto mbase = reinterpret_cast<std::uintptr_t>(::GetModuleHandleA(mod));
++            const auto off = static_cast<std::uintptr_t>(pc) - mbase;
++            std::fprintf(stderr, "  %s +0x%llx\n", mod,
++                         static_cast<unsigned long long>(off));
++        }
++    }
++    std::fflush(stderr);
++    return EXCEPTION_EXECUTE_HANDLER;
++}
++#endif
+ 
+ // The guest program counter in the context is only refreshed where the emitted code checks for an
+ // interrupt, so it names the last such point and not the instruction that faulted. The host stack
+@@ -1193,2 +1347,8 @@
+ int main(int argc, char** argv) {
++#ifdef _WIN32
++    // Turn on the native crash reporter only when asked, so ordinary runs keep the exact default
++    // behaviour (no handler installed, nothing printed). See kofxi_crash_filter.
++    if (std::getenv("DREAM_CRASH_REPORT"))
++        ::SetUnhandledExceptionFilter(kofxi_crash_filter);
++#endif
+     unsigned launch_mode = 0;

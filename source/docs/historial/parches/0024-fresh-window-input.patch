@@ -1,0 +1,49 @@
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -1678,8 +1678,17 @@
+         auto paused_for = std::chrono::steady_clock::duration::zero();
+         auto previous_vblank = std::move(sys.spg.on_vblank_out);
+         sys.spg.on_vblank_out = [&, previous_vblank, started] {
+-            if (previous_vblank)
+-                previous_vblank();
++            // Wait before polling SDL, so the next guest frame receives fresh input.
++            if (!unthrottled) {
++                const auto guest =
++                    std::chrono::duration<double>(static_cast<double>(sys.ctx.cycles) / 200e6);
++                const auto target =
++                    started + paused_for +
++                    std::chrono::duration_cast<std::chrono::steady_clock::duration>(guest);
++                const auto now = std::chrono::steady_clock::now();
++                if (target > now && target - now < std::chrono::seconds(1))
++                    std::this_thread::sleep_for(target - now);
++            }
+             if (!live->present(sys.spg.frames(), sys.ctx.cycles))
+                 throw StopRun{"the window was closed"};
+             // The binding screen stops the guest rather than drawing over a running one: nobody
+@@ -1714,18 +1723,15 @@
+                     if (kofxi_versus_arcade_capture())
+                         kofxi_versus_arcade_controls(manual, static_cast<std::uint16_t>(~held));
+                 }
+-            } else if (scripted.empty() || pad_ptr->state.buttons == 0xFFFFu)
++            }
++            // Capture/tick after collecting manual controls: recordings must consume this
++            // frame's input rather than retaining the preceding frame's controls.
++            if (previous_vblank)
++                previous_vblank();
++            if (!kofxi_versus_active() &&
++                (scripted.empty() || pad_ptr->state.buttons == 0xFFFFu))
+                 live->read_controls(pad_ptr->state);
+-            if (unthrottled)
+-                return;
+-            const auto guest =
+-                std::chrono::duration<double>(static_cast<double>(sys.ctx.cycles) / 200e6);
+-            const auto target =
+-                started + paused_for +
+-                std::chrono::duration_cast<std::chrono::steady_clock::duration>(guest);
+-            const auto now = std::chrono::steady_clock::now();
+-            if (target > now && target - now < std::chrono::seconds(1))
+-                std::this_thread::sleep_for(target - now);
++
+         };
+     }
+ #endif

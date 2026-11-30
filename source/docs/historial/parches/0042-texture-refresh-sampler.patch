@@ -1,0 +1,26 @@
+--- a/render/src/vk/texture_cache.cpp
++++ b/render/src/vk/texture_cache.cpp
+@@ -336,6 +336,23 @@
+                 ++failed;
+                 return VK_NULL_HANDLE;
+             }
++            // Sampler bits are not part of the image key. An invalidated
++            // entry used to be recreated with the TSP of this new invocation.
++            const auto sampler = sampler_for(tsp, tiled);
++            if (sampler != e.sampler) {
++                VkDescriptorImageInfo image{};
++                image.sampler = sampler;
++                image.imageView = e.view;
++                image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
++                VkWriteDescriptorSet write{};
++                write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
++                write.dstSet = e.set;
++                write.descriptorCount = 1;
++                write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
++                write.pImageInfo = &image;
++                vkUpdateDescriptorSets(ctx_->device(), 1, &write, 0, nullptr);
++                e.sampler = sampler;
++            }
+             e.dirty = false;
+             ++decoded;
+             ++reused_uploads;

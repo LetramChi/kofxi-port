@@ -1,0 +1,116 @@
+version = 1
+seed = 1
+duration_frames = 760
+boot_timeout_frames = 12000
+
+# Lote de input de combate: frontera de ventana, con una prueba por tramo y separacion
+# suficiente (80 frames) para que cada prueba empiece desde reposo: sin ella la segunda
+# prueba en adelante arranca en un estado no neutral y no mide la frontera.
+# Jugador 2 sin acciones: control neutral. Cada prueba: a durante tres frames, y b durante
+# tres frames a un hueco creciente. Frontera = hueco menor en que la segunda pulsacion
+# deja de producir accion nueva.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 20
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 22
+frames = 3
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 100
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 104
+frames = 3
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 180
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 186
+frames = 3
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 260
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 268
+frames = 3
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 340
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 352
+frames = 3
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 420
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 436
+frames = 3
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 500
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 524
+frames = 3
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 580
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 612
+frames = 3
+buttons = ["hp"]

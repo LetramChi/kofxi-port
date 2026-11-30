@@ -1,0 +1,37 @@
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -2141,18 +2141,18 @@
+     dream::System sys;
+     dream::hle::Bios bios(sys);
+     bios.attach_disc(disc.get());
+-    // Load the flash before setup_boot: Bios::install() formats a synthetic one only when the
+-    // factory string is not already present, so an image loaded here is used as it stands.
++    // Keep an explicit Atomiswave SRAM image across Dreamcast BIOS initialisation.
++    // Flycast SRAM can lack a Dreamcast factory header while holding valid KOF XI records.
++    std::vector<char> supplied_flash;
+     if (!flash_image.empty()) {
+         std::ifstream f(flash_image, std::ios::binary);
+-        std::vector<char> raw((std::istreambuf_iterator<char>(f)),
+-                              std::istreambuf_iterator<char>());
+-        if (raw.size() != dream::hle::Flash::kSize) {
++        supplied_flash.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
++        if (f.bad() || supplied_flash.size() != dream::hle::Flash::kSize) {
+             std::fprintf(stderr, "--flash %s: expected %u bytes, got %zu\n", flash_image.c_str(),
+-                         dream::hle::Flash::kSize, raw.size());
++                         dream::hle::Flash::kSize, supplied_flash.size());
+             return 2;
+         }
+-        std::memcpy(sys.memory.flash(), raw.data(), raw.size());
++        std::memcpy(sys.memory.flash(), supplied_flash.data(), supplied_flash.size());
+         std::printf("flash: loaded %s\n", flash_image.c_str());
+     }
+     // The console's locale, before setup_boot() installs and may synthesise a flash. The disc's
+@@ -2163,6 +2163,8 @@
+     bios.set_locale(dream::hle::Language::English, region, dream::hle::broadcast_for(region));
+     sys.install();
+     bios.setup_boot(cfg.entry);
++    if (!supplied_flash.empty())
++        std::memcpy(sys.memory.flash(), supplied_flash.data(), supplied_flash.size());
+     const std::vector<std::uint8_t> ipbin(sys.memory.ram() + 0x8000, sys.memory.ram() + 0x10000);
+     std::memcpy(sys.memory.ram() + (cfg.load_address & (dream::mem::DcMemory::kRamSize - 1)),
+                 bytes.data(), bytes.size());

@@ -1,0 +1,29 @@
+--- a/render/src/vk/offscreen.cpp
++++ b/render/src/vk/offscreen.cpp
+@@ -4,6 +4,8 @@
+ #include <chrono>
+ #include <cstdio>
+ #include <cstdlib>
++#include <cstring>
++#include <vector>
+ 
+ namespace dream::render::vk {
+ namespace {
+@@ -21,9 +23,15 @@
+                          std::uint32_t width, std::uint32_t height) {
+     static FrameDigestLog log;
+     if (!log.file) return;
++    // Readback mappings may be uncached/write-combined. Copy sequentially to
++    // ordinary host RAM before the dependent hash loop, rather than making one
++    // slow mapped read per pixel. Diagnostic output remains identical.
++    static std::vector<std::uint32_t> host_pixels;
++    host_pixels.resize(static_cast<std::size_t>(width) * height);
++    std::memcpy(host_pixels.data(), pixels, host_pixels.size() * sizeof(std::uint32_t));
+     std::uint64_t hash = 14695981039346656037ull;
+-    for (std::size_t i = 0; i < static_cast<std::size_t>(width) * height; ++i) {
+-        hash ^= pixels[i];
++    for (const auto pixel : host_pixels) {
++        hash ^= pixel;
+         hash *= 1099511628211ull;
+     }
+     std::fprintf(log.file, "%llu,%u,%u,%016llx\n",

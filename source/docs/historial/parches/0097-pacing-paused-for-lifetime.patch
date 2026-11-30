@@ -1,0 +1,19 @@
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-26 15:03:29.266352143 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-26 15:03:29.324994439 -0300
+@@ -2654,9 +2654,14 @@
+         const auto started = std::chrono::steady_clock::now();
+         // Wall-clock time the guest was stopped for, which the pacing below owes back. Without it
+         // the run would sprint to catch up the moment the binding screen closed.
++        // Va DENTRO de la lambda (captura por valor, mutable): antes se capturaba por referencia una
++        // variable de este bloque, que termina antes de que el juego corra. La lambda leia y escribia
++        // un hueco de la pila que despues ocupa el audio (Sink): escribia sobre su primer campo y, al
++        // cambiar ese campo en la base 9, leia un valor enorme y dejaba de esperar entre cuadros
++        // (2.7x en una pantalla de 165 Hz).
+         auto paused_for = std::chrono::steady_clock::duration::zero();
+         auto previous_vblank = std::move(sys.spg.on_vblank_out);
+-        sys.spg.on_vblank_out = [&, previous_vblank, started] {
++        sys.spg.on_vblank_out = [&, previous_vblank, started, paused_for]() mutable {
+             // Wait before polling SDL, so the next guest frame receives fresh input.
+             if (!unthrottled) {
+                 const auto guest =

@@ -1,0 +1,202 @@
+version = 1
+seed = 1
+duration_frames = 900
+boot_timeout_frames = 12000
+
+# R02 · Duck King 233: LDM aereo/cercano, 6321463214 + E.
+[p1]
+team = ["duck-king", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["kula", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 60
+frames = 12
+buttons = ["up"]
+
+[[actions]]
+player = 1
+at = 78
+frames = 3
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 180
+frames = 24
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 204
+frames = 14
+buttons = ["up", "right"]
+
+[[actions]]
+player = 1
+at = 212
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 215
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 218
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 221
+frames = 3
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 224
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 227
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 230
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 233
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 236
+frames = 3
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 239
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 243
+frames = 4
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 450
+frames = 20
+buttons = ["up", "right"]
+
+[[actions]]
+player = 1
+at = 462
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 465
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 468
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 471
+frames = 3
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 474
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 477
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 480
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 483
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 486
+frames = 3
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 489
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 493
+frames = 4
+buttons = ["blowback"]
+
+[[captures]]
+at = 55
+label = "pre"
+[[captures]]
+at = 95
+label = "air-E-control"
+[[captures]]
+at = 200
+label = "jump-start"
+[[captures]]
+at = 230
+label = "motion-air"
+[[captures]]
+at = 250
+label = "after-ldm"
+[[captures]]
+at = 300
+label = "settle"
+[[captures]]
+at = 445
+label = "pre-2"
+[[captures]]
+at = 500
+label = "after-2"

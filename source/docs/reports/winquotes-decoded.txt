@@ -1,0 +1,1149 @@
+KOF XI Win Quote Decoder
+File: rom_samples/0611_meswine.mes
+Total strings: 507
+Characters: 39 × 13 quotes each
+Structure per character: 4 generic + 4 duplicate + 5 vs-specific
+======================================================================
+
+──────────────────────────────────────────────────────────────────────
+  [ 0] Ash Crimson (Roster ID: 0x00)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: Oh, I'm so sorry! I should have pretended
+                      I had a tougher time than I actually did!
+         Generic  1: Heh, heh, heh! You're pretty good!
+                      Every event needs its comic relief...
+         Generic  2: You're a sore loser!
+                      I hate sore losers!
+         Generic  3: Everyone's such a pushover!
+                      I grow bored! Au revoir...
+   Generic (dup)  4: Oh, I'm so sorry! I should have pretended
+                      I had a tougher time than I actually did!
+   Generic (dup)  5: Heh, heh, heh! You're pretty good!
+                      Every event needs its comic relief...
+   Generic (dup)  6: You're a sore loser!
+                      I hate sore losers!
+   Generic (dup)  7: Everyone's such a pushover!
+                      I grow bored! Au revoir...
+     Vs-specific  8: You let your guard down, Betty!
+                      And I'm not the Ash I used to be!
+     Vs-specific  9: You've let yourself go, Duo Lon.
+                      Less revenge and more training, eh?...
+     Vs-specific 10: Owee!!!Lighten up a bit, would you, Shen?
+                      I could have broken a nail.
+     Vs-specific 11: Wooh, that's the stuff, Yagami!!! 
+                      We should play paddy-cake again soon! Ha, ha...
+     Vs-specific 12: Nice teamwork!
+                      One more card and you'd have a flush!
+
+──────────────────────────────────────────────────────────────────────
+  [ 1] Oswald (Roster ID: 0x01)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: You're not half bad!
+                      You're third card's a real ace.
+         Generic  1: Karnoffel would be satisfied with me!
+                      !!!Your hand, sir?
+         Generic  2: You should learn how to read your cards!
+                      That's how you enjoy the "hand" you're dealt!
+         Generic  3: Nice teamwork!
+                      One more card and you'd have a flush!
+   Generic (dup)  4: You're not half bad!
+                      You're third card's a real ace.
+   Generic (dup)  5: Karnoffel would be satisfied with me!
+                      !!!Your hand, sir?
+   Generic (dup)  6: You should learn how to read your cards!
+                      That's how you enjoy the "hand" you're dealt!
+   Generic (dup)  7: Yes, indeedy!!! 
+                      You are quite the wild card!
+     Vs-specific  8: It's good to be aggressive,
+                      but it's no good if you go bust!
+     Vs-specific  9: Giving up before the call?
+                      You, sir, are no Mr! Karate!
+     Vs-specific 10: Pretty common defense and offense!
+                      You look like a queen!
+     Vs-specific 11: You're quite a contender! See you again!
+                      I'll be happy to b-slap you then, too!
+     Vs-specific 12: You are really one tiring opponent!
+                      You're one big gestalt of boredom.
+
+──────────────────────────────────────────────────────────────────────
+  [ 2] Shen Woo (Roster ID: 0x02)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: This tattoo I have isn't for show.
+                      Judge your foe before you attack!
+         Generic  1: You are one snoozefest of an opponent!
+                      Winning on defense alone? You're a Democrat?
+         Generic  2: You're quite a contender! See you again!
+                      I'll be happy to b-slap you then, too!
+         Generic  3: You are really one tiring opponent!
+                      You're one big gestalt of boredom.
+   Generic (dup)  4: This tattoo I have isn't for show.
+                      Judge your foe before you attack!
+   Generic (dup)  5: You are one snoozefest of an opponent!
+                      Winning on defense alone? You're a Democrat?
+   Generic (dup)  6: Now that was a delightful battle.
+                      I've always wanted to meet a worthy foe!
+   Generic (dup)  7: You are one amusing dude!
+                      Care to become my disciple?
+     Vs-specific  8: That was one tepid performance!
+                      Is that all the "hooo-ah" you got?
+     Vs-specific  9: You call yourself a "Tiger?"
+                      My pet pussy'd rip you to shreds.
+     Vs-specific 10: No one likes a spaz! Get with the program.
+                      Failing to do so will be the end of you!
+     Vs-specific 11: Such an insolent attitude!!! 
+                      You need a personality makeover, loser!
+     Vs-specific 12: Showing calm in the eye of the storm!
+                      That's the mark of a true fighter, no?
+
+──────────────────────────────────────────────────────────────────────
+  [ 3] Elisabeth Blanctorche (Roster ID: 0x03)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: You're a straight-shootin' dude! If I were you, 
+                      I'd do a reality check before going to war!
+         Generic  1: No one likes a spaz! Get with the program.
+                      Failing to do so will be the end of you!
+         Generic  2: Such an insolent attitude!!! 
+                      You need a personality makeover, loser!
+         Generic  3: Showing calm in the eye of the storm!
+                      That's the mark of a true fighter, no?
+   Generic (dup)  4: You're a straight-shootin' dude! If I were you, 
+                      I'd do a reality check before going to war!
+   Generic (dup)  5: Now do you see what I was saying, Ash?
+                      It is I who will realize your ambitions.
+   Generic (dup)  6: Your abilities show austerity and fortitude!
+                      Orthodox karate is truly "a good thing!"
+   Generic (dup)  7: So, you're one of the Three Sacred Treasures?
+                      You really should live up to your name!
+     Vs-specific  8: What a vile being you are!
+                      While I draw breath, you'll never!!!
+     Vs-specific  9: Do you hear it: the screaming of irrelevant
+                      thoughts from the sea bottom?
+     Vs-specific 10: Those who live in darkness are not ruled by it!
+                      Those drawn to the shadow do not live by it!
+     Vs-specific 11: Join the parade of the dead
+                      and march your way to Naraku.
+     Vs-specific 12: Such ostentation?
+                      True power lies within!
+
+──────────────────────────────────────────────────────────────────────
+  [ 4] Duo Lon (Roster ID: 0x04)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: Do you hear it: the screaming of irrelevant
+                      thoughts from the sea bottom?
+         Generic  1: Those who live in darkness are not ruled by it!
+                      Those drawn to the shadow do not live by it!
+         Generic  2: Join the parade of the dead
+                      and march your way to Naraku.
+         Generic  3: Such ostentation?
+                      True power lies within!
+   Generic (dup)  4: You cannot melt it away with flame!
+                      You cannot singe my soul!!!
+   Generic (dup)  5: "Know not the enemy, know thyself!"
+                      Bah. Know me or perish.
+   Generic (dup)  6: Leave everything hereafter to me!
+                      !!!I thank you for your assistance!
+   Generic (dup)  7: Back off. Do you honestly wish me
+                      to extinguish your life's flame too!!!?
+     Vs-specific  8: No, no! Can't you collapse more dramatically?
+                      Chicks really dig a showy victory, you know?
+     Vs-specific  9: I won just a little too easily! As the hero,
+                      I should struggle more for dramatic effect.
+     Vs-specific 10: Talent. Speed. Technique.
+                      How'd you like my little show?
+     Vs-specific 11: Oh, my! If I don't lose once in awhile,
+                      I'll have more fans that I can handle!
+     Vs-specific 12: No, no! Can't you collapse more dramatically?
+                      Chicks really dig a showy victory, you know?
+
+──────────────────────────────────────────────────────────────────────
+  [ 5] Benimaru Nikaido (Roster ID: 0x05)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: I won just a little too easily! As the hero,
+                      I should struggle more for dramatic effect.
+         Generic  1: Talent. Speed. Technique.
+                      How'd you like my little show?
+         Generic  2: Oh, my! If I don't lose once in awhile,
+                      I'll have more fans that I can handle!
+         Generic  3: You cannot imitate true beauty!
+                      But I guess you know that, loser.
+   Generic (dup)  4: I'd stop wincing like that!
+                      It makes you so un-babe-alicious.
+   Generic (dup)  5: !!!I'll see you a decade from now!
+                      You're going to be one peachy chick.
+   Generic (dup)  6: !!!Cut me some slack!
+                      I just don't get your fashion sense!
+   Generic (dup)  7: OK.
+                      This is the best bout I've had in awhile!
+     Vs-specific  8: No problem.
+                      Just wanted to spice things up a bit!
+     Vs-specific  9: That's the look! A look like that,
+                      and I know you'll be tough one day!
+     Vs-specific 10: Just a second. That's all it takes.
+                      Time enough for the wolf to swallow you.
+     Vs-specific 11: OK.
+                      This is the best bout I've had in awhile!
+     Vs-specific 12: No problem.
+                      Just wanted to spice things up a bit!
+
+──────────────────────────────────────────────────────────────────────
+  [ 6] Terry Bogard (Roster ID: 0x06)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: That's the look! A look like that,
+                      and I know you'll be tough one day!
+         Generic  1: Just a second. That's all it takes.
+                      Time enough for the wolf to swallow you.
+         Generic  2: That's the way the sembei crumbles.
+                      The way to Kyokugen is the way of the wolf.
+         Generic  3: You've been out of the game too long!
+                      I'm sorry, but I'm eons ahead of you!
+   Generic (dup)  4: No priority seat for you, old man!
+                      You are one tough geezer.
+   Generic (dup)  5: You can whip a lion into submission,
+                      but you can never tame a wolf like me.
+   Generic (dup)  6: Hate the sin but not the sinner.
+                      From now on, you and I fight for justice.
+   Generic (dup)  7: Executing Justice!!!putting it to work!
+                      Oh, what a feeling.
+     Vs-specific  8: Well, get up.
+                      You're now a disciple of Justice.
+     Vs-specific  9: It seems you still don't grasp my sincerity?
+                      Whatever! Here comes a fistful of sincerity.
+     Vs-specific 10: Hate the sin but not the sinner.
+                      From now on, you and I fight for justice.
+     Vs-specific 11: Executing Justice!!!putting it to work!
+                      Oh, what a feeling.
+     Vs-specific 12: Well, get up.
+                      You're now a disciple of Justice.
+
+──────────────────────────────────────────────────────────────────────
+  [ 7] Kim Kaphwan (Roster ID: 0x07)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: It seems you still don't grasp my sincerity?
+                      Whatever! Here comes a fistful of sincerity.
+         Generic  1: If you wish to imitate my heart of Justice then
+                      you must imitate me! !!!What a head case.
+         Generic  2: Chan, take him home, tend to his wounds,
+                      and swaddle him in Justice's garb!
+         Generic  3: You're not what I thought a ninja would be: 
+                      a little too flashy, aren't you?
+   Generic (dup)  4: So, how about it guys?
+                      Ever feel like taking up tae kwon do?
+   Generic (dup)  5: HAH. 
+                      Your dance wouldn't make a good joke!
+   Generic (dup)  6: That's mighty fine.
+                      You got some step there.
+   Generic (dup)  7: Yes.
+                      I am the Duck King.
+     Vs-specific  8: Wow.
+                      Your moves floor me.
+     Vs-specific  9: HAH. 
+                      Your dance wouldn't make a good joke!
+     Vs-specific 10: That's mighty fine.
+                      You got some step there.
+     Vs-specific 11: Yes.
+                      I am the Duck King.
+     Vs-specific 12: Wow.
+                      Your moves floor me.
+
+──────────────────────────────────────────────────────────────────────
+  [ 8] Duck King (Roster ID: 0x08)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: Hey, buddy, you got talent!
+                      Not. Whack, quack, quack, quack.
+         Generic  1: After the drubbing you just took, Terry,
+                      you won't be forgetting about me again!
+         Generic  2: Sweetheart. Take a gander at this:
+                      I devote this dance to you! Quack.
+         Generic  3: Beat it.
+                      You're bringing me down.
+   Generic (dup)  4: The battle of Kyokugen Karate continues.
+                      Stand up, if you've got the guts.
+   Generic (dup)  5: We're looking for students at my gym.
+                      !!!Ah-hem! We're always looking for them!
+   Generic (dup)  6: There's no limit to the Way of Kyokugen!
+                      And me, too, of course.
+   Generic (dup)  7: That's enough for today.
+                      Here's a Kyokugen bye-bye: Osu.
+     Vs-specific  8: The battle of Kyokugen Karate continues.
+                      Stand up, if you've got the guts.
+     Vs-specific  9: We're looking for students at my gym.
+                      !!!Ah-hem! We're always looking for them!
+     Vs-specific 10: There's no limit to the Way of Kyokugen!
+                      And me, too, of course.
+     Vs-specific 11: That's enough for today.
+                      Here's a Kyokugen bye-bye: Osu.
+     Vs-specific 12: You're still a tyro.
+                      Master the basics before getting creative.
+
+──────────────────────────────────────────────────────────────────────
+  [ 9] Ryo Sakazaki (Roster ID: 0x09)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: I'm blessed! Having an ideal foe so close!!! 
+                      Hey, are you PO'd at me? What gives?
+         Generic  1: If you're up against an armed enemy,
+                      you gotta use the Conqueror's Crunch.
+         Generic  2: So where did that hungry wolf go?
+                      Your fangs used to be sharper.
+         Generic  3: Eh, heh, heh! I know my stuff, eh?.
+                      I'm called "Kyokugen Kid" in my neighborhood...
+   Generic (dup)  4: You've got speed and power,
+                      but you lack invention!
+   Generic (dup)  5: My legend begins with this match.
+   Generic (dup)  6: Where's the camera?
+                      Yeah....
+   Generic (dup)  7: Eh, heh, heh! I know my stuff, eh?.
+                      I'm called "Kyokugen Kid" in my neighborhood...
+     Vs-specific  8: You've got speed and power,
+                      but you lack invention!
+     Vs-specific  9: My legend begins with this match.
+     Vs-specific 10: Where's the camera?
+                      Yeah....
+     Vs-specific 11: I'm going to win this year.
+                      Give my regards to Robert and Pop.
+     Vs-specific 12: ~Hey, Ryo. Get the first-aid kit!
+                      Now's your chance to get in good with King.*
+
+──────────────────────────────────────────────────────────────────────
+  [10] Yuri Sakazaki (Roster ID: 0x0A)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: Kisaragi, I have a favor to ask:
+                      Would you say "Nin-nin" for me?
+         Generic  1: Hey, there.
+                      Would you scream "Hurricane Upper" for me?
+         Generic  2: You confuse unexpected with proper moves!
+                      The fundamentals are what really surprise!
+         Generic  3: This tournament is lame!
+                      I had more fun in my bouncer days!
+   Generic (dup)  4: Hey, dudes, are you here to fight?
+                      If you're not, I'm out of here.
+   Generic (dup)  5: I can't count all the losers here!
+                      You should call this King of Losers.
+   Generic (dup)  6: You confuse unexpected with proper moves!
+                      The fundamentals are what really surprise!
+   Generic (dup)  7: This tournament is lame!
+                      I had more fun in my bouncer days!
+     Vs-specific  8: Hey, dudes, are you here to fight?
+                      If you're not, I'm out of here.
+     Vs-specific  9: I can't count all the losers here!
+                      You should call this King of Losers.
+     Vs-specific 10: You've gotta be kidding, Ryo.
+                      When did you become so limp?.
+     Vs-specific 11: Got it now? This is experience!!! 
+                      When I was your age!!! Ah, never mind.
+     Vs-specific 12: Didn't anyone tell you, kiddo?
+                      Every rose has its thorns.
+
+──────────────────────────────────────────────────────────────────────
+  [11] King (Roster ID: 0x0B)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: You're a pretty chintzy tiger! 
+                      The Italian tiger I know is the real thing.
+         Generic  1: No, no, no. This can't be it.
+                      This can't be the legendary KOF.
+         Generic  2: Game over, fool!...
+                      Time to freshen up with a shower.
+         Generic  3: Ah, ha, ha, you're an easy read.
+                      Use your head. That's what it's there for.
+   Generic (dup)  4: Well, then, I'm out of here!
+                      Care to come along?
+   Generic (dup)  5: No, no, no. This can't be it.
+                      This can't be the legendary KOF.
+   Generic (dup)  6: Game over, fool!...
+                      Time to freshen up with a shower.
+   Generic (dup)  7: Ah, ha, ha, you're an easy read.
+                      Use your head. That's what it's there for.
+     Vs-specific  8: Well, then, I'm out of here!
+                      Care to come along?
+     Vs-specific  9: You're kidding. A soldier?.
+                      I'm not into the power of the state!...
+     Vs-specific 10: You held back!!!
+                      !!!for little ol' me?
+     Vs-specific 11: !!!You remind me of my Daddy!
+                      Boo, hoo, hoo!
+     Vs-specific 12: That is some wild nail art there.
+                      Would you do mine that way?...
+
+──────────────────────────────────────────────────────────────────────
+  [12] B. Jenet (Roster ID: 0x0C)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: I've crushed your ribs,
+                      and your groundless conceit.
+         Generic  1: With such middling ability,
+                      how could you hope to survive here?.
+         Generic  2: What's this? Vanished already?
+                      You can run, but you can't hide.
+         Generic  3: You sham fighter show-off.
+   Generic (dup)  4: I've crushed your ribs,
+                      and your groundless conceit.
+   Generic (dup)  5: With such middling ability,
+                      how could you hope to survive here?.
+   Generic (dup)  6: What's this? Vanished already?
+                      You can run, but you can't hide.
+   Generic (dup)  7: You sham fighter show-off.
+     Vs-specific  8: Wipe that prissy look off your face.
+                      Want a mouthful of crushed teeth?
+     Vs-specific  9: You're nothing but a two-bit entertainer!
+                      And I've just proven that.
+     Vs-specific 10: You common cur!!! 
+                      You underestimated your own strength.
+     Vs-specific 11: You're an out-of-control neophyte. 
+                      I'd hesitate to call you a fighter.
+     Vs-specific 12: Hah, hah, hah.
+                      Next time, meet me in the ring!
+
+──────────────────────────────────────────────────────────────────────
+  [13] Gato (Roster ID: 0x0D)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: My high morale and spirit of justice. Look.
+                      This is the breastplate in which it resides.
+         Generic  1: Tizoc, this wall of muscle,
+                      is invincible to the fists of evil.
+         Generic  2: A blow that can crush a boulder
+                      cannot dent my breastplate.
+         Generic  3: Hah, hah, hah.
+                      Next time, meet me in the ring!
+   Generic (dup)  4: My high morale and spirit of justice. Look.
+                      This is the breastplate in which it resides.
+   Generic (dup)  5: Tizoc, this wall of muscle,
+                      is invincible to the fists of evil.
+   Generic (dup)  6: A blow that can crush a boulder
+                      cannot dent my breastplate.
+   Generic (dup)  7: Even if you can't shoot fire like Kyo.
+     Vs-specific  8: Now you've seen it, kids.
+                      A real heavyweight battle.
+     Vs-specific  9: Say what? Did you say "brigand"?
+                      You'll get no mercy from me.
+     Vs-specific 10: Did you say you hate milk?
+                      You'll never be big and strong, kiddo.
+     Vs-specific 11: A battle without bullets flying
+                      is what I call recreation!
+     Vs-specific 12: You loafing good-for-nothing.
+                      You salute me no matter what, maggot.
+
+──────────────────────────────────────────────────────────────────────
+  [14] Tizoc / The Griffon (Roster ID: 0x0E)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: Hey, that's enough writhing in pain.
+                      Attention. 'Bout right. Dismissed.
+         Generic  1: What a bore!!! If I had a choice,
+                      I'd rather be partying with a noncom.
+         Generic  2: A battle without bullets flying
+                      is what I call recreation!
+         Generic  3: You loafing good-for-nothing.
+                      You salute me no matter what, maggot.
+   Generic (dup)  4: Hey, that's enough writhing in pain.
+                      Attention. 'Bout right. Dismissed.
+   Generic (dup)  5: What a bore!!! If I had a choice,
+                      I'd rather be partying with a noncom.
+   Generic (dup)  6: I thought you were ripped, 
+                      but you're just a third-rate imposter.
+   Generic (dup)  7: You got that gizmo, don't you?
+                      So why can't we use guns?
+     Vs-specific  8: Kyokugen means "extreme," doesn't it?
+                      "Extreme" is what I do, civilian.
+     Vs-specific  9: !!!Clark, check out this guy's data!
+                      If my eyes don't deceive me, this guy's!!!
+     Vs-specific 10: Oh, this isn't such a tragedy.
+                      You won't die here if you lose!
+     Vs-specific 11: Oh, man! I gotta report in!
+                      You held out longer than I'd expected!!!
+     Vs-specific 12: That's all you got? Jeesh.
+                      I need some real training, so see ya.
+
+──────────────────────────────────────────────────────────────────────
+  [15] Ralf Jones (Roster ID: 0x0F)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: This tourney's a battlefield? Get real.
+                      A place with no gunfire's an amusement park!
+         Generic  1: Oh, this isn't such a tragedy.
+                      You won't die here if you lose!
+         Generic  2: Oh, man! I gotta report in!
+                      You held out longer than I'd expected!!!
+         Generic  3: That's all you got? Jeesh.
+                      I need some real training, so see ya.
+   Generic (dup)  4: This tourney's a battlefield? Get real.
+                      A place with no gunfire's an amusement park!
+   Generic (dup)  5: What organization are you from?
+                      And why are you impersonating me!!!?
+   Generic (dup)  6: You talk up quite a storm!
+                      But now everyone knows you got no clothes!
+   Generic (dup)  7: Thought those big muscles would scare me?
+                      I've seen scary, and you ain't it.
+     Vs-specific  8: This guy!!! 
+                      Has gotta be in the military database!!!
+     Vs-specific  9: Stop! Just put a sock in it!
+                      Excuses are just so lame!
+     Vs-specific 10: Your pride is what my whip sliced up!
+                      It'll take a while before you heal!
+     Vs-specific 11: I waited for you to tread in!
+                      Fools like you always do!
+     Vs-specific 12: Your angel has come for you!
+                      Me? Heaven's not my destination!
+
+──────────────────────────────────────────────────────────────────────
+  [16] Clark Still (Roster ID: 0x10)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: Stop! Just put a sock in it!
+                      Excuses are just so lame!
+         Generic  1: Your pride is what my whip sliced up!
+                      It'll take a while before you heal!
+         Generic  2: I waited for you to tread in!
+                      Fools like you always do!
+         Generic  3: Your angel has come for you!
+                      Me? Heaven's not my destination!
+   Generic (dup)  4: Commander!!!you can't fool me!
+                      It's obvious you let me win.
+   Generic (dup)  5: !!!Oh, thank goodness!!!
+                      You're not banged up as I thought!
+   Generic (dup)  6: Well, how unusual! Is it possible?
+                      Catching the likes of you off guard?
+   Generic (dup)  7: Tigers fear the whip! So, then!!!
+                      How about jumping through the ring of fire?
+     Vs-specific  8: My fans' cheers kept me going!
+                      It's the source of my power.
+     Vs-specific  9: My Psycho Power is tops.
+                      At this rate, I'm sure to win.
+     Vs-specific 10: Something wicked this way comes!!! 
+                      Man, did you shower this week?
+     Vs-specific 11: Master, Bao, and Kaoru!!! 
+                      I owe this victory all to you...
+     Vs-specific 12: My fans' cheers kept me going!
+                      It's the source of my power.
+
+──────────────────────────────────────────────────────────────────────
+  [17] Athena Asamiya (Roster ID: 0x12)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: My Psycho Power is tops.
+                      At this rate, I'm sure to win.
+         Generic  1: Something wicked this way comes!!! 
+                      Man, did you shower this week?
+         Generic  2: Master, Bao, and Kaoru!!! 
+                      I owe this victory all to you...
+         Generic  3: I'm really against this! I know I'm busy,
+                      but how could my agency hire a mimic?.
+   Generic (dup)  4: Oh, for crying out loud, Kensou.
+                      A year of training did you no good.
+   Generic (dup)  5: Oh, don't cry, Momo!!! I'm sorry!
+                      You're a toughy-wuffy wittle girl.
+   Generic (dup)  6: You bear a painful destiny!
+                      So, I'll sing you a song!!!just for you.
+   Generic (dup)  7: I knew that's all you had.
+                      Now you know the new Kensou's ability.
+     Vs-specific  8: I'm sorry for losing it!
+                      Here's a curry bun! I don't need it!
+     Vs-specific  9: I won't let up, not even one round! This year,
+                      I'm showing Athena what I'm really made of.
+     Vs-specific 10: The fruits of my training labors!!! 
+                      I'm not even winded!
+     Vs-specific 11: I knew that's all you had.
+                      Now you know the new Kensou's ability.
+     Vs-specific 12: I'm sorry for losing it!
+                      Here's a curry bun! I don't need it!
+
+──────────────────────────────────────────────────────────────────────
+  [18] Kensou (Roster ID: 0x13)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: I won't let up, not even one round! This year,
+                      I'm showing Athena what I'm really made of.
+         Generic  1: The fruits of my training labors!!! 
+                      I'm not even winded!
+         Generic  2: It can't be that bad, Athena!
+                      I did take it easy on you!
+         Generic  3: I'm begging you, Momo! Don't cry!
+                      ~What'll I do? Athena's gonna kill me!!!*
+   Generic (dup)  4: My Psycho Powers come and go, so buck up.
+                      You'll shoot fire some day!!!Maybe!
+   Generic (dup)  5: You are one laconic sod, aren't you?
+                      You'll never get any chicks that way.
+   Generic (dup)  6: Eh, heh, heh! Surprised?
+                      They call that "capoera," you know?
+   Generic (dup)  7: Did it hurt?
+                      !!!I'm so verry, werry sorry.
+     Vs-specific  8: I get hungry when I work out.
+                      Athena, where's my lunch box?
+     Vs-specific  9: Momoko's no kiddelly diddelly doo.
+     Vs-specific 10: Eh, heh, heh! Surprised?
+                      They call that "capoera," you know?
+     Vs-specific 11: Did it hurt?
+                      !!!I'm so verry, werry sorry.
+     Vs-specific 12: I get hungry when I work out.
+                      Athena, where's my lunch box?
+
+──────────────────────────────────────────────────────────────────────
+  [19] Momoko (Roster ID: 0x14)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: Momoko's no kiddelly diddelly doo.
+         Generic  1: !!!Sniff, sniff!
+                      Waaagh. Kensou hit me.
+         Generic  2: Wow. You're a cute ducky.
+                      Hey, let me touch that, too, OK?
+         Generic  3: Wow. I hope I can get a pair of those.
+   Generic (dup)  4: Yippee....
+                      I beat Athena....
+   Generic (dup)  5: Bummer! Such wild swings against a boxer!!! 
+                      It's like saying, Beat me senseless, please.
+   Generic (dup)  6: I don't need a bazooka to kill a fly!
+                      One punch to a vital zone! And it's over.
+   Generic (dup)  7: Stepping in after a one-two punch!!! 
+                      a knob could counter that. Invention. Use it.
+     Vs-specific  8: I don't need victory champagne!
+                      Give me a beer! And make it ice cold...
+     Vs-specific  9: Bummer! Such wild swings against a boxer!!! 
+                      It's like saying, Beat me senseless, please.
+     Vs-specific 10: I don't need a bazooka to kill a fly!
+                      One punch to a vital zone! And it's over.
+     Vs-specific 11: Stepping in after a one-two punch!!! 
+                      a knob could counter that. Invention. Use it.
+     Vs-specific 12: I don't need victory champagne!
+                      Give me a beer! And make it ice cold...
+
+──────────────────────────────────────────────────────────────────────
+  [20] Vanessa (Roster ID: 0x15)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: You're still a greenhorn, aren't you?
+                      Get more experience, kiddo.
+         Generic  1: Owie-ow-ow!!! You're one tough cookie.
+                      Somebody should tenderize your hide.
+         Generic  2: You threw me for a loop! 
+                      You, young lady, are no kid.
+         Generic  3: You need to work on your defense,
+                      or you'll end up ground beef.
+   Generic (dup)  4: You've got no skill to your attacks!
+                      You need to read the game, like chess.
+   Generic (dup)  5: Are you fighting to win?
+                      Or are you satisfied hearing, "good match?"
+   Generic (dup)  6: Anton, we're going home.
+   Generic (dup)  7: I'd hang it up, buddy!
+                      Or go back to the drawing board!
+     Vs-specific  8: You've got no skill to your attacks!
+                      You need to read the game, like chess.
+     Vs-specific  9: Are you fighting to win?
+                      Or are you satisfied hearing, "good match?"
+     Vs-specific 10: Anton, we're going home.
+     Vs-specific 11: I'd hang it up, buddy!
+                      Or go back to the drawing board!
+     Vs-specific 12: !!!What happened to you, Terry?
+                      You know I hate seeing you like this!!!
+
+──────────────────────────────────────────────────────────────────────
+  [21] Blue Mary (Roster ID: 0x16)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: I'm sorry for kicking your behind!
+                      !!!But the beer is on me!
+         Generic  1: Looks like your repertoire's run out!
+                      You can't use the same tricks every year, eh?
+         Generic  2: Try to overpower me with your size?
+                      It's not what you have but how you use it.
+         Generic  3: Want me to lend you my sombrero?
+                      Just the right size to hide your face, loser.
+   Generic (dup)  4: So you're already through? In Mexico,
+                      the battles are mucho tougher than this.
+   Generic (dup)  5: Come to Mexico if you get the chance!
+                      I got tequila that'll put hair on your chest.
+   Generic (dup)  6: You got some real talent there!
+                      You got a real heel for battle! For sure.
+   Generic (dup)  7: Want me to lend you my sombrero?
+                      Just the right size to hide your face, loser.
+     Vs-specific  8: So you're already through? In Mexico,
+                      the battles are mucho tougher than this.
+     Vs-specific  9: Come to Mexico if you get the chance!
+                      I got tequila that'll put hair on your chest.
+     Vs-specific 10: You got some real talent there!
+                      You got a real heel for battle! For sure.
+     Vs-specific 11: You act like a man! I've seen a man!
+                      And you, sir, are no man, punk kid.
+     Vs-specific 12: You may not want to hear this,
+                      but you need to lighten up, OK?
+
+──────────────────────────────────────────────────────────────────────
+  [22] Ramon (Roster ID: 0x17)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: I'm calling in my debts! Have you forgot?
+                      "You, me, Mexico, Tey-keee-la?."
+         Generic  1: This is hard to say, but!!! 
+                      !!!You were tougher then than now!
+         Generic  2: OK...
+                      That's a wrap!
+         Generic  3: I guess this year like last
+                      it's all up to little ol' me, Malin....
+   Generic (dup)  4: Oh, what a snooze fest.
+                      I'm telling you you're way too weak.
+   Generic (dup)  5: And the winner is!!! 
+                      the mighty babe, Malin....
+   Generic (dup)  6: OK...
+                      That's a wrap!
+   Generic (dup)  7: I guess this year like last
+                      it's all up to little ol' me, Malin....
+     Vs-specific  8: Oh, what a snooze fest.
+                      I'm telling you you're way too weak.
+     Vs-specific  9: And the winner is!!! 
+                      the mighty babe, Malin....
+     Vs-specific 10: I've got my problems, too!
+                      Don't hold this against me!...
+     Vs-specific 11: That hakama is so cool!
+                      I wish I had a body for Japanese clothes!
+     Vs-specific 12: You need to get your sister in line.
+
+──────────────────────────────────────────────────────────────────────
+  [23] Malin (Roster ID: 0x18)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: Don't call me a cheater.
+                      You just don't get it, do you?.
+         Generic  1: I gave all I got.
+                      A great victory for the Todoh Way.
+         Generic  2: The honor of the Todoh School is in my hands,
+                      me, Kasumi, daughter of Ryuhaku.
+         Generic  3: Now I'll have you tell me.
+                      Where's my father.
+   Generic (dup)  4: I read you like an airport novel.
+                      The Way of Todoh is the way to insight.
+   Generic (dup)  5: I gave all I got.
+                      A great victory for the Todoh Way.
+   Generic (dup)  6: The honor of the Todoh School is in my hands,
+                      me, Kasumi, daughter of Ryuhaku.
+   Generic (dup)  7: Now I'll have you tell me.
+                      Where's my father.
+     Vs-specific  8: I read you like an airport novel.
+                      The Way of Todoh is the way to insight.
+     Vs-specific  9: Y-You, could you be!!! 
+                      my father's love child?.
+     Vs-specific 10: Kyokugen Karate? Kasumi Todoh's terminated it.
+     Vs-specific 11: Your moves are an insult to Kyokugen.
+                      Bring me the real thing.
+     Vs-specific 12: The Way of Kisaragi, impressive.
+                      Let's destroy Kyokugen together, shall we?
+
+──────────────────────────────────────────────────────────────────────
+  [24] Kasumi Todoh (Roster ID: 0x19)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: It was a long wait!!! 
+                      But the time for the Way of Kisaragi has come.
+         Generic  1: In this big, wide world,
+                      nothing equals the Way of Kisaragi.
+         Generic  2: I am a ninja!
+                      I have no pity for losers.
+         Generic  3: Slaughter is the way of the ninja.
+                      Between Asura and men, the victor is clear.
+   Generic (dup)  4: It was a long wait!!! 
+                      But the time for the Way of Kisaragi has come.
+   Generic (dup)  5: In this big, wide world,
+                      nothing equals the Way of Kisaragi.
+   Generic (dup)  6: I am a ninja!
+                      I have no pity for losers.
+   Generic (dup)  7: Slaughter is the way of the ninja.
+                      Between Asura and men, the victor is clear.
+     Vs-specific  8: Your skill at impersonation's impressive!
+                      Pursue it no more! Be gone.
+     Vs-specific  9: Ryo Sakazaki, teacher of Kyokugen Karate.
+                      Eiji Kisaragi shall sing your requiem.
+     Vs-specific 10: Don't worry! Beating someone like you,
+                      doesn't mean I've defeated the Kyokugen!
+     Vs-specific 11: From bouncer to Kyokugen cuddle bunny?
+                      Fighters without pride are fighters not.
+     Vs-specific 12: My arm's flames still rage!!! 
+                      That means you need more cookin'.
+
+──────────────────────────────────────────────────────────────────────
+  [25] Eiji Kisaragi (Roster ID: 0x1A)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: I have no more time for you!
+                      Train with some other chump!
+         Generic  1: What a waste of time!!! 
+                      Take a hike, loser!
+         Generic  2: Get serious!!! 
+                      Are you through already?
+         Generic  3: My arm's flames still rage!!! 
+                      That means you need more cookin'.
+   Generic (dup)  4: I have no more time for you!
+                      Train with some other chump!
+   Generic (dup)  5: What a waste of time!!! 
+                      Take a hike, loser!
+   Generic (dup)  6: Get serious!!! 
+                      Are you through already?
+   Generic (dup)  7: Hey!!! 
+                      How ya doin'?
+     Vs-specific  8: !!!Don't knock yourself out.
+     Vs-specific  9: Before you butt into other's business,
+                      you should worry about your own upkeep!
+     Vs-specific 10: Can't you do something
+                      about that screeching voice of yours?
+     Vs-specific 11: Are you cold? Are you OK?
+                      !!!I'm ever so sorry!
+     Vs-specific 12: Yup, that's all she wrote!
+                      Diana, what is my prize?
+
+──────────────────────────────────────────────────────────────────────
+  [26] K' (Roster ID: 0x1B)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: If you would have said, "I give," then I would 
+                      have stopped before this carnage had taken place!
+         Generic  1: Looks like my job's through, huh?
+                      Well, toodles...
+         Generic  2: Are you cold? Are you OK?
+                      !!!I'm ever so sorry!
+         Generic  3: Yup, that's all she wrote!
+                      Diana, what is my prize?
+   Generic (dup)  4: If you would have said, "I give," then I would 
+                      have stopped before this carnage had taken place!
+   Generic (dup)  5: Looks like my job's through, huh?
+                      Well, toodles...
+   Generic (dup)  6: You're so sweet, Sala!
+                      I love you.
+   Generic (dup)  7: Oooh!!! 
+                      You're kinder than I thought!
+     Vs-specific  8: Why you. I hate fire.
+                      I really, really, really hate it.
+     Vs-specific  9: !!!Hmm, you look like Foxy!
+                      But Foxy's way tougher than you!
+     Vs-specific 10: Database update complete!
+                      Thank you for your cooperation!
+     Vs-specific 11: I've tuned up for this day!
+                      I'm in tip-top condition!
+     Vs-specific 12: I guess it's time for a tune-up!
+                      A decimal off, and I'm toast.
+
+──────────────────────────────────────────────────────────────────────
+  [27] Kula Diamond (Roster ID: 0x1C)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: All systems normal!
+                      I guess this was my combo move test!
+         Generic  1: Database update complete!
+                      Thank you for your cooperation!
+         Generic  2: I've tuned up for this day!
+                      I'm in tip-top condition!
+         Generic  3: I guess it's time for a tune-up!
+                      A decimal off, and I'm toast.
+   Generic (dup)  4: All systems normal!
+                      I guess this was my combo move test!
+   Generic (dup)  5: You must be joking.
+                      Is this another model of me?
+   Generic (dup)  6: You have numerous un-cataloged moves!
+                      Got caught off guard! Not enough analysis!
+   Generic (dup)  7: Hey, what's the deal, partner?
+     Vs-specific  8: You're pretty spunky!
+                      Care to try again, little girl?
+     Vs-specific  9: Out of my way, punk. You make me sick,so you'll
+                      get no mercy from me.
+     Vs-specific 10: Do you plan to grovel your whole life?
+                      Show a little backbone, will you?
+     Vs-specific 11: You lack devotion! Steady effort is what
+                      counts. Me? I'm the exception to the rule.
+     Vs-specific 12: Getting up again, I admire your spunk!
+                      But, you've already lost!
+
+──────────────────────────────────────────────────────────────────────
+  [28] Maxima (Roster ID: 0x1D)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: Out of my way, punk. You make me sick,so you'll
+                      get no mercy from me.
+         Generic  1: Do you plan to grovel your whole life?
+                      Show a little backbone, will you?
+         Generic  2: You lack devotion! Steady effort is what
+                      counts. Me? I'm the exception to the rule.
+         Generic  3: Getting up again, I admire your spunk!
+                      But, you've already lost!
+   Generic (dup)  4: Just how many clones of me are left?
+                      I could make a baseball team out of me.
+   Generic (dup)  5: You don't think it's over yet, do you?
+                      I'm not into tormenting losers--but you I will!
+   Generic (dup)  6: I must incinerate you completely!
+                      Flammable trash is the world's trash.
+   Generic (dup)  7: What gives?.
+                      Where has that old spirit gone?.
+     Vs-specific  8: Fear the flame.
+                      Fear it as a sacrificial lamb does.
+     Vs-specific  9: Rejoice! I'll give you an encore.
+                      I'll scorch you to your marrow.
+     Vs-specific 10: You are nothing to me!
+                      I have but a single enemy!!!
+     Vs-specific 11: Are you just going to writhe like that?
+                      You're one pathetic piece of work.
+     Vs-specific 12: Fear the flame.
+                      Fear it as a sacrificial lamb does.
+
+──────────────────────────────────────────────────────────────────────
+  [29] Kyo Kusanagi (Roster ID: 0x1E)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: Rejoice! I'll give you an encore.
+                      I'll scorch you to your marrow.
+         Generic  1: You are nothing to me!
+                      I have but a single enemy!!!
+         Generic  2: Are you just going to writhe like that?
+                      You're one pathetic piece of work.
+         Generic  3: I'll rip off that phony hide of yours.
+   Generic (dup)  4: Still plan to hover around me?
+                      I burn priggish bugs like you.
+   Generic (dup)  5: I don't know anything about Kagura!
+                      My only plan is to annihilate you!
+   Generic (dup)  6: And you call yourself a real fighter?
+                      Pathetic clown! No your shame.
+   Generic (dup)  7: Flame. I shot flame, didn't I?
+                      Hey, there, pal! Wake up.
+     Vs-specific  8: I did it, Mr! Kusanagi.
+                      Shingo Yabuki has triumphed.
+     Vs-specific  9: That was one boss battle.
+                      I'm on my way to Victory Town.
+     Vs-specific 10: Awesome. I really do have talent, don't I?
+                      This power, Mr! Kusanagi--dare I think it?
+     Vs-specific 11: Flame. I shot flame, didn't I?
+                      Hey, there, pal! Wake up.
+     Vs-specific 12: I did it, Mr! Kusanagi.
+                      Shingo Yabuki has triumphed.
+
+──────────────────────────────────────────────────────────────────────
+  [30] Iori Yagami (Roster ID: 0x1F)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: That was one boss battle.
+                      I'm on my way to Victory Town.
+         Generic  1: Awesome. I really do have talent, don't I?
+                      This power, Mr! Kusanagi--dare I think it?
+         Generic  2: Wheez, hack!!!OK!
+                      Go get me some chow mein bread.
+         Generic  3: One more match, Mr! Kusanagi!
+                      !!!Mr! Kusanagi?
+   Generic (dup)  4: You're kind of stuck on yourself, huh?
+                      But real people should show a little humility.
+   Generic (dup)  5: If I were a cyborg, I could shoot flames!!! 
+                      J-Just kidding, OK?.
+   Generic (dup)  6: I'm sorry,
+                      I don't have time for weenies like you!
+   Generic (dup)  7: The reason for victory doesn't matter!
+                      The strong win, and that's it.
+     Vs-specific  8: A sense of accomplishment?
+                      You gotta be joking.
+     Vs-specific  9: Care to get out of my way?
+                      !!!Much obliged! NOT.
+     Vs-specific 10: I'm sorry,
+                      I don't have time for weenies like you!
+     Vs-specific 11: The reason for victory doesn't matter!
+                      The strong win, and that's it.
+     Vs-specific 12: A sense of accomplishment?
+                      You gotta be joking.
+
+──────────────────────────────────────────────────────────────────────
+  [31] Shingo Yabuki (Roster ID: 0x20)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: Care to get out of my way?
+                      !!!Much obliged! NOT.
+         Generic  1: Oh, it's you again?
+                      You know you can't beat me, don't you?
+         Generic  2: Hey, weren't you much older?
+                      You weren't? Is that so?
+         Generic  3: Ancient martial arts? Aikido?
+                      It's all old hat to me!!!Humbug.
+   Generic (dup)  4: How much will I get for beating you?
+                      Oh, don't act like the tragic hero!
+   Generic (dup)  5: That's the Fist of Fu-Un.
+                      The world's mightiest mode of combat.
+   Generic (dup)  6: Father, I've won yet again!
+                      KOF's the ultimate training ground.
+   Generic (dup)  7: The name's Sho Hayate.
+                      People call me the Funky Fu-Un Kid.
+     Vs-specific  8: What an awesome tournament.
+                      It's on par with the Beast God Battlefest.
+     Vs-specific  9: That's the Fist of Fu-Un.
+                      The world's mightiest mode of combat.
+     Vs-specific 10: Father, I've won yet again!
+                      KOF's the ultimate training ground.
+     Vs-specific 11: The name's Sho Hayate.
+                      People call me the Funky Fu-Un Kid.
+     Vs-specific 12: What an awesome tournament.
+                      It's on par with the Beast God Battlefest.
+
+──────────────────────────────────────────────────────────────────────
+  [32] Gai Tendo (Roster ID: 0x21)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: You're a poor substitute
+                      for the real Fist of Fu-Un.
+         Generic  1: This is the end of JAGA!
+                      Do some good and die!
+         Generic  2: You're one tough fellow. This could be
+                      the beginning of a beautiful friendship!
+         Generic  3: Hmm! A boomerang stops the whip!!! 
+                      I've invented a new Fu-Un move! Thanks.
+   Generic (dup)  4: There are manners for fighting, too!
+                      Those who do not fall gracefully, die.
+   Generic (dup)  5: What a disgraceful way to lose!
+                      I pity fools like you!!!
+   Generic (dup)  6: So it's defeat for you, is it?
+                      Someday I must meet a similar fate!!!
+   Generic (dup)  7: I wish you had given it your all!
+                      I hate it when people game me.
+     Vs-specific  8: There are manners for fighting, too!
+                      Those who do not fall gracefully, die.
+     Vs-specific  9: What a disgraceful way to lose!
+                      I pity fools like you!!!
+     Vs-specific 10: So it's defeat for you, is it?
+                      Someday I must meet a similar fate!!!
+     Vs-specific 11: I wish you had given it your all!
+                      I hate it when people game me.
+     Vs-specific 12: A guy like this!!!That's it?
+                      You've lost it, father.
+
+──────────────────────────────────────────────────────────────────────
+  [33] Hayate (Roster ID: 0x22)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: !!!What an ugly mug you have.
+                      That's why I hate commoners.
+         Generic  1: You will not fool me.
+                      I am!!!what I am.
+         Generic  2: I see, a lone wolf!!!?
+                      Your fangs and talons are real!
+         Generic  3: Eunuch!!!
+   Generic (dup)  4: Idiots!!!
+   Generic (dup)  5: Blockhead!!!
+   Generic (dup)  6: You're not fit for slaughter!!!
+   Generic (dup)  7: Eunuch!!!
+     Vs-specific  8: Idiots!!!
+     Vs-specific  9: Blockhead!!!
+     Vs-specific 10: You're not fit for slaughter!!!
+     Vs-specific 11: Your own flames fried you!!!
+     Vs-specific 12: Your fierce flames satisfy me!!!
+
+──────────────────────────────────────────────────────────────────────
+  [34] Adel Bernstein (Roster ID: 0x23)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: You're the assassin Oswald, are you!!!?
+         Generic  1: Silly sap!!!
+         Generic  2: Hoo, hoo!!!I!!!am Jazu!!! 
+                      You, here!!!Die now.
+         Generic  3: Hoo, hoo!!!Weak!!! 
+                      Your arm!!!breaks like!!!twig!
+   Generic (dup)  4: Hoo, hoo!!!It's over!!! 
+                      Hell!!!awaits you!!!
+   Generic (dup)  5: Does it hurt!!!? 
+                      Hoo, hoo, hoo!!!
+   Generic (dup)  6: Hoo, hoo!!!I!!!am Jazu!!! 
+                      You, here!!!Die now.
+   Generic (dup)  7: Hoo, hoo!!!Weak!!! 
+                      Your arm!!!breaks like!!!twig!
+     Vs-specific  8: Hoo, hoo!!!It's over!!! 
+                      Hell!!!awaits you!!!
+     Vs-specific  9: Does it hurt!!!? 
+                      Hoo, hoo, hoo!!!
+     Vs-specific 10: Is this Gozu and Mezu's!!! 
+                      handiwork!!!then?
+     Vs-specific 11: This is not!!!the Assassin Way of JAGA!!! 
+                      Well, then!!!So be it!!! Hoo, hoo, hoo!
+     Vs-specific 12: Hoo, hoo, hoo! You have pluck!!! 
+                      All the more reason to kill you!!!
+
+──────────────────────────────────────────────────────────────────────
+  [35] Silber (Roster ID: 0x24)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: Hoo!!!Hoo! You know!!!the name JAGA!
+                      I will kill you quick!!!Hoo, hoo, hoo!
+         Generic  1: "Warfare is deception!"
+                      The deceived are at fault! Dolt.
+         Generic  2: "Step on any end of a snake and perish!"
+                      There is no chink in my armor.
+         Generic  3: Shall I gouge out your eyes!!!? 
+                      What's that? I can't hear you.
+   Generic (dup)  4: I won't kill you right away!!!
+                      I'll whittle you down from your fingertips.
+   Generic (dup)  5: "Warfare is deception!"
+                      The deceived are at fault! Dolt.
+   Generic (dup)  6: "Step on any end of a snake and perish!"
+                      There is no chink in my armor.
+   Generic (dup)  7: Shall I gouge out your eyes!!!? 
+                      What's that? I can't hear you.
+     Vs-specific  8: I won't kill you right away!!!
+                      I'll whittle you down from your fingertips.
+     Vs-specific  9: !!!Tsh.
+     Vs-specific 10: I've no fealty toward the Orochi,
+                      but you living would cramp my style.
+     Vs-specific 11: The possibilities people hold!!! 
+                      It's almost!!!encouraging.
+     Vs-specific 12: Half naked and bare-fisted?
+                      Have you guys gone bonkers, or what?
+
+──────────────────────────────────────────────────────────────────────
+  [36] Jyazu (Roster ID: 0x25)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: You're a lost little fool!
+                      Your time to repent is gone! Die.
+         Generic  1: Old man!!! You're rolling home
+                      days have come to an end right now.
+         Generic  2: You craved a strong opponent, right?
+                      You can die satisfied then!
+         Generic  3: Branctorche! Manipulator of the light!!! 
+                      But alone, in the end, it's lights out for you.
+   Generic (dup)  4: Oh, ho. I thought the only remaining
+                      Flying Brigand was, ah, what's his name?
+   Generic (dup)  5: You've got one bad attitude!
+                      I just may be able to use you!
+   Generic (dup)  6: Oh, I grow sad!
+                      You're nothing but a sham!
+   Generic (dup)  7: Justice this, justice that!!! 
+                      You chatter like a harpy.
+     Vs-specific  8: You can dance that weird step of yours
+                      in the great beyond from now on!
+     Vs-specific  9: So this is Kyokugen Karate?
+                      No wonder your gym's in dire straits!
+     Vs-specific 10: Can't discern progress from mere aping?
+                      You really know how to disappoint!
+     Vs-specific 11: Relax! All humans are bound
+                      to be dropped into Naraku!
+     Vs-specific 12: This's what thrill-seeking gets you!
+                      Your fate awaits you in hell!
+
+──────────────────────────────────────────────────────────────────────
+  [37] Shion (Roster ID: 0x26)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: You thought you were the hero?
+                      Now you know, don't you? Take a bow, clown.
+         Generic  1: What's the problem?
+                      Hear the kid's crying? Kyah, kyah, kyah.
+         Generic  2: I know you've been spying on me!
+                      I played you for suckers! It was so easy.
+         Generic  3: Kyah, kyah! How goes the investigation?
+                      It'll be over soon! A long rest awaits!
+   Generic (dup)  4: Guess you should've led a quieter life!
+                      Well, it's too late now, tootsie.
+   Generic (dup)  5: Sorry, honey, this ain't show biz!
+                      Nothing's coming up roses here!
+   Generic (dup)  6: You seem to have an intriguing power,
+                      what happened to it!!!?
+   Generic (dup)  7: First time you've had a regret?
+                      Reflect on this first and last time!
+     Vs-specific  8: If you want to be a secret agent,
+                      I'd dress down a little, toots.
+     Vs-specific  9: Your passion for your work is admirable,
+                      but you're in too deep this time!
+     Vs-specific 10: Sorry you won't die in the ring!
+                      Whoo, hoo, hoo!
+     Vs-specific 11: Only humans can be mesmerized
+                      by all your jumping around!
+     Vs-specific 12: Ancient martial arts?
+                      Why do you insist on stagnancy?
+
+──────────────────────────────────────────────────────────────────────
+  [38] Magaki (Roster ID: 0x27)
+──────────────────────────────────────────────────────────────────────
+         Generic  0: You're kind of a show-off for a ninja!
+                      I hope dying by my hands satisfies you!
+         Generic  1: Your hard life ends here, now!
+                      Pray now! If you have a god to pray to!
+         Generic  2: Another relic of NESTS!
+                      How many of you are left!!!?
+         Generic  3: Think you've transcended humanity?
+                      Guess again, cyber freak!!!.
+   Generic (dup)  4: Seems only your brand is popular!
+                      The Way of Kusanagi!!!what a letdown.
+   Generic (dup)  5: !!!How could this be?
+                      Why don't you use your Orochi power?.
+   Generic (dup)  6: My, oh, my!!!just what does
+                      this kid have up his sleeves?
+   Generic (dup)  7: A synchronistic fighting style?
+                      Amateur of all, master of none, right?
+     Vs-specific  8: What a unique fighting style!
+                      Yes, quite unique! Koo, hah, hah, hah.
+     Vs-specific  9: What amazing, innate ability!!!
+     Vs-specific 10: Your JAGA Assassin Method intrigues me!
+     Vs-specific 11: A human who seeks transcendence!!! 
+                      You're an interesting piece of work!
+     Vs-specific 12: THANK YOU FOR PLAYING.  GAME ENDED DUE
+                      TO LIMIT ON CONSECUTIVE MATCH WINS!
+
+======================================================================
+Decoding complete: 507 strings decoded.

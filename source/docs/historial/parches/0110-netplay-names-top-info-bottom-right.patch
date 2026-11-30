@@ -1,0 +1,284 @@
+diff -ruN a/render/include/dream/render/input_menu.h b/render/include/dream/render/input_menu.h
+--- a/render/include/dream/render/input_menu.h	2026-11-28 19:24:33.917959950 -0300
++++ b/render/include/dream/render/input_menu.h	2026-11-28 19:25:20.584763971 -0300
+@@ -133,7 +133,7 @@
+     unsigned net_window = 6;         // rollback maximo en cuadros, 4..8 (lo decide el anfitrion)
+     std::vector<std::string> net_recent;  // ultimas IPs a las que se unio (hasta 5, la mas nueva primero)
+     std::vector<std::string> net_recent_names;  // nombre del rival de cada IP reciente (puede ir vacio)
+-    // Nombre del jugador en red (fase 9.4): hasta 12 caracteres A-Z 0-9 espacio - . (boot_main pone
++    // Nombre del jugador en red (fase 9.4): hasta 24 caracteres A-Z 0-9 espacio - . | (boot_main pone
+     // el del PC si esta vacio).
+     std::string net_name;
+ };
+diff -ruN a/render/src/input_menu.cpp b/render/src/input_menu.cpp
+--- a/render/src/input_menu.cpp	2026-11-28 19:24:33.911643527 -0300
++++ b/render/src/input_menu.cpp	2026-11-28 19:25:20.584135002 -0300
+@@ -324,12 +324,12 @@
+ constexpr char kIpChars[] = "0123456789. ";
+ constexpr int kIpCount = 12;
+ // NAME: espacio primero (borra), letras, numeros, guion y punto.
+-constexpr char kNameChars[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.";
++constexpr char kNameChars[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.|";
+ constexpr int kNameCount = static_cast<int>(sizeof kNameChars) - 1;
+-constexpr std::size_t kNameMax = 12;
++constexpr std::size_t kNameMax = 24;  // fase 9.4b (antes 12)
+ bool name_char(char& c) {
+     if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+-    return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '-' || c == '.';
++    return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '-' || c == '.' || c == '|';
+ }
+ }  // namespace
+ 
+@@ -810,13 +810,18 @@
+                     std::string name;
+                     for (char c : f.name) {
+                         if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+-                        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == ' ') name += c;
+-                        if (name.size() >= 16) break;
++                        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == ' ' || c == '.' ||
++                            c == '|')
++                            name += c;
++                        if (name.size() >= 24) break;
+                     }
+                     if (name.empty()) name = "KOF XI";
+-                    if (name.size() > 12) name = name.substr(0, 12);
+-                    // La IP se ve siempre: dos jugadores pueden llamarse igual.
+-                    row(kNetFound0 + static_cast<int>(i), name, f.compatible ? f.address : f.address + " OTHER VERSION");
++                    // La IP se ve siempre: dos jugadores pueden llamarse igual. Nombres largos se acortan
++                    // para que la fila quepa en la tarjeta.
++                    const std::size_t room = f.compatible ? 20 : 12;
++                    if (name.size() > room) name = name.substr(0, room);
++                    while (!name.empty() && name.back() == ' ') name.pop_back();
++                    row(kNetFound0 + static_cast<int>(i), name, f.compatible ? f.address : f.address + " OTHER VER");
+                 }
+                 const bool editing = row_ >= 0 && row_ < row_count && rows[static_cast<std::size_t>(row_)] == kNetAddressRow;
+                 std::string shown;
+@@ -833,7 +838,9 @@
+                 row(kNetAddressRow, "HOST IP", shown);
+                 if (!settings_.net_recent.empty()) {
+                     const std::size_t r = std::min(recent_, settings_.net_recent.size() - 1);
+-                    const std::string who = r < settings_.net_recent_names.size() ? settings_.net_recent_names[r] : std::string();
++                    std::string who = r < settings_.net_recent_names.size() ? settings_.net_recent_names[r] : std::string();
++                    if (who.size() > 10) who = who.substr(0, 10);  // la IP completa siempre cabe
++                    while (!who.empty() && who.back() == ' ') who.pop_back();
+                     row(kNetRecentRow, "RECENT", "< " + (who.empty() ? std::string() : who + " ") + settings_.net_recent[r] + " >");
+                 }
+             } else {
+diff -ruN a/render/src/overlay.cpp b/render/src/overlay.cpp
+--- a/render/src/overlay.cpp	2026-11-28 19:24:33.913723959 -0300
++++ b/render/src/overlay.cpp	2026-11-28 19:25:20.583595047 -0300
+@@ -68,6 +68,8 @@
+     {'X', {"#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#"}},
+     {'Y', {"#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."}},
+     {'Z', {"#####", "....#", "...#.", "..#..", ".#...", "#....", "#####"}},
++    // Barra para los nombres de jugador "EQUIPO | NOMBRE" (kofxi, fase 9.4b).
++    {'|', {"..#..", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."}},
+ };
+ 
+ const Glyph* find_glyph(char c) {
+diff -ruN a/render/src/vk/window.cpp b/render/src/vk/window.cpp
+--- a/render/src/vk/window.cpp	2026-11-28 19:24:33.915798150 -0300
++++ b/render/src/vk/window.cpp	2026-11-28 19:25:43.497165572 -0300
+@@ -532,9 +532,9 @@
+                 // (el menu filtra segun la fila); '\x16' adelante avisa que reemplace lo escrito.
+                 if (char* clip = SDL_GetClipboardText()) {
+                     std::string got;
+-                    for (const char* c = clip; *c && got.size() < 21; ++c)
++                    for (const char* c = clip; *c && got.size() < 24; ++c)
+                         if ((*c >= '0' && *c <= '9') || (*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') ||
+-                            *c == '.' || *c == ':' || *c == '-' || *c == ' ')
++                            *c == '.' || *c == ':' || *c == '-' || *c == ' ' || *c == '|')
+                             got += *c;
+                     SDL_free(clip);
+                     if (!got.empty()) typed_ += '\x16' + got;
+@@ -553,6 +553,8 @@
+                 typed_ += static_cast<char>('A' + (k - SDLK_A));
+             else if (k == SDLK_SPACE) typed_ += ' ';
+             else if (k == SDLK_MINUS || k == SDLK_KP_MINUS) typed_ += '-';
++            // '|' para "EQUIPO | NOMBRE": tecla propia (latinoamericano, a la izquierda del 1) o Mayus+\\.
++            else if (k == SDLK_PIPE || (k == SDLK_BACKSLASH && (ev.key.mod & SDL_KMOD_SHIFT))) typed_ += '|';
+         }
+ #ifdef KOFXI_WINDOWS_UI
+         if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-28 19:24:33.920273405 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-28 21:15:25.930483200 -0300
+@@ -1634,7 +1634,11 @@
+         const unsigned s = std::max(2u, 2u * (w / kGuestWidth));
+         const int line = static_cast<int>(dream::render::text_height(s)) + static_cast<int>(2 * s);
+         const int rows = 1 + (detail.empty() ? 0 : 1) + (hint.empty() ? 0 : 1);
+-        unsigned tw = dream::render::text_width(title, s + s / 2);
++        // Titulo grande; si no cabe (nombre largo: "SDX | LETRAM CHI MARTEL CLOSED THE GAME") va al tamano
++        // del resto del aviso, que con 24 caracteres de nombre cabe entero.
++        unsigned ts = s + s / 2;
++        if (static_cast<int>(dream::render::text_width(title, ts)) > static_cast<int>(w) - static_cast<int>(20 * s)) ts = s;
++        unsigned tw = dream::render::text_width(title, ts);
+         tw = std::max(tw, dream::render::text_width(detail, s));
+         tw = std::max(tw, dream::render::text_width(hint, s));
+         const int bw = static_cast<int>(tw) + static_cast<int>(16 * s);
+@@ -1651,40 +1655,123 @@
+             dream::render::draw_text(px, w, w, h, x, y, t, st);
+             y += static_cast<int>(dream::render::text_height(scale)) + static_cast<int>(3 * s);
+         };
+-        centered(title, s + s / 2, band);
++        centered(title, ts, band);
+         if (!detail.empty()) centered(detail, s, dream::render::kUiWhite);
+         if (!hint.empty()) centered(hint, s, dream::render::kUiGrey);
+     }
+ 
+-    // Linea en pantalla durante la partida en red.
++    // Coordenadas del juego (640x480) a pixeles del cuadro, que puede estar a otra resolucion interna.
++    static int gx(std::uint32_t w, int x) { return static_cast<int>(static_cast<long long>(x) * w / kGuestWidth); }
++    static int gy(std::uint32_t h, int y) { return static_cast<int>(static_cast<long long>(y) * h / kGuestHeight); }
++
++    static constexpr std::uint32_t kHudRed = 0xFF5546EBu, kHudBlue = 0xFFFF8C50u;  // como los anillos P1/P2
++    static constexpr std::uint32_t kHudGrey = 0xFFBEBEBEu, kHudWhite = 0xFFFFFFFFu;
++    static constexpr std::uint32_t kHudYellow = 0xFF2DD7FFu;  // marcador
++    struct HudPiece {
++        std::string text;
++        std::uint32_t fg;
++    };
++    static int hud_width(const std::vector<HudPiece>& line, unsigned s) {
++        int tw = 0;
++        for (const auto& p : line) tw += static_cast<int>(dream::render::text_width(p.text, s));
++        return tw;
++    }
++    // Una linea con trozos de distinto color sobre una sola franja oscura.
++    static void draw_pieces(std::uint32_t* px, std::uint32_t w, std::uint32_t h, int x, int y,
++                            const std::vector<HudPiece>& line, unsigned s) {
++        const int si = static_cast<int>(s);
++        dream::render::fill_rect(px, w, w, h, x - si, y - si, hud_width(line, s) + si,
++                                 static_cast<int>(dream::render::text_height(s)) + si, 0xC0000000u);
++        for (const auto& p : line) {
++            dream::render::draw_text(px, w, w, h, x, y, p.text, dream::render::TextStyle{p.fg, 0, s});
++            x += static_cast<int>(dream::render::text_width(p.text, s));
++        }
++    }
++
++    // Linea de abajo a la derecha (fase 9.4b): FPS y datos de red en gris, entre CREDIT(S) y el anillo de
++    // poder de P2, sin tapar nada del juego. F10 la oculta; los avisos de red se ven siempre.
++    void draw_info_line(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const std::string& status,
++                        const std::string& short_status, bool status_is_stats = false, bool on_left = false,
++                        bool raised = false) {
++        const unsigned s = hud_scale(w);
++        const std::string fps = show_fps ? [&] {
++            char b[32];
++            std::snprintf(b, sizeof b, "%.0f FPS %.2fX", fps_shown, speed_shown);
++            return std::string(b);
++        }() : std::string();
++        // A la derecha entre CREDIT(S) y el anillo de P2; a la izquierda (cuando el nombre de P2 ocupa la
++        // derecha) entre el anillo de P1 y CREDIT(S).
++        const int right = on_left ? gx(w, 252) : gx(w, raised ? 634 : 590), left = on_left ? gx(w, 54) : gx(w, 356);
++        auto build = [&](const std::string& st, bool with_fps) {
++            std::vector<HudPiece> line;
++            // Con un aviso de red (rival se fue, esperando...) los FPS sobran: el juego esta detenido.
++            if (with_fps && !fps.empty() && (st.empty() || status_is_stats))
++                line.push_back({fps + (st.empty() ? "" : "   "), kHudGrey});
++            if (!st.empty()) line.push_back({st, status_is_stats ? kHudGrey : kHudWhite});
++            return line;
++        };
++        auto line = build(status, true);
++        if (right - hud_width(line, s) < left) line = build(short_status, true);
++        if (right - hud_width(line, s) < left) line = build(short_status, false);
++        if (line.empty()) return;
++        // raised: una fila mas arriba, cuando la fila de CREDIT(S) la ocupan los nombres (fuera de la pelea).
++        const int y = static_cast<int>(h) - static_cast<int>((raised ? 21 : 10) * s);
++        const int x = on_left ? left : std::max(static_cast<int>(2 * s), right - hud_width(line, s));
++        draw_pieces(px, w, h, x, y, line, s);
++    }
++
++    // Partida en red: avisos grandes, nombres bajo CHALLENGER durante la pelea y la linea de abajo.
+     void draw_net_hud(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
+         KofxiNetStatus ns;
+         if (!kofxi_net_status(ns)) return;
+         if (!menu.is_open() && !system.is_open()) draw_net_banner(px, w, h, ns);
+-        char line[128];
+-        if (ns.prefix)
+-            std::snprintf(line, sizeof line, "NETPLAY  GOING TO CHARACTER SELECT...");
+-        else if (!ns.started)
+-            std::snprintf(line, sizeof line, "NETPLAY  WAITING FOR THE OTHER PLAYER...");
+-        else if (ns.desync)
+-            std::snprintf(line, sizeof line, "NETPLAY  DESYNC DETECTED (FRAME %llu)", ns.desync_frame);
+-        else if (ns.remote_gone)
+-            std::snprintf(line, sizeof line, "NETPLAY  %s", net_gone_text(ns.remote_reason, ns.peer_name).c_str());
+-        else if (!show_fps)
+-            return;  // F10 oculta esta linea junto con el contador; los avisos de arriba se ven siempre
+-        else {
+-            // "P1 PABLO VS P2 JUAN 32MS D2 RB0": P1 siempre a la izquierda, como en la pantalla.
++        const unsigned s = hud_scale(w);
++        // Nombres (fase 9.4b): P1 bajo su CHALLENGER a la izquierda, P2 bajo el suyo a la derecha. Solo en
++        // plena pelea: en las otras pantallas esa zona tiene arte del juego.
++        // Contra la CPU (un solo lado humano) ese lado tiene puntaje y "BEAT BY" bajo CHALLENGER: su nombre
++        // baja a la fila de CREDIT(S), de su lado. El otro nombre se queda arriba (el jugador sigue en la sala).
++        // Fuera de la pelea (seleccion, orden, victoria, continuar...) los nombres van en la fila de
++        // CREDIT(S): P1 a la izquierda, P2 a la derecha; la linea de FPS y red sube una fila.
++        bool p2_low = false, info_raised = false;
++        if (ns.started && !ns.prefix && !ns.remote_gone) {
+             const char* n1 = ns.player == 1 ? ns.name : ns.peer_name;
+             const char* n2 = ns.player == 1 ? ns.peer_name : ns.name;
+-            std::snprintf(line, sizeof line, "P1 %s VS P2 %s  %uMS D%u RB%u%s", n1[0] ? n1 : "-", n2[0] ? n2 : "-",
+-                          ns.ping, ns.delay, ns.last_rollback, ns.waiting ? " WAIT" : "");
++            const int top = gy(h, 23), low = static_cast<int>(h) - static_cast<int>(10 * s);
++            // Victorias en peleas versus de esta sesion, en amarillo junto al nombre (como Flycast Dojo).
++            const std::string w1 = "  " + std::to_string(ns.wins[0]), w2 = std::to_string(ns.wins[1]) + "  ";
++            const std::vector<HudPiece> p1{{"P1 ", kHudRed}, {n1[0] ? n1 : "-", kHudWhite}, {w1, kHudYellow}};
++            const std::vector<HudPiece> p2{{w2, kHudYellow}, {std::string(n2[0] ? n2 : "-") + " ", kHudWhite}, {"P2", kHudBlue}};
++            if (ns.fighting) {
++                const bool p1_low = ns.side_mode[0] == 1 && ns.side_mode[1] != 1;
++                p2_low = ns.side_mode[1] == 1 && ns.side_mode[0] != 1;
++                draw_pieces(px, w, h, gx(w, p1_low ? 54 : 65), p1_low ? low : top, p1, s);
++                draw_pieces(px, w, h, gx(w, p2_low ? 590 : 572) - hud_width(p2, s), p2_low ? low : top, p2, s);
++            } else {
++                draw_pieces(px, w, h, gx(w, 6), low, p1, s);
++                draw_pieces(px, w, h, gx(w, 634) - hud_width(p2, s), low, p2, s);
++                info_raised = true;
++            }
+         }
+-        dream::render::TextStyle style;
+-        style.scale = hud_scale(w);
+-        const int margin = static_cast<int>(2 * style.scale);
+-        const int tw = static_cast<int>(dream::render::text_width(line, style.scale));
+-        const int y = static_cast<int>(h) - margin - static_cast<int>(dream::render::text_height(style.scale));
+-        dream::render::draw_text(px, w, w, h, static_cast<int>(w) - tw - margin, y, line, style);
++        std::string status, short_status;
++        bool stats = false;
++        if (ns.prefix) {
++            status = short_status = "NETPLAY  GOING TO CHARACTER SELECT...";
++        } else if (!ns.started) {
++            status = short_status = "NETPLAY  WAITING FOR THE OTHER PLAYER...";
++        } else if (ns.desync) {
++            status = "NETPLAY  DESYNC DETECTED (FRAME " + std::to_string(ns.desync_frame) + ")";
++            short_status = "DESYNC";
++        } else if (ns.remote_gone) {
++            status = "NETPLAY  " + net_gone_text(ns.remote_reason, ns.peer_name);
++            short_status = net_gone_text(ns.remote_reason);
++        } else if (show_fps) {
++            char line[64];
++            std::snprintf(line, sizeof line, "%uMS D%u RB%u%s", ns.ping, ns.delay, ns.last_rollback,
++                          ns.waiting ? " WAIT" : "");
++            status = short_status = line;
++            stats = true;
++        }
++        draw_info_line(px, w, h, status, short_status, stats, p2_low, info_raised);
+     }
+ 
+     // Reinicia el juego desde cero dentro de esta misma ventana (RestartRequested sube hasta main, que
+@@ -1802,13 +1889,12 @@
+ 
+     // Drawn into the frame the presenter is about to upload, so its size follows --scale and it
+     // stays the same size relative to the picture however the window is resized.
++    // Contador de FPS: abajo a la derecha (fase 9.4b; antes arriba a la izquierda tapaba CHALLENGER). En
++    // red lo dibuja draw_net_hud en la misma linea que el ping.
+     void draw_counter(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
+-        char line[64];
+-        std::snprintf(line, sizeof line, "%.0f FPS %.2fX", fps_shown, speed_shown);
+-        dream::render::TextStyle style;
+-        style.scale = hud_scale(w);
+-        const int margin = static_cast<int>(2 * style.scale);
+-        dream::render::draw_text(px, w, w, h, margin, margin, line, style);
++        KofxiNetStatus ns;
++        if (kofxi_net_status(ns)) return;
++        draw_info_line(px, w, h, std::string(), std::string());
+     }
+ 
+     // Tamano del contador y de la linea de red: un pixel de texto por pixel del juego (antes eran

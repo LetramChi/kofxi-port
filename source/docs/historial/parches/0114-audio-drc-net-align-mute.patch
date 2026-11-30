@@ -1,0 +1,129 @@
+diff -ruN a/audio/include/dream/audio/sink.h b/audio/include/dream/audio/sink.h
+--- a/audio/include/dream/audio/sink.h	2026-11-29 08:23:03.165600798 -0300
++++ b/audio/include/dream/audio/sink.h	2026-11-29 08:44:05.044332876 -0300
+@@ -72,6 +72,18 @@
+     unsigned target_queued = 2646;
+     // Tiempo del juego (muestras empujadas) en que ocurrio cada corte, para ubicarlo en un cuadro.
+     std::vector<std::uint64_t> starve_at;
++    // Ajuste fino del ritmo (fase 9.5, como el "dynamic rate control" de RetroArch): el dispositivo toca
++    // un poco mas lento (hasta 2%) cuando la cola baja del punto medio y un poco mas rapido (hasta 0.5%)
++    // cuando sube. Tapa los cuadros alargados de la red y la diferencia entre el reloj del juego y el de
++    // la tarjeta de sonido sin cortes. KOFXI_AUDIO_DRC=0 lo apaga.
++    bool drc = true;
++    double drc_ratio = 1.0, drc_min = 1.0, drc_max = 1.0;
++    std::uint64_t drc_slow_blocks = 0, drc_big_blocks = 0, drc_steady_blocks = 0;
++    // Medido solo con el sonido ya en marcha (desde 0.5 s despues de cada arranque del dispositivo):
++    // lo que pasa al volver de un tramo mudo no cuenta como juego.
++    double drc_steady_min = 1.0;
++    unsigned steady_min_queued = ~0u;
++    std::uint64_t since_resume = 0;
+     const std::string& error() const noexcept { return error_; }
+ 
+ private:
+diff -ruN a/audio/src/sdl_sink.cpp b/audio/src/sdl_sink.cpp
+--- a/audio/src/sdl_sink.cpp	2026-11-29 08:23:03.164236004 -0300
++++ b/audio/src/sdl_sink.cpp	2026-11-29 09:02:46.061569853 -0300
+@@ -3,6 +3,7 @@
+ 
+ #include <SDL3/SDL.h>
+ 
++#include <algorithm>
+ #include <cstdio>
+ #include <cstdlib>
+ 
+@@ -35,6 +36,7 @@
+         const long v = std::strtol(ms, nullptr, 10);
+         if (v >= 10 && v <= 300) target_queued = static_cast<unsigned>(v * static_cast<long>(rate) / 1000);
+     }
++    if (const char* d = std::getenv("KOFXI_AUDIO_DRC"); d && *d == '0') drc = false;
+     buffering_ = true;
+     block_.reserve(kBlockFrames * 2);
+     return true;
+@@ -90,22 +92,47 @@
+         // Mas de 250 ms sin bloques es el juego en pausa (menu F2, ventana minimizada): la cola se
+         // vacia sin que sea un corte, asi que no se cuenta.
+         const bool paused = last_block_ms_ != 0 && now_ms - last_block_ms_ > 250;
+-        if (queued == 0) {
++        if (paused) since_resume = 0;  // vuelve de una pausa: tampoco cuenta como juego en marcha
++        // SDL deja unas pocas muestras en el remuestreador cuando el ajuste de ritmo no es 1.0 (la cola
++        // queda en 7 y nunca llega a 0, pruebas 5b-5d): eso tambien es una cola vacia. Antes, al volver de un
++        // tramo mudo, el dispositivo seguia tocando sin colchon y el ajuste tardaba ~4 s en reponerlo.
++        if (queued < 64 || paused) {
+             if (!paused) {
+                 ++starved;
+                 if (starve_at.size() < 64) starve_at.push_back(pushed);
+             }
+             SDL_PauseAudioStreamDevice(stream_);
+             buffering_ = true;
+-        } else if (queued < min_queued) {
+-            min_queued = queued;
++            drc_ratio = 1.0;  // se vuelve a partir con el colchon lleno, sin ajuste heredado
++            SDL_SetAudioStreamFrequencyRatio(stream_, 1.0f);
++        } else {
++            if (queued < min_queued) min_queued = queued;
++            if (since_resume > 43 && queued < steady_min_queued) steady_min_queued = queued;
+         }
++        ++since_resume;
+     }
+     last_block_ms_ = SDL_GetTicks();
++    if (drc && !buffering_) {
++        // Punto medio: el colchon mas un bloque (donde se asienta la cola cuando todo va a ritmo).
++        const double mid = static_cast<double>(target_queued + kBlockFrames);
++        const double err = (static_cast<double>(queued) - mid) / mid;
++        const double want = 1.0 + std::clamp(err * 0.05, -0.02, 0.005);
++        drc_ratio += (want - drc_ratio) * 0.25;  // suave: unos 4 bloques (45 ms) para llegar
++        SDL_SetAudioStreamFrequencyRatio(stream_, static_cast<float>(drc_ratio));
++        drc_min = std::min(drc_min, drc_ratio);
++        drc_max = std::max(drc_max, drc_ratio);
++        if (since_resume > 43) {
++            ++drc_steady_blocks;
++            if (drc_ratio < 0.999) ++drc_slow_blocks;
++            if (drc_ratio < 0.995) ++drc_big_blocks;
++            drc_steady_min = std::min(drc_steady_min, drc_ratio);
++        }
++    }
+     flush();
+     if (buffering_ && queued_samples() >= target_queued) {
+         SDL_ResumeAudioStreamDevice(stream_);
+         buffering_ = false;
++        since_resume = 0;
+     }
+     // Diagnostic only: shows whether the queue drifts upwards (the guest producing faster than the
+     // device consumes) or oscillates around the watermark. Not an acceptance mechanism.
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-29 08:23:03.162227229 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-29 08:44:05.047414392 -0300
+@@ -76,6 +76,7 @@
+ void kofxi_net_set_host_wait(std::function<void()> fn);
+ long long kofxi_net_take_pace_debt_ns();
+ bool kofxi_net_fast_forward();
++bool kofxi_net_audio_muted();
+ // Opt-in direct fight entry, run at the vblank boundary (register_devices.cpp).
+ void kofxi_direct_entry_vblank(dream::System& sys);
+ // State hashes are sampled synchronously at the VBlank-out boundary.
+@@ -3585,7 +3586,8 @@
+             // Red: el arranque hasta la seleccion va a toda velocidad y solo dibuja 1 de cada 20 cuadros;
+             // el audio de esos cuadros sueltos llegaba a pedazos (unos 25 cortes al llegar a la
+             // seleccion en el primer arranque, pruebas 4h). Mudo hasta que empieza la partida.
+-            if (kofxi_net_fast_forward())
++            // (fase 9.5: tambien hasta que la sesion queda alineada al inicio)
++            if (kofxi_net_audio_muted())
+                 return;
+             if (aica_profile)
+                 ++arm_pcs[aica.arm.next_pc()];
+@@ -3911,6 +3913,15 @@
+                     static_cast<unsigned long long>(sink.pushed),
+                     static_cast<unsigned long long>(sink.blocks),
+                     static_cast<unsigned long long>(sink.dropped), sink.queued_samples());
++        {
++            const double steady = sink.drc_steady_blocks ? static_cast<double>(sink.drc_steady_blocks) : 1.0;
++            std::printf("audio ajuste de ritmo: %.2f%% a %+.2f%% (con el sonido en marcha: minimo %.2f%%; "
++                        "mas de 0.1%%: %.1f%% del tiempo, mas de 0.5%%: %.1f%%); cola minima en marcha %u muestras\n",
++                        (sink.drc_min - 1.0) * 100.0, (sink.drc_max - 1.0) * 100.0, (sink.drc_steady_min - 1.0) * 100.0,
++                        100.0 * static_cast<double>(sink.drc_slow_blocks) / steady,
++                        100.0 * static_cast<double>(sink.drc_big_blocks) / steady,
++                        sink.steady_min_queued == ~0u ? 0u : sink.steady_min_queued);
++        }
+         std::printf("audio cortes: %llu veces sin muestras, cola minima %u muestras (%.1f ms), colchon %u muestras (%.1f ms)\n",
+                     static_cast<unsigned long long>(sink.starved),
+                     sink.min_queued == ~0u ? 0u : sink.min_queued,

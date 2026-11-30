@@ -1,0 +1,46 @@
+# Reproducible headless build environment (Linux x86-64).
+#
+#   docker compose -f recomp/docker/compose.yaml build
+#   docker compose -f recomp/docker/compose.yaml run --rm build \
+#     bash -lc 'cmake --preset linux-x86_64-docker && \
+#     cmake --build --preset linux-x86_64-docker --target kofxi_boot --parallel 1'
+#
+# Or use recomp/scripts/docker-build.sh, which does both.
+#
+# `run` ejecuta el binario DENTRO del contenedor, con el repo montado en /work. El binario
+# lleva grabada la ruta de ROMs /work/recomp/../decrypted, que solo existe ahí; ejecutarlo en el
+# host sin KOFXI_DECRYPTED_DIR deja el juego «sin cartucho» y sin pasar del arranque.
+#   make recomp-docker-run MODE=versus FRAMES=9000 CHEATS=judge1,time10
+services:
+  build:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    working_dir: /work/recomp
+    volumes:
+      - ../..:/work
+    environment:
+      CMAKE_BUILD_PARALLEL_LEVEL: "${CMAKE_BUILD_PARALLEL_LEVEL:-1}"
+    # Bound aggregate RAM+swap for compiler/test processes; equal caps disable extra swap.
+    # Raise both limits only after checking host headroom.
+    mem_limit: "${RECOMP_DOCKER_MEMORY_LIMIT:-3g}"
+    memswap_limit: "${RECOMP_DOCKER_MEMORY_LIMIT:-3g}"
+    cpus: "${RECOMP_DOCKER_CPUS:-1.0}"
+    stdin_open: true
+    tty: true
+    command: ["bash"]
+
+  run:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    working_dir: /work/recomp/games/kofxi
+    volumes:
+      - ../..:/work
+    environment:
+      KOFXI_DECRYPTED_DIR: /work/decrypted
+      KOFXI_SAVE_DIR: "${KOFXI_SAVE_DIR:-/tmp/kofxi-save}"
+      KOFXI_CHEATS: "${KOFXI_CHEATS:-}"
+      KOFXI_CHEAT_TRACE: "${KOFXI_CHEAT_TRACE:-}"
+    entrypoint: ["/work/build/recomp-docker/games/kofxi/kofxi_boot"]
+    command: ["--config", "kofxi.toml", "--no-audio", "--max-frames", "600"]

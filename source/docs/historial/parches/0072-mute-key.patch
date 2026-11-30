@@ -1,0 +1,32 @@
+KOF XI: tecla F9 = mutear/reactivar el sonido del host (Control::Mute en la ventana).
+
+--- a/render/include/dream/render/vk/window.h
++++ b/render/include/dream/render/vk/window.h
+@@ -47,6 +47,7 @@ enum class Control : unsigned {
+     Menu,
+     Back,
+     Options,
++    Mute,
+     Count
+ };
+ 
+--- a/render/src/vk/window.cpp
++++ b/render/src/vk/window.cpp
+@@ -20,7 +20,7 @@ constexpr SDL_Scancode kScancodes[static_cast<unsigned>(Control::Count)] = {
+     SDL_SCANCODE_Z,      SDL_SCANCODE_X,    SDL_SCANCODE_A,    SDL_SCANCODE_S,
+     SDL_SCANCODE_RETURN, SDL_SCANCODE_Q,    SDL_SCANCODE_W,    SDL_SCANCODE_F12,
+     SDL_SCANCODE_F11,    SDL_SCANCODE_F10,  SDL_SCANCODE_F1,   SDL_SCANCODE_ESCAPE,
+-    SDL_SCANCODE_F2,
++    SDL_SCANCODE_F2,     SDL_SCANCODE_F9,
+ };
+ 
+ // The same controls on a pad, so somebody rebinding a pad does not have to reach for the keyboard
+@@ -34,7 +34,7 @@ constexpr SDL_GamepadButton kNavButtons[static_cast<unsigned>(Control::Count)] =
+     SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID,   SDL_GAMEPAD_BUTTON_START,
+     SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID,   SDL_GAMEPAD_BUTTON_INVALID,
+     SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID,   SDL_GAMEPAD_BUTTON_BACK,
+-    SDL_GAMEPAD_BUTTON_EAST,       SDL_GAMEPAD_BUTTON_INVALID,
++    SDL_GAMEPAD_BUTTON_EAST,       SDL_GAMEPAD_BUTTON_INVALID,   SDL_GAMEPAD_BUTTON_INVALID,
+ };
+ }  // namespace
+ 

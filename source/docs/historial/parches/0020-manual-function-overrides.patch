@@ -1,0 +1,99 @@
+--- a/runtime/include/dream/runtime/sh4/abi.h
++++ b/runtime/include/dream/runtime/sh4/abi.h
+@@ -50,6 +50,11 @@
+ // "somewhere between here and there"; isolating a bug to one function needs an arbitrary subset,
+ // so that it can be shrunk until putting any member back brings the fault return.
+ void set_interpret_functions(const std::vector<std::pair<std::uint32_t, std::uint32_t>>& fns);
++
++// Optional C implementations take precedence over translated guest functions at call sites.
++// Guest addresses are matched by physical alias.
++void set_function_overrides(const std::vector<std::pair<std::uint32_t, GuestFn>>& fns);
++void call_direct(Ctx& c, ::dream::Memory& m, std::uint32_t target, GuestFn translated);
+ 
+ // Control transfers whose target is only known at run time.
+ void call_indirect(Ctx& c, ::dream::Memory& m, std::uint32_t target);
+--- a/runtime/src/sh4/abi_bare.cpp
++++ b/runtime/src/sh4/abi_bare.cpp
+@@ -21,6 +21,20 @@
+ std::vector<FunctionEntry>& table() {
+     static std::vector<FunctionEntry> t;
+     return t;
++}
++
++std::vector<std::pair<std::uint32_t, GuestFn>>& function_overrides() {
++    static std::vector<std::pair<std::uint32_t, GuestFn>> fns;
++    return fns;
++}
++
++GuestFn find_function_override(std::uint32_t address) noexcept {
++    const std::uint32_t phys = address & 0x1FFFFFFFu;
++    const auto& fns = function_overrides();
++    const auto it = std::lower_bound(
++        fns.begin(), fns.end(), phys,
++        [](const auto& entry, std::uint32_t key) { return entry.first < key; });
++    return it != fns.end() && it->first == phys ? it->second : nullptr;
+ }
+ 
+ std::string hex(std::uint32_t v) {
+@@ -80,6 +94,28 @@
+             return a.address < b.address;
+         return (a.signature != nullptr) > (b.signature != nullptr);
+     });
++}
++
++void set_function_overrides(const std::vector<std::pair<std::uint32_t, GuestFn>>& fns) {
++    auto& out = function_overrides();
++    out.clear();
++    out.reserve(fns.size());
++    for (const auto& entry : fns)
++        if (entry.second)
++            out.push_back({entry.first & 0x1FFFFFFFu, entry.second});
++    std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
++        return a.first < b.first;
++    });
++    for (std::size_t i = 1; i < out.size(); ++i)
++        if (out[i - 1].first == out[i].first)
++            throw std::invalid_argument("duplicate guest address in function overrides");
++}
++
++void call_direct(Ctx& c, ::dream::Memory& m, std::uint32_t target, GuestFn translated) {
++    if (GuestFn fn = find_function_override(target))
++        fn(c, m);
++    else
++        translated(c, m);
+ }
+ 
+ namespace {
+@@ -244,6 +280,10 @@
+     }
+     c.pc = pc;
+     const std::uint32_t phys = pc & 0x1FFFFFFFu;
++    if (GuestFn fn = find_function_override(phys)) {
++        fn(c, m);
++        return;
++    }
+     if (!interpreted(phys)) {
+         if (const FunctionEntry* e = find_containing(pc, &m)) {
+             if (e->address == phys) {
+@@ -301,6 +341,10 @@
+ }
+ 
+ void call_indirect(Ctx& c, ::dream::Memory& m, std::uint32_t target) {
++    if (GuestFn fn = find_function_override(target)) {
++        fn(c, m);
++        return;
++    }
+     if (GuestFn fn = find_function(target, &m)) {
+         fn(c, m);
+         return;
+--- a/translator/src/emit/emit.cpp
++++ b/translator/src/emit/emit.cpp
+@@ -859,7 +859,7 @@
+     std::string call_target_expr(std::uint32_t target) const {
+         auto it = known_.find(normalise(target));
+         if (it != known_.end())
+-            return it->second + "(c, m);";
++            return "call_direct(c, m, " + hexu(target) + ", &" + it->second + ");";
+         return "call_indirect(c, m, " + hexu(target) + ");";
+     }
+ 

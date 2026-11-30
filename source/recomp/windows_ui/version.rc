@@ -1,0 +1,30 @@
+#include <winver.h>
+
+LANGUAGE 0x09, 0x01
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 9,8,0,0
+ PRODUCTVERSION 9,8,0,0
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS 0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE 0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "KOF XI (Atomiswave) for Windows"
+            VALUE "FileVersion", "9.8"
+            VALUE "InternalName", "kofxi_boot"
+            VALUE "OriginalFilename", "kofxi_boot.exe"
+            VALUE "ProductName", "KOF XI (Atomiswave)"
+            VALUE "ProductVersion", "9.8"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

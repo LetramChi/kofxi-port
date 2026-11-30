@@ -1,0 +1,75 @@
+version = 1
+seed = 1
+duration_frames = 240
+boot_timeout_frames = 12000
+
+# Movimiento y estados (F4): caminar en ambas direcciones, agacharse, levantarse, saltar y
+# aterrizar, con los dos jugadores actuando. La comparación por frame de las posiciones y los
+# estados de ambos es lo que el lote tiene que generalizar con C recuperado.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 10
+frames = 40
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 10
+frames = 40
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 60
+frames = 40
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 60
+frames = 40
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 110
+frames = 10
+buttons = ["up"]
+
+[[actions]]
+player = 1
+at = 130
+frames = 30
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 130
+frames = 30
+buttons = ["right"]
+
+[[captures]]
+at = 50
+label = "walk-both"
+
+[[captures]]
+at = 80
+label = "crouch-both"
+
+[[captures]]
+at = 125
+label = "jump-land"
+
+[[captures]]
+at = 160
+label = "walk-back"

@@ -1,0 +1,16 @@
+--- a/translator/src/emit/emit.cpp
++++ b/translator/src/emit/emit.cpp
+@@ -1252,7 +1252,12 @@
+             (pc >= 0x8c08e000u && pc < 0x8c091000u) ||
+             (pc >= 0x8c096000u && pc < 0x8c09a000u) ||
+             (pc >= 0x8c0b6000u && pc < 0x8c0b6800u) ||
+-            (pc >= 0x8c0bc000u && pc < 0x8c0bd800u)) {
++            (pc >= 0x8c0bc000u && pc < 0x8c0bd800u) ||
++            // Etiqueta el tramo del que salieron las lecturas del word de ronda
++            // (0x8C27CCA8): 0x8C07719A, 0x8C0771A0 y 0x8C077266, medido con la traza de
++            // llamadas/lecturas del 15 de octubre. El candidato 0x8C0A77xx no dio ninguna
++            // lectura y se deja fuera para no pagar el coste del accesor sin motivo.
++            (pc >= 0x8c077000u && pc < 0x8c077500u)) {
+             for (const auto* suffix : {"", "_fast"}) for (const auto* width : {"8", "16", "32", "64"}) {
+                 const std::string old = std::string("m.read") + width + suffix + "(";
+                 const std::string replacement = std::string("m.read") + width + "_at(" + hexu(pc) + ", ";

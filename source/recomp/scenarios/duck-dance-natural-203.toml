@@ -1,0 +1,51 @@
+version = 1
+seed = 1
+duration_frames = 360
+boot_timeout_frames = 12000
+
+# Prefix taken from manual session 20261022T225839.946421Z frames 3506..3520.
+# The final CDE pulse is made with down released. Acceptance is measured,
+# not inferred from the command name; the opponent remains stationary.
+[p1]
+team = ["duck-king", "athena", "oswald"]
+order = "ABC"
+leader = 1
+[p2]
+team = ["kula", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[[resource_controls]]
+player = 1
+at = 95
+first = 336
+second = 336
+
+[[actions]]
+player = 1
+at = 100
+frames = 3
+buttons = ["down"]
+[[actions]]
+player = 1
+at = 104
+frames = 4
+buttons = ["down"]
+[[actions]]
+player = 1
+at = 108
+frames = 7
+buttons = ["hp", "hk", "blowback"]
+
+[[captures]]
+at = 90
+label = "before"
+[[captures]]
+at = 120
+label = "dance-start"
+[[captures]]
+at = 200
+label = "dance-late"
+[[captures]]
+at = 330
+label = "end"

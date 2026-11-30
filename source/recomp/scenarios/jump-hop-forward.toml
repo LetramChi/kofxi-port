@@ -1,0 +1,21 @@
+# Hop adelante: up+right 3F. Estado 9->15->24; vx ~6.13, 147 unidades.
+version = 1
+seed = 1
+duration_frames = 240
+boot_timeout_frames = 40000
+
+[p1]
+team = ["ash", "gato", "ryo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["terry", "kim", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 90
+frames = 3
+buttons = ["up", "right"]

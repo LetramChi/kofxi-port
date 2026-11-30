@@ -1,0 +1,57 @@
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-26 15:49:56.258579306 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-26 15:50:06.973973405 -0300
+@@ -64,6 +64,8 @@
+ void kofxi_register_devices(dream::System& sys);
+ void kofxi_watch_start(const void* addr, const char* name);
+ void kofxi_watch_report();
++// true mientras el rollback re-simula cuadros ya jugados: no se dibuja, no suena y no se espera.
++bool kofxi_rollback_resimulating();
+ // Opt-in direct fight entry, run at the vblank boundary (register_devices.cpp).
+ void kofxi_direct_entry_vblank(dream::System& sys);
+ // State hashes are sampled synchronously at the VBlank-out boundary.
+@@ -2500,8 +2502,11 @@
+         };
+     }
+     sys.spg.on_vblank_out = [&] {
+-        kofxi_host_sample_frame(sys.spg.frames());
+-        kofxi_host_frame_time(sys.spg.frames(), sys.ctx.cycles);
++        const bool resim = kofxi_rollback_resimulating();
++        if (!resim) {  // el CSV de tiempos muestra cuadros reales, con el costo del rollback incluido
++            kofxi_host_sample_frame(sys.spg.frames());
++            kofxi_host_frame_time(sys.spg.frames(), sys.ctx.cycles);
++        }
+         kofxi_state_hash_vblank(sys);
+         kofxi_direct_entry_vblank(sys);
+         // La página CHEATS escribe aquí, al final del frame, sin añadir eventos al scheduler.
+@@ -2646,7 +2651,7 @@
+         pvr.on_render = [&live, previous_render](const std::vector<std::uint32_t>& stream) {
+             if (previous_render)
+                 previous_render(stream);
+-            live->render(stream);
++            if (!kofxi_rollback_resimulating()) live->render(stream);
+         };
+         // Real time, so the title runs at the speed it was written for. The guest clock is the
+         // reference: sleep only while ahead of it, never speed anything up to catch up, because a
+@@ -2662,6 +2667,12 @@
+         auto paused_for = std::chrono::steady_clock::duration::zero();
+         auto previous_vblank = std::move(sys.spg.on_vblank_out);
+         sys.spg.on_vblank_out = [&, previous_vblank, started, paused_for]() mutable {
++            // Re-simulacion del rollback: solo lo que afecta al juego (guion de botones, trucos,
++            // maple), sin esperar, presentar ni leer los controles en vivo.
++            if (kofxi_rollback_resimulating()) {
++                if (previous_vblank) previous_vblank();
++                return;
++            }
+             // Wait before polling SDL, so the next guest frame receives fresh input.
+             if (!unthrottled) {
+                 const auto guest =
+@@ -2762,6 +2773,8 @@
+ #endif
+     if (aica_profile || want_audio || !wav.empty())
+         aica.on_sample = [&](std::int16_t l, std::int16_t r) {
++            if (kofxi_rollback_resimulating())
++                return;  // el audio de los cuadros re-simulados ya sono la primera vez
+             if (aica_profile)
+                 ++arm_pcs[aica.arm.next_pc()];
+ #ifdef DREAM_WITH_AUDIO

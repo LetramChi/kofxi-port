@@ -1,0 +1,396 @@
+--- a/render/include/dream/render/input_menu.h
++++ b/render/include/dream/render/input_menu.h
+@@ -88,6 +88,12 @@
+     bool smooth = false;    // magnify with bilinear rather than showing pixels as pixels
+     unsigned present = 0;   // 0 vsync, 1 immediate, 2 mailbox
+     bool show_fps = false;
++    // Cheats de entrenamiento: opt-in y off por defecto. Se aplican en el runtime una vez por
++    // frame; no forman parte de la aceptación del port.
++    bool cheat_health[2] = {false, false};
++    bool cheat_super[2] = {false, false};
++    bool cheat_tag[2] = {false, false};
++    bool cheat_p2_ko = false;
+     std::string versus_spec;  // legacy settings key; diagnostic scenarios use explicit environment
+ };
+ 
+@@ -111,6 +117,7 @@
+     void draw(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height) const;
+ 
+ private:
++    enum Page : int { kSystemPage = 0, kCheatsPage, kPageCount };
+     enum Row : int {
+         kStartRow = 0,
+         kModeRow,
+@@ -119,12 +126,24 @@
+         kFilterRow,
+         kPresentRow,
+         kFpsRow,
++        kPageRow,
+         kExitRow,
+         kCloseRow,
++        kCheatP1Health,
++        kCheatP2Health,
++        kCheatP1Super,
++        kCheatP2Super,
++        kCheatP1Tag,
++        kCheatP2Tag,
++        kCheatP2Ko,
+         kRowCount
+     };
+ 
++    // Las filas visibles dependen de la página; row_ es el índice dentro de esa lista.
++    std::vector<int> visible_rows() const;
++
+     SystemSettings settings_{};
++    Page page_ = kSystemPage;
+     bool open_ = false;
+     bool dirty_ = false;
+     bool launcher_ = false;
+--- a/render/src/input_menu.cpp
++++ b/render/src/input_menu.cpp
+@@ -200,46 +200,68 @@
+ 
+ // --- the system screen ----------------------------------------------------------------------
+ 
++std::vector<int> SystemMenu::visible_rows() const {
++    if (page_ == kCheatsPage)
++        return {kPageRow, kCheatP1Health, kCheatP2Health, kCheatP1Super, kCheatP2Super,
++                kCheatP1Tag, kCheatP2Tag, kCheatP2Ko, kCloseRow};
++    return {kStartRow, kModeRow, kP1A, kP1B, kP1C, kP2A, kP2B, kP2C,
++            kScaleRow, kFilterRow, kPresentRow, kFpsRow, kPageRow, kExitRow, kCloseRow};
++}
++
+ void SystemMenu::open(const SystemSettings& settings, bool launcher) {
+     settings_ = settings;
+     open_ = true;
+     dirty_ = false;
+     launcher_ = launcher;
+-    row_ = launcher ? kStartRow : kModeRow;
++    page_ = kSystemPage;
++    row_ = launcher ? 0 : 1;  // 0 = START (launcher), 1 = MODE
+ }
+ 
+ void SystemMenu::move(int delta) {
+     if (!open_ || delta == 0)
+         return;
+-    row_ = (row_ + delta % static_cast<int>(kRowCount) + static_cast<int>(kRowCount)) %
+-           static_cast<int>(kRowCount);
++    const auto rows = visible_rows();
++    const int n = static_cast<int>(rows.size());
++    if (n == 0)
++        return;
++    row_ = (row_ + delta % n + n) % n;
+ }
+ 
+ SystemMenu::Action SystemMenu::adjust(int delta) {
+     if (!open_ || delta == 0)
+         return Action::None;
++    const auto rows = visible_rows();
++    if (rows.empty())
++        return Action::None;
++    if (row_ < 0 || row_ >= static_cast<int>(rows.size()))
++        row_ = 0;
++    const int id = rows[static_cast<std::size_t>(row_)];
+     const int step = delta > 0 ? 1 : -1;
+     auto cycle = [step](unsigned value, unsigned count) {
+         return static_cast<unsigned>((static_cast<int>(value) + step + static_cast<int>(count)) %
+                                      static_cast<int>(count));
+     };
+-    if (row_ >= kP1A && row_ <= kP2C) {
+-        const unsigned slot = static_cast<unsigned>(row_ - kP1A);
++    if (id >= kP1A && id <= kP2C) {
++        const unsigned slot = static_cast<unsigned>(id - kP1A);
+         const unsigned base = slot / 3 * 3;
+-        auto id = settings_.characters[slot];
++        auto character = settings_.characters[slot];
+         // Regular AW roster only; locked boss selection requires a separate profile.
+         for (unsigned attempt = 0; attempt < 33; ++attempt) {
+-            id = cycle(id, 33);
++            character = cycle(character, 33);
+             bool duplicate = false;
+             for (unsigned i = base; i < base + 3; ++i)
+-                duplicate |= i != slot && settings_.characters[i] == id;
++                duplicate |= i != slot && settings_.characters[i] == character;
+             if (!duplicate) break;
+         }
+-        settings_.characters[slot] = id;
++        settings_.characters[slot] = character;
+         dirty_ = true;
+         return Action::Changed;
+     }
+-    switch (row_) {
++    switch (id) {
++        case kPageRow:
++            page_ = static_cast<Page>(cycle(static_cast<unsigned>(page_), kPageCount));
++            row_ = 0;
++            return Action::None;
+         case kModeRow:
+             settings_.mode = cycle(settings_.mode, 3);
+             break;
+@@ -256,6 +278,27 @@
+         case kFpsRow:
+             settings_.show_fps = !settings_.show_fps;
+             break;
++        case kCheatP1Health:
++            settings_.cheat_health[0] = !settings_.cheat_health[0];
++            break;
++        case kCheatP2Health:
++            settings_.cheat_health[1] = !settings_.cheat_health[1];
++            break;
++        case kCheatP1Super:
++            settings_.cheat_super[0] = !settings_.cheat_super[0];
++            break;
++        case kCheatP2Super:
++            settings_.cheat_super[1] = !settings_.cheat_super[1];
++            break;
++        case kCheatP1Tag:
++            settings_.cheat_tag[0] = !settings_.cheat_tag[0];
++            break;
++        case kCheatP2Tag:
++            settings_.cheat_tag[1] = !settings_.cheat_tag[1];
++            break;
++        case kCheatP2Ko:
++            settings_.cheat_p2_ko = !settings_.cheat_p2_ko;
++            break;
+         default:
+             return Action::None;
+     }
+@@ -266,13 +309,35 @@
+ SystemMenu::Action SystemMenu::activate() {
+     if (!open_)
+         return Action::None;
+-    if (row_ == kStartRow && launcher_)
++    const auto rows = visible_rows();
++    if (rows.empty())
++        return Action::None;
++    if (row_ < 0 || row_ >= static_cast<int>(rows.size()))
++        row_ = 0;
++    const int id = rows[static_cast<std::size_t>(row_)];
++    if (id == kStartRow && launcher_)
+         return Action::Launch;
+-    if (row_ == kExitRow)
++    if (id == kExitRow)
+         return Action::Exit;
+-    if (row_ == kCloseRow)
++    if (id == kCloseRow)
+         return Action::Close;
+-    return Action::None;
++    if (id == kPageRow) {
++        page_ = static_cast<Page>((static_cast<int>(page_) + 1) % kPageCount);
++        row_ = 0;
++        return Action::None;
++    }
++    switch (id) {
++        case kCheatP1Health: settings_.cheat_health[0] = !settings_.cheat_health[0]; break;
++        case kCheatP2Health: settings_.cheat_health[1] = !settings_.cheat_health[1]; break;
++        case kCheatP1Super: settings_.cheat_super[0] = !settings_.cheat_super[0]; break;
++        case kCheatP2Super: settings_.cheat_super[1] = !settings_.cheat_super[1]; break;
++        case kCheatP1Tag: settings_.cheat_tag[0] = !settings_.cheat_tag[0]; break;
++        case kCheatP2Tag: settings_.cheat_tag[1] = !settings_.cheat_tag[1]; break;
++        case kCheatP2Ko: settings_.cheat_p2_ko = !settings_.cheat_p2_ko; break;
++        default: return Action::None;
++    }
++    dirty_ = true;
++    return Action::Changed;
+ }
+ 
+ SystemMenu::Action SystemMenu::back() {
+@@ -282,6 +347,8 @@
+ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height) const {
+     if (!open_ || !rgba || width == 0 || height == 0)
+         return;
++    const auto rows = visible_rows();
++    const int row_count = static_cast<int>(rows.size());
+     const int w = static_cast<int>(width), h = static_cast<int>(height);
+     const unsigned s = std::max(1u, width / 320u);
+     const int line = static_cast<int>(text_height(s)) + static_cast<int>(s);
+@@ -290,7 +357,7 @@
+     fill_rect(rgba, pitch, width, height, 0, 0, w, h, kUiShade);
+ 
+     const int card_w = std::min(w - pad * 2, static_cast<int>(s) * 250);
+-    const int card_h = std::min(h - pad * 2, line * (static_cast<int>(kRowCount) + 6) + pad * 2);
++    const int card_h = std::min(h - pad * 2, line * (row_count + 6) + pad * 2);
+     const int cx = (w - card_w) / 2, cy = (h - card_h) / 2;
+     fill_rect(rgba, pitch, width, height, cx, cy, card_w, card_h, kUiWhite);
+ 
+@@ -300,15 +367,16 @@
+     fill_rect(rgba, pitch, width, height, cx + pad, cy + (banner_h - mark) / 2, mark, mark,
+               kUiWhite);
+     TextStyle banner{kUiWhite, 0, s};
+-    draw_text(rgba, pitch, width, height, cx + pad + mark + pad, cy + pad / 2,
+-              launcher_ ? "KOF XI - LAUNCHER" : "SYSTEM", banner);
++    const char* title = launcher_ ? "KOF XI - LAUNCHER" : page_ == kCheatsPage ? "CHEATS" : "SYSTEM";
++    draw_text(rgba, pitch, width, height, cx + pad + mark + pad, cy + pad / 2, title, banner);
+ 
+     const int left = cx + pad;
+     const int right = cx + card_w - pad;
+     int y = cy + banner_h + pad;
+ 
++    const int selected = row_ >= 0 && row_ < row_count ? rows[static_cast<std::size_t>(row_)] : -1;
+     auto row = [&](int index, const std::string& name, const std::string& value) {
+-        const bool sel = index == row_;
++        const bool sel = index == selected;
+         if (sel)
+             fill_rect(rgba, pitch, width, height, left - static_cast<int>(s) * 2,
+                       y - static_cast<int>(s), right - left + static_cast<int>(s) * 4, line,
+@@ -329,33 +397,52 @@
+         "WHIP", "ATHENA", "KENSOU", "MOMOKO", "VANESSA", "BLUE MARY", "RAMON", "MALIN",
+         "KASUMI", "EIJI", "K PRIME", "KULA", "MAXIMA", "KYO", "IORI", "SHINGO"};
+     static const char* const kPresent[] = {"VSYNC", "IMMEDIATE", "MAILBOX"};
++    static const char* const kPages[] = {"SYSTEM", "CHEATS"};
+     const unsigned mode = std::min(settings_.mode, 2u);
+     const unsigned present = std::min(settings_.present, 2u);
+-
+-    row(kStartRow, launcher_ ? "START GAME" : "MODE / TEAMS", launcher_ ? "ENTER" : "NEXT LAUNCH");
+-    row(kModeRow, "MODE", "< " + std::string(kModes[mode]) + " >");
+-    for (unsigned i = 0; i < 6; ++i) {
+-        const auto id = settings_.characters[i];
+-        const std::string name = std::string(i < 3 ? "P1 " : "P2 ") + "ABC"[i % 3];
+-        row(kP1A + static_cast<int>(i), name, id < 33 ? kRoster[id] : "LOCKED");
+-    }
+-    row(kScaleRow, "SCALE *", "< " + std::to_string(settings_.scale) + "X >");
+-    row(kFilterRow, "FILTER", settings_.smooth ? "< SMOOTH >" : "< SHARP >");
+-    row(kPresentRow, "PRESENT", "< " + std::string(kPresent[present]) + " >");
+-    row(kFpsRow, "FPS COUNTER", settings_.show_fps ? "< ON >" : "< OFF >");
+-
+-    y += static_cast<int>(s) * 2;
+-    fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
+-    y += static_cast<int>(s) * 3;
+-
+-    row(kExitRow, "EXIT GAME", "");
+-    row(kCloseRow, "CLOSE", "");
++    const unsigned page = std::min(static_cast<unsigned>(page_), static_cast<unsigned>(kPageCount - 1));
++
++    if (page_ == kCheatsPage) {
++        row(kPageRow, "PAGE", std::string("< ") + kPages[page] + " >");
++        row(kCheatP1Health, "P1 HEALTH INF", settings_.cheat_health[0] ? "< ON >" : "< OFF >");
++        row(kCheatP2Health, "P2 HEALTH INF", settings_.cheat_health[1] ? "< ON >" : "< OFF >");
++        row(kCheatP1Super, "P1 SUPER 224", settings_.cheat_super[0] ? "< ON >" : "< OFF >");
++        row(kCheatP2Super, "P2 SUPER 224", settings_.cheat_super[1] ? "< ON >" : "< OFF >");
++        row(kCheatP1Tag, "P1 TAG 224", settings_.cheat_tag[0] ? "< ON >" : "< OFF >");
++        row(kCheatP2Tag, "P2 TAG 224", settings_.cheat_tag[1] ? "< ON >" : "< OFF >");
++        row(kCheatP2Ko, "P2 HEALTH = 1", settings_.cheat_p2_ko ? "< ON >" : "< OFF >");
++        y += static_cast<int>(s) * 2;
++        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
++        y += static_cast<int>(s) * 3;
++        row(kCloseRow, "CLOSE", "");
++    } else {
++        row(kStartRow, launcher_ ? "START GAME" : "MODE / TEAMS", launcher_ ? "ENTER" : "NEXT LAUNCH");
++        row(kModeRow, "MODE", "< " + std::string(kModes[mode]) + " >");
++        for (unsigned i = 0; i < 6; ++i) {
++            const auto id = settings_.characters[i];
++            const std::string name = std::string(i < 3 ? "P1 " : "P2 ") + "ABC"[i % 3];
++            row(kP1A + static_cast<int>(i), name, id < 33 ? kRoster[id] : "LOCKED");
++        }
++        row(kScaleRow, "SCALE *", "< " + std::to_string(settings_.scale) + "X >");
++        row(kFilterRow, "FILTER", settings_.smooth ? "< SMOOTH >" : "< SHARP >");
++        row(kPresentRow, "PRESENT", "< " + std::string(kPresent[present]) + " >");
++        row(kFpsRow, "FPS COUNTER", settings_.show_fps ? "< ON >" : "< OFF >");
++        row(kPageRow, "PAGE", std::string("< ") + kPages[page] + " >");
++
++        y += static_cast<int>(s) * 2;
++        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
++        y += static_cast<int>(s) * 3;
++
++        row(kExitRow, "EXIT GAME", "");
++        row(kCloseRow, "CLOSE", "");
++    }
+ 
+     const TextStyle hint{kUiGrey, 0, s};
+     draw_text(rgba, pitch, width, height, left, cy + card_h - line,
+-              "ARROWS CHANGE, ENTER STARTS, ESC CLOSES", hint);
++              "ARROWS CHANGE, ENTER TOGGLES, ESC CLOSES", hint);
+     draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2,
+-              "* APPLIED ON THE NEXT LAUNCH", hint);
++              page_ == kCheatsPage ? "CHEATS ARE HOST-SIDE AND OPT-IN"
++                                   : "* APPLIED ON THE NEXT LAUNCH", hint);
+ }
+ 
+ }  // namespace dream::render
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -37,6 +37,7 @@
+ #include "dream/runtime/system.h"
+ #include "versus.h"
+ #include "host_sampler.h"
++#include "kofxi_cheats.h"
+ #ifdef DREAM_DEV_INTERPRETER
+ #include "dream/runtime/devinterp/interpreter.h"
+ #include "dream/runtime/devinterp/replay.h"
+@@ -106,6 +107,20 @@
+             s.present = value == "immediate" ? 1u : value == "mailbox" ? 2u : 0u;
+         else if (key == "fps")
+             s.show_fps = value == "on";
++        else if (key == "cheat_p1_health")
++            s.cheat_health[0] = value == "on";
++        else if (key == "cheat_p2_health")
++            s.cheat_health[1] = value == "on";
++        else if (key == "cheat_p1_super")
++            s.cheat_super[0] = value == "on";
++        else if (key == "cheat_p2_super")
++            s.cheat_super[1] = value == "on";
++        else if (key == "cheat_p1_tag")
++            s.cheat_tag[0] = value == "on";
++        else if (key == "cheat_p2_tag")
++            s.cheat_tag[1] = value == "on";
++        else if (key == "cheat_p2_ko")
++            s.cheat_p2_ko = value == "on";
+         else if (key == "versus_spec")
+             s.versus_spec = value;
+         else if (key.size() == 5 && key.compare(0, 4, "char") == 0 && key[4] >= '0' && key[4] <= '5') {
+@@ -136,10 +151,30 @@
+     out << "present=" << (s.present == 1 ? "immediate" : s.present == 2 ? "mailbox" : "vsync")
+         << '\n';
+     out << "fps=" << (s.show_fps ? "on" : "off") << '\n';
++    out << "cheat_p1_health=" << (s.cheat_health[0] ? "on" : "off") << '\n';
++    out << "cheat_p2_health=" << (s.cheat_health[1] ? "on" : "off") << '\n';
++    out << "cheat_p1_super=" << (s.cheat_super[0] ? "on" : "off") << '\n';
++    out << "cheat_p2_super=" << (s.cheat_super[1] ? "on" : "off") << '\n';
++    out << "cheat_p1_tag=" << (s.cheat_tag[0] ? "on" : "off") << '\n';
++    out << "cheat_p2_tag=" << (s.cheat_tag[1] ? "on" : "off") << '\n';
++    out << "cheat_p2_ko=" << (s.cheat_p2_ko ? "on" : "off") << '\n';
+     for (unsigned i = 0; i < 6; ++i) out << "char" << i << '=' << s.characters[i] << '\n';
+     if (!s.versus_spec.empty())
+         out << "versus_spec=" << s.versus_spec << '\n';
+     return static_cast<bool>(out);
++}
++
++// La página CHEATS escribe estas opciones en el runtime de KOF XI; el menú las cambia en vivo y
++// apply_system() las vuelve a publicar. En headless se usa KOFXI_CHEATS (ver kofxi_cheats.h).
++void apply_cheats_from_settings(const dream::render::SystemSettings& s) {
++    kofxi::CheatOptions c;
++    for (unsigned i = 0; i < 2; ++i) {
++        c.health[i] = s.cheat_health[i];
++        c.super[i] = s.cheat_super[i];
++        c.tag[i] = s.cheat_tag[i];
++    }
++    c.p2_ko = s.cheat_p2_ko;
++    kofxi::set_cheats(c);
+ }
+ 
+ dream::render::vk::Window::PresentMode present_mode_from(unsigned choice) {
+@@ -703,6 +738,7 @@
+         system.mark_saved();
+         settings = system.settings();
+         settings_dirty = true;
++        apply_cheats_from_settings(settings);
+         presenter.set_smooth(settings.smooth);
+         show_fps = settings.show_fps;
+         if (settings.present != applied_present) {
+@@ -1688,6 +1724,7 @@
+     if (!settings_file_set)
+         settings_file = default_settings_path();
+     dream::render::SystemSettings boot_settings = load_settings(settings_file);
++    apply_cheats_from_settings(boot_settings);
+     if (mode_set) boot_settings.mode = launch_mode;
+     else launch_mode = boot_settings.mode;
+     std::copy(boot_settings.characters, boot_settings.characters + 6, launch_characters);
+@@ -1989,6 +2026,8 @@
+         kofxi_host_sample_frame(sys.spg.frames());
+         kofxi_host_frame_time(sys.spg.frames(), sys.ctx.cycles);
+         kofxi_direct_entry_vblank(sys);
++        // La página CHEATS escribe aquí, al final del frame, sin añadir eventos al scheduler.
++        kofxi::apply_cheats(sys);
+         if (kofxi_versus_active()) {
+             bool stop = kofxi_versus_tick(sys, pad_ptr->state);
+             if (stop) throw StopRun{"versus scenario ended"};

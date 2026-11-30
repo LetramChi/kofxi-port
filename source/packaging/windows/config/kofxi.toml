@@ -1,0 +1,34 @@
+# KOF XI para Windows. El juego lee estas opciones al arrancar.
+[escritorio]
+mostrar_consola = false
+pantalla_completa = false
+mostrar_overlay = true
+# Ruta desde la carpeta del juego, o ruta absoluta con barras /.
+archivo_overlay = "overlays/kofxi.png"
+
+# F2 abre Controllers, System y Cheats. Aquí se guardan los ajustes de ambos jugadores.
+[jugador]
+volume = 10
+
+[mandos]
+version = 1
+
+[teclado_p1]
+
+[mando_p1]
+
+[teclado_p2]
+
+[mando_p2]
+
+# El ejecutable usa estos datos para cargar el juego.
+[game]
+id = "kofxi"
+title = "The King of Fighters XI (Atomiswave)"
+region = "JP"
+
+[binary]
+path = "extracted/kofxi_payload.bin"
+load_address = 0x8C010000
+link_address = 0x8C010000
+entry = 0x8C010000

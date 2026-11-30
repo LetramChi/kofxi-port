@@ -1,0 +1,4601 @@
+// Generic launcher (WP2.6 acceptance, WP3.1): boots a translated title on the runtime without any
+// graphics and reports what it did. Each game target compiles this file together with its emitted
+// units; the per-game TOML says what to load.
+//
+//   <game>_boot --config games/crazytaxi/crazytaxi.toml [--stop-on-ta] [--max-frames N]
+//               [--max-seconds S] [--report FILE]
+//
+// Exit code 0 when the run reached the requested stop (the first TA FIFO write with --stop-on-ta,
+// otherwise the frame or time limit), 1 on a fault, 2 on a setup error.
+#include <functional>
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#if defined(__APPLE__) || defined(__linux__)
+#include <execinfo.h>
+#endif
+#if defined(_WIN32)
+// Optional native crash reporter: see kofxi_crash_filter below. Player builds are MSVC on Windows
+// and there is no in-process handler by default, so an access violation in translated code was
+// ending the process with only an exit code. windows.h is included here and nowhere else in this
+// file so the guard is local to the reporter.
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <dbghelp.h>
+#pragma comment(lib, "dbghelp.lib")
+#endif
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "dream/runtime/aica/aica.h"
+#include "dream/runtime/aica/rtc.h"
+#include "dream/runtime/gdrom/disc.h"
+#include "dream/runtime/hle/bios.h"
+#include "dream/runtime/holly/g2dma.h"
+#include "dream/runtime/holly/sysblock.h"
+#include "dream/runtime/maple/maple.h"
+#include "dream/runtime/mem/dc_memory.h"
+#include "dream/runtime/pvr/core.h"
+#include "dream/runtime/sh4/abi.h"
+#include "dream/runtime/sh4/dmac.h"
+#include "dream/runtime/sh4/ops.h"
+#include "dream/runtime/system.h"
+#include "versus.h"
+#include "host_sampler.h"
+#include "kofxi_cheats.h"
+#include "kofxi_restart.h"
+#include "kofxi_net.h"
+#include "kofxi_net_lobby.h"
+#include "kofxi_http.h"
+#include "kofxi_combo.h"
+#include <atomic>
+#include <mutex>
+#ifdef DREAM_DEV_INTERPRETER
+#include "dream/runtime/devinterp/interpreter.h"
+#include "dream/runtime/devinterp/replay.h"
+#endif
+#include "dream/translator/config/game_config.h"
+
+// KOF XI: defined in recomp/devices/register_devices.cpp (patches/0002).
+void kofxi_register_devices(dream::System& sys);
+void kofxi_watch_start(const void* addr, const char* name);
+void kofxi_watch_report();
+// true mientras el rollback re-simula cuadros ya jugados: no se dibuja, no suena y no se espera.
+bool kofxi_rollback_resimulating();
+// Juego en red (kofxi_net.cpp): que hacer mientras se espera al rival, y cuanto alargar el ritmo.
+void kofxi_net_set_host_wait(std::function<void()> fn);
+long long kofxi_net_take_pace_debt_ns();
+bool kofxi_net_fast_forward();
+bool kofxi_net_audio_muted();
+// Prueba de lag interno (KOFXI_LAGTEST=1, fase 9.6): ve cada render, tambien los de la simulacion de prueba.
+void kofxi_lagtest_render(const std::vector<std::uint32_t>& stream, const std::uint32_t* regs);
+// Run-ahead sin red (fase 9.6, recomp/devices/kofxi_idle.cpp).
+void kofxi_runahead_set(unsigned frames);
+bool kofxi_runahead_active();      // los cuadros reales no se dibujan ni se presentan: lo hace la rafaga
+int kofxi_runahead_render_mode();  // -1 sin run-ahead, 0 no dibujar este render, 1 dibujarlo
+bool kofxi_runahead_take_present();  // presentar en este vblank (ultimo cuadro adelantado)
+void kofxi_runahead_tick(double work_ms);  // trabajo de un cuadro real con su rafaga (seguro automatico)
+// Opt-in direct fight entry, run at the vblank boundary (register_devices.cpp).
+void kofxi_direct_entry_vblank(dream::System& sys);
+// State hashes are sampled synchronously at the VBlank-out boundary.
+void kofxi_state_hash_vblank(dream::System& sys);
+void kofxi_start_mode(unsigned mode, const unsigned* six_characters);
+// KOF XI: defined in recomp/devices/register_devices.cpp (patches/0004); replaces maple.attach(0, pad).
+void kofxi_attach_input(dream::System& sys, dream::maple::Bus& maple,
+                        std::unique_ptr<dream::maple::Controller> pad);
+#ifdef DREAM_WITH_AUDIO
+#include "dream/audio/sink.h"
+#endif
+#ifdef DREAM_WITH_RENDERER
+#include <thread>
+#include <SDL3/SDL.h>
+
+#include "dream/render/background.h"
+#include "dream/render/display_list.h"
+#include "dream/render/framebuffer.h"
+#include "dream/render/input_menu.h"
+#include "dream/render/overlay.h"
+#include "dream/render/vk/offscreen.h"
+#include "dream/render/vk/present.h"
+#include "dream/render/vk/renderer.h"
+#include "dream/render/vk/window.h"
+#ifdef KOFXI_WINDOWS_UI
+#include "player_display.h"
+#include "portable_profile.h"
+#ifdef _WIN32
+#include "portable_win.h"
+#endif
+#endif
+#endif
+
+namespace {
+
+// Volumen general del host (0 a 10), lo fija el menu SYSTEM; solo afecta a lo que suena por el dispositivo.
+[[maybe_unused]] static unsigned g_master_volume = 10;
+// Mute rapido (F9 en la ventana): no cambia el volumen guardado.
+[[maybe_unused]] static bool g_host_muted = false;
+// El dispositivo de audio de la sesion, para pausarlo limpio durante un cambio de pantalla
+// completa (la ventana vive en Live y el audio en main).
+[[maybe_unused]] static dream::audio::Sink* g_live_sink = nullptr;
+
+struct StopRun {
+    const char* why;
+};
+
+#ifdef _WIN32
+// Native crash reporter, installed only when DREAM_CRASH_REPORT names a file. It writes a minidump
+// there and prints the exception code, the faulting address and the return addresses of the
+// faulting stack as module-relative RVAs. Every translated guest function is a real C++ function
+// (`fn_<address>`), so symbolising those RVAs against the matching kofxi_boot.map names the guest
+// call chain even though the guest PC in the SH-4 context is only refreshed at interrupt checks.
+// Read-only and off by default: no code runs and no guest or host state changes while the run is
+// healthy, so this cannot affect a measurement or a comparison.
+std::uint64_t kofxi_module_rva(const void* p) {
+    const auto base = reinterpret_cast<std::uintptr_t>(::GetModuleHandleW(nullptr));
+    const auto addr = reinterpret_cast<std::uintptr_t>(p);
+    return static_cast<std::uint64_t>(addr - base);
+}
+
+// Basename of the module that owns `p`, or "?" when the address is not in a loaded image. The
+// topmost faulting PC is often in a system DLL (the graphics driver, SDL), which no map file can
+// name, so the reporter has to say which image it fell in.
+const char* kofxi_module_name(const void* p, char* out, std::size_t n) {
+    HMODULE mod = nullptr;
+    if (!::GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                  GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                              static_cast<LPCSTR>(p), &mod) ||
+        !mod)
+        return "?";
+    char full[MAX_PATH] = {};
+    if (!::GetModuleFileNameA(mod, full, MAX_PATH))
+        return "?";
+    const char* slash = std::strrchr(full, '\\');
+    std::snprintf(out, n, "%s", slash ? slash + 1 : full);
+    return out;
+}
+
+LONG WINAPI kofxi_crash_filter(EXCEPTION_POINTERS* info) {
+    const char* path = std::getenv("DREAM_CRASH_REPORT");
+    if (!path || !*path)
+        return EXCEPTION_CONTINUE_SEARCH;
+    const EXCEPTION_RECORD* er = info->ExceptionRecord;
+    {
+        char mod[MAX_PATH] = {};
+        std::fprintf(stderr, "crash: code=0x%08lx module=%s rva=0x%llx thread=%lu\n",
+                     static_cast<unsigned long>(er->ExceptionCode),
+                     kofxi_module_name(er->ExceptionAddress, mod, sizeof mod),
+                     static_cast<unsigned long long>(kofxi_module_rva(er->ExceptionAddress)),
+                     static_cast<unsigned long>(::GetCurrentThreadId()));
+    }
+    if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2) {
+        const auto fault = static_cast<std::uintptr_t>(er->ExceptionInformation[1]);
+        std::fprintf(stderr, "crash: access %s at 0x%llx rva=0x%llx\n",
+                     er->ExceptionInformation[0] ? "write" : "read",
+                     static_cast<unsigned long long>(fault),
+                     static_cast<unsigned long long>(kofxi_module_rva(
+                         reinterpret_cast<const void*>(fault))));
+    }
+    // The general-purpose registers and the top of the faulting thread's stack. A fault inside a
+    // leaf helper (memcpy, strlen, ...) leaves the caller's arguments in the registers or in the
+    // caller's frame, which is all a post-mortem needs to tell a wild pointer from an over-long
+    // count. Read-only, and the stack it reads belongs to the faulting thread.
+    {
+        const CONTEXT& c = *info->ContextRecord;
+        std::fprintf(stderr,
+                     "crash: rip=%llx rsp=%llx rbp=%llx rax=%llx rbx=%llx rcx=%llx rdx=%llx\n",
+                     c.Rip, c.Rsp, c.Rbp, c.Rax, c.Rbx, c.Rcx, c.Rdx);
+        std::fprintf(stderr, "crash: rsi=%llx rdi=%llx r8=%llx r9=%llx r10=%llx r11=%llx\n",
+                     c.Rsi, c.Rdi, c.R8, c.R9, c.R10, c.R11);
+        std::fprintf(stderr, "crash: r12=%llx r13=%llx r14=%llx r15=%llx\n", c.R12, c.R13, c.R14,
+                     c.R15);
+        std::fprintf(stderr, "crash: stack:\n");
+        const auto* sp = reinterpret_cast<const unsigned long long*>(
+            static_cast<std::uintptr_t>(c.Rsp));
+        for (unsigned i = 0; i < 24; ++i)
+            std::fprintf(stderr, "  [rsp+%02x] %016llx\n", i * 8, sp[i]);
+    }
+    HANDLE h = ::CreateFileA(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
+                             nullptr);
+    if (h != INVALID_HANDLE_VALUE) {
+        MINIDUMP_EXCEPTION_INFORMATION mei{};
+        mei.ThreadId = ::GetCurrentThreadId();
+        mei.ExceptionPointers = info;
+        mei.ClientPointers = FALSE;
+        ::MiniDumpWriteDump(::GetCurrentProcess(), ::GetCurrentProcessId(), h,
+                            static_cast<MINIDUMP_TYPE>(MiniDumpNormal | MiniDumpWithDataSegs |
+                                                       MiniDumpWithHandleData |
+                                                       MiniDumpWithThreadInfo),
+                            &mei, nullptr, nullptr);
+        ::CloseHandle(h);
+        std::fprintf(stderr, "crash: minidump %s\n", path);
+    } else {
+        std::fprintf(stderr, "crash: cannot write minidump %s (err %lu)\n", path,
+                     static_cast<unsigned long>(::GetLastError()));
+    }
+    CONTEXT ctx = *info->ContextRecord;
+    STACKFRAME64 frame{};
+    frame.AddrPC.Offset = ctx.Rip;
+    frame.AddrPC.Mode = AddrModeFlat;
+    frame.AddrFrame.Offset = ctx.Rbp;
+    frame.AddrFrame.Mode = AddrModeFlat;
+    frame.AddrStack.Offset = ctx.Rsp;
+    frame.AddrStack.Mode = AddrModeFlat;
+    const HANDLE proc = ::GetCurrentProcess();
+    const HANDLE thread = ::GetCurrentThread();
+    ::SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+    ::SymInitialize(proc, nullptr, TRUE);
+    std::fprintf(stderr, "crash: stack (rva [, symbol]):\n");
+    for (unsigned i = 0; i < 48; ++i) {
+        if (!::StackWalk64(IMAGE_FILE_MACHINE_AMD64, proc, thread, &frame, &ctx, nullptr,
+                           ::SymFunctionTableAccess64, ::SymGetModuleBase64, nullptr))
+            break;
+        const DWORD64 pc = frame.AddrPC.Offset;
+        if (!pc)
+            break;
+        struct {
+            SYMBOL_INFO info;
+            char buf[512];
+        } sym{};
+        sym.info.SizeOfStruct = sizeof(SYMBOL_INFO);
+        sym.info.MaxNameLen = sizeof(sym.buf);
+        DWORD64 disp = 0;
+        char mod[MAX_PATH] = {};
+        const auto rva = static_cast<unsigned long long>(kofxi_module_rva(
+            reinterpret_cast<const void*>(static_cast<std::uintptr_t>(pc))));
+        kofxi_module_name(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(pc)), mod,
+                          sizeof mod);
+        if (::SymFromAddr(proc, pc, &disp, &sym.info))
+            std::fprintf(stderr, "  %s rva=0x%llx %s+0x%llx\n", mod, rva, sym.info.Name,
+                         static_cast<unsigned long long>(disp));
+        else if (std::strcmp(mod, "kofxi_boot.exe") == 0)
+            std::fprintf(stderr, "  %s rva=0x%llx\n", mod, rva);
+        else {
+            const auto mbase = reinterpret_cast<std::uintptr_t>(::GetModuleHandleA(mod));
+            const auto off = static_cast<std::uintptr_t>(pc) - mbase;
+            std::fprintf(stderr, "  %s +0x%llx\n", mod,
+                         static_cast<unsigned long long>(off));
+        }
+    }
+    std::fflush(stderr);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+#endif
+
+// A saved choice must never override what the caller put in the environment: a script or a
+// launcher that sets a variable is stating an intent for this run, while the settings file states
+// one for the next.
+#ifdef DREAM_WITH_RENDERER
+// The system screen's file. Plain key=value, one per line, next to the bindings: small enough to
+// read with the same eyes and no parser worth a dependency. Unknown keys are ignored so a newer
+// build can add one without breaking an older settings file.
+// Servidor de partidas por internet (fase 10.2): "net_server=" en la seccion del sistema del TOML.
+// Vacio: el que trae el juego (kofxi_net_lobby.cpp); "off" lo desactiva.
+std::string g_net_server;
+
+// Version del juego (fase 10.5): la pone recomp/CMakeLists.txt. Se ve en la portada del menu F2.
+#ifndef KOFXI_VERSION
+#define KOFXI_VERSION "dev"
+#endif
+
+// Aviso de version nueva: una consulta a GitHub en segundo plano al abrir el juego (solo lee el nombre
+// de la ultima version publicada). KOFXI_UPDATE_CHECK=0 la desactiva. Vacio: no hay nada mas nuevo.
+std::mutex g_update_mutex;
+std::string g_update_newer;
+std::atomic<bool> g_update_done{false};
+
+// "9.10" > "9.9": se comparan los numeros uno a uno.
+bool version_newer(const std::string& a, const std::string& b) {
+    auto parts = [](const std::string& v) {
+        std::vector<int> out;
+        int n = -1;
+        for (char c : v) {
+            if (c >= '0' && c <= '9') n = (n < 0 ? 0 : n) * 10 + (c - '0');
+            else if (c == '.') { out.push_back(n < 0 ? 0 : n); n = -1; }
+            else if (n >= 0) break;
+        }
+        if (n >= 0) out.push_back(n);
+        return out;
+    };
+    const auto x = parts(a), y = parts(b);
+    if (x.empty() || y.empty()) return false;
+    for (std::size_t i = 0; i < std::max(x.size(), y.size()); ++i) {
+        const int p = i < x.size() ? x[i] : 0, q = i < y.size() ? y[i] : 0;
+        if (p != q) return p > q;
+    }
+    return false;
+}
+
+void start_update_check() {
+    const char* off = std::getenv("KOFXI_UPDATE_CHECK");
+    const char* restarts = std::getenv("KOFXI_RESTART_COUNT");
+    if ((off && std::string(off) == "0") || (restarts && std::atoi(restarts) > 0) ||
+        std::string(KOFXI_VERSION) == "dev") {
+        g_update_done = true;
+        return;
+    }
+    std::thread([] {
+        KofxiHttpResult r;
+        std::string newer;
+        if (kofxi_http("GET", "https://api.github.com/repos/LetramChi/kofxi-port/releases/latest", "", r, 6000) &&
+            r.status == 200) {
+            const auto at = r.body.find("\"tag_name\"");
+            const auto q1 = at == std::string::npos ? at : r.body.find('"', r.body.find(':', at) + 1);
+            const auto q2 = q1 == std::string::npos ? q1 : r.body.find('"', q1 + 1);
+            if (q2 != std::string::npos) {
+                std::string tag = r.body.substr(q1 + 1, q2 - q1 - 1);
+                if (!tag.empty() && (tag[0] == 'v' || tag[0] == 'V')) tag.erase(0, 1);
+                std::printf("version: esta %s, ultima publicada %s\n", KOFXI_VERSION, tag.c_str());
+                if (version_newer(tag, KOFXI_VERSION)) newer = tag;
+            }
+        } else {
+            std::printf("version: no se pudo consultar GitHub (%s)\n",
+                        r.error.empty() ? std::to_string(r.status).c_str() : r.error.c_str());
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_update_mutex);
+            g_update_newer = newer;
+        }
+        g_update_done = true;
+    }).detach();
+}
+
+// Lo escrito en HOST IP / CODE es un codigo de internet si son 6 letras y numeros sin puntos (con o
+// sin guion); si no, es una IP.
+std::string match_code_of(const std::string& text) {
+    std::string code;
+    bool letter = false;
+    for (char c : text) {
+        if (c == '-' || c == ' ') continue;
+        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+        if (c >= 'A' && c <= 'Z') letter = true;
+        else if (c < '0' || c > '9') return {};
+        code += c;
+    }
+    return code.size() == 6 && letter ? code : std::string();
+}
+
+dream::render::SystemSettings load_settings(const std::string& path) {
+    dream::render::SystemSettings s{};
+    bool legacy_judge_p1 = false;
+    std::ifstream file;
+    std::istringstream profile;
+#ifdef KOFXI_WINDOWS_UI
+    const bool unified = std::filesystem::path(path).extension() == ".toml";
+    if (unified) profile.str(kofxi::desktop::profile_text(path, kofxi::desktop::ProfilePart::system));
+    else
+#endif
+        file.open(path);
+    std::istream& in = file.is_open() ? static_cast<std::istream&>(file) : profile;
+    std::string line;
+    while (std::getline(in, line)) {
+        const auto eq = line.find('=');
+        if (eq == std::string::npos)
+            continue;
+        std::string key = line.substr(0, eq), value = line.substr(eq + 1);
+        while (!key.empty() && (key.back() == '\r' || key.back() == ' '))
+            key.pop_back();
+        while (!value.empty() && (value.back() == '\r' || value.back() == ' '))
+            value.pop_back();
+        if (key == "scale")
+            s.scale = std::clamp(static_cast<unsigned>(std::strtoul(value.c_str(), nullptr, 10)),
+                                 1u, 3u);
+        else if (key == "filter")
+        {
+            s.smooth = value == "smooth";
+            s.sharp_plus = value == "sharp+";
+        }
+        else if (key == "textures")
+            s.bilinear = value != "point";
+        else if (key == "present")
+            s.present = value == "immediate" ? 1u : value == "mailbox" ? 2u : 0u;
+        else if (key == "fps")
+            s.show_fps = value == "on";
+        else if (key == "low_latency")
+            s.low_latency = value != "off";
+        else if (key == "run_ahead")
+            s.run_ahead = static_cast<unsigned>(std::clamp(std::atoi(value.c_str()), 0, 2));
+        else if (key == "gpu")
+            s.gpu = value == "integrated" ? 1u : value == "dedicated" ? 2u : 0u;
+        else if (key == "overlay") {
+            s.overlay = value == "on";
+            s.overlay_set = true;
+        }
+        else if (key == "volume")
+            s.master_volume = static_cast<unsigned>(std::min(10ul, std::strtoul(value.c_str(), nullptr, 10)));
+        else if (key == "cheat_p1_health")
+            s.cheat_health[0] = value == "on";
+        else if (key == "cheat_p2_health")
+            s.cheat_health[1] = value == "on";
+        else if (key == "cheat_p1_super")
+            s.cheat_super[0] = value == "on";
+        else if (key == "cheat_p2_super")
+            s.cheat_super[1] = value == "on";
+        else if (key == "cheat_p1_tag")
+            s.cheat_tag[0] = value == "on";
+        else if (key == "cheat_p2_tag")
+            s.cheat_tag[1] = value == "on";
+        else if (key == "cheat_p2_ko")
+            s.cheat_p2_ko = value == "on";
+        else if (key == "cheat_judge")
+            s.cheat_judge = static_cast<unsigned>(std::min(3ul, std::strtoul(value.c_str(), nullptr, 10)));
+        else if (key == "cheat_judge_p1")  // clave antigua: equivale a P1 WIN
+            legacy_judge_p1 = value == "on";
+        else if (key == "cheat_round_time")
+            s.cheat_round_time = static_cast<unsigned>(std::min(99ul, std::strtoul(value.c_str(), nullptr, 10)));
+        else if (key == "cheat_p1_ko")
+            s.cheat_p1_ko = value == "on";
+        else if (key == "unlock_bosses")
+            s.unlock_bosses = value == "on";
+        else if (key == "cheat_vs_limit")
+            s.cheat_vs_limit = static_cast<unsigned>(std::min(5ul, std::strtoul(value.c_str(), nullptr, 10)));
+        else if (key == "cheat_stage")
+            s.cheat_stage = static_cast<unsigned>(std::min(9ul, std::strtoul(value.c_str(), nullptr, 10)));
+        else if (key == "same_chars")
+            s.same_chars = value == "on";
+        else if (key == "cheat_time_stop")
+            s.cheat_time_stop = value == "on";
+        else if (key == "cheat_ldm_any")
+            s.cheat_ldm_any = value == "on";
+        else if (key == "cheat_cpu_stop")
+            s.cheat_cpu_stop = value == "on";
+        else if (key == "net_mode")
+            s.net_host = value != "join";
+        else if (key == "net_address") {
+            std::string v = value;
+            if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
+            s.net_address = v.substr(0, 21);
+        } else if (key == "net_delay") {
+            s.net_delay = value == "auto" ? dream::render::kNetDelayAuto
+                                          : static_cast<unsigned>(std::min(6ul, std::strtoul(value.c_str(), nullptr, 10)));
+        } else if (key == "net_recent") {
+            std::string v = value;
+            if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
+            s.net_recent.clear();
+            s.net_recent_names.clear();
+            std::size_t at = 0;
+            while (at <= v.size() && s.net_recent.size() < 5) {
+                std::size_t comma = v.find(',', at);
+                if (comma == std::string::npos) comma = v.size();
+                // "ip|NOMBRE" desde la fase 9.4 (antes solo la IP).
+                std::string ip = v.substr(at, comma - at), who;
+                if (const auto bar = ip.find('|'); bar != std::string::npos) {
+                    who = kofxi_net_clean_name(ip.substr(bar + 1));
+                    ip = ip.substr(0, bar);
+                }
+                ip = ip.substr(0, 21);
+                if (!ip.empty()) {
+                    s.net_recent.push_back(ip);
+                    s.net_recent_names.push_back(who);
+                }
+                at = comma + 1;
+            }
+        } else if (key == "net_names") {
+            s.net_show_names = value == "on";
+        } else if (key == "net_score") {
+            s.net_show_score = value == "on";
+        } else if (key == "combo_damage") {
+            s.combo_damage = value != "off";
+        } else if (key == "net_full_stats") {
+            s.net_full_stats = value == "on";
+        } else if (key == "net_name") {
+            std::string v = value;
+            if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
+            s.net_name = kofxi_net_clean_name(v);
+        }
+        else if (key == "net_window")
+            s.net_window = static_cast<unsigned>(std::clamp(std::strtoul(value.c_str(), nullptr, 10), 4ul, 8ul));
+        else if (key == "net_server") {
+            std::string v = value;
+            if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
+            g_net_server = v;
+        }
+    }
+    if (legacy_judge_p1 && s.cheat_judge == 0) s.cheat_judge = 1;
+    if (s.net_name.empty()) s.net_name = kofxi_net_default_name();  // el nombre del PC
+    return s;
+}
+
+bool save_settings(const std::string& path, const dream::render::SystemSettings& s) {
+    std::ostringstream out;
+    out << "scale=" << s.scale << '\n';
+    out << "filter=" << (s.sharp_plus ? "sharp+" : s.smooth ? "smooth" : "sharp") << '\n';
+    out << "textures=" << (s.bilinear ? "bilinear" : "point") << '\n';
+    out << "present=" << (s.present == 1 ? "immediate" : s.present == 2 ? "mailbox" : "vsync")
+        << '\n';
+    out << "fps=" << (s.show_fps ? "on" : "off") << '\n';
+    out << "low_latency=" << (s.low_latency ? "on" : "off") << '\n';
+    out << "run_ahead=" << std::min(s.run_ahead, 2u) << '\n';
+    if (s.overlay_set) out << "overlay=" << (s.overlay ? "on" : "off") << '\n';
+    out << "gpu=" << (s.gpu == 1 ? "integrated" : s.gpu == 2 ? "dedicated" : "auto") << '\n';
+    out << "volume=" << s.master_volume << '\n';
+    out << "cheat_p1_health=" << (s.cheat_health[0] ? "on" : "off") << '\n';
+    out << "cheat_p2_health=" << (s.cheat_health[1] ? "on" : "off") << '\n';
+    out << "cheat_p1_super=" << (s.cheat_super[0] ? "on" : "off") << '\n';
+    out << "cheat_p2_super=" << (s.cheat_super[1] ? "on" : "off") << '\n';
+    out << "cheat_p1_tag=" << (s.cheat_tag[0] ? "on" : "off") << '\n';
+    out << "cheat_p2_tag=" << (s.cheat_tag[1] ? "on" : "off") << '\n';
+    out << "cheat_p2_ko=" << (s.cheat_p2_ko ? "on" : "off") << '\n';
+    out << "cheat_judge=" << s.cheat_judge << '\n';
+    out << "cheat_round_time=" << s.cheat_round_time << '\n';
+    out << "cheat_p1_ko=" << (s.cheat_p1_ko ? "on" : "off") << '\n';
+    out << "unlock_bosses=" << (s.unlock_bosses ? "on" : "off") << '\n';
+    out << "cheat_stage=" << s.cheat_stage << '\n';
+    out << "cheat_vs_limit=" << s.cheat_vs_limit << '\n';
+    out << "same_chars=" << (s.same_chars ? "on" : "off") << '\n';
+    out << "cheat_time_stop=" << (s.cheat_time_stop ? "on" : "off") << '\n';
+    out << "cheat_ldm_any=" << (s.cheat_ldm_any ? "on" : "off") << '\n';
+    out << "cheat_cpu_stop=" << (s.cheat_cpu_stop ? "on" : "off") << '\n';
+    out << "net_mode=" << (s.net_host ? "host" : "join") << '\n';
+    if (!s.net_address.empty()) out << "net_address=" << s.net_address << '\n';
+    if (s.net_delay == dream::render::kNetDelayAuto) out << "net_delay=auto\n";
+    else out << "net_delay=" << s.net_delay << '\n';
+    if (!s.net_recent.empty()) {
+        out << "net_recent=";
+        for (std::size_t i = 0; i < s.net_recent.size(); ++i) {
+            out << (i ? "," : "") << s.net_recent[i];
+            if (i < s.net_recent_names.size() && !s.net_recent_names[i].empty()) out << '|' << s.net_recent_names[i];
+        }
+        out << '\n';
+    }
+    if (!s.net_name.empty()) out << "net_name=" << s.net_name << '\n';
+    out << "net_names=" << (s.net_show_names ? "on" : "off") << '\n';
+    out << "net_score=" << (s.net_show_score ? "on" : "off") << '\n';
+    out << "net_full_stats=" << (s.net_full_stats ? "on" : "off") << '\n';
+    out << "combo_damage=" << (s.combo_damage ? "on" : "off") << '\n';
+    out << "net_window=" << s.net_window << '\n';
+    if (!g_net_server.empty()) out << "net_server=" << g_net_server << '\n';
+#ifdef KOFXI_WINDOWS_UI
+    if (std::filesystem::path(path).extension() == ".toml")
+        return kofxi::desktop::store_profile(path, kofxi::desktop::ProfilePart::system, out.str());
+#endif
+    std::ofstream file(path);
+    file << out.str();
+    file.close();
+    return bool(file);
+}
+
+// La página CHEATS escribe estas opciones en el runtime de KOF XI; el menú las cambia en vivo y
+// apply_system() las vuelve a publicar. En headless se usa KOFXI_CHEATS (ver kofxi_cheats.h).
+void apply_cheats_from_settings(const dream::render::SystemSettings& s) {
+    kofxi::CheatOptions c;
+    for (unsigned i = 0; i < 2; ++i) {
+        c.health[i] = s.cheat_health[i];
+        c.super[i] = s.cheat_super[i];
+        c.tag[i] = s.cheat_tag[i];
+    }
+    c.p2_ko = s.cheat_p2_ko;
+    c.p1_ko = s.cheat_p1_ko;
+    c.judge = s.cheat_judge;
+    c.round_time = s.cheat_round_time;
+    c.unlock_bosses = s.unlock_bosses;
+    c.same_chars = s.same_chars;
+    c.time_stop = s.cheat_time_stop;
+    c.ldm_any = s.cheat_ldm_any;
+    c.cpu_stop = s.cheat_cpu_stop;
+    c.stage = s.cheat_stage;
+    c.vs_limit = s.cheat_vs_limit;
+    kofxi::set_cheats(c);
+}
+
+dream::render::vk::Window::PresentMode present_mode_from(unsigned choice) {
+    using PM = dream::render::vk::Window::PresentMode;
+    return choice == 1 ? PM::Immediate : choice == 2 ? PM::Mailbox : PM::Fifo;
+}
+
+std::string default_settings_path() {
+    const std::string bindings = dream::render::vk::default_bindings_path();
+    const auto slash = bindings.find_last_of("/\\");
+    return (slash == std::string::npos ? std::string() : bindings.substr(0, slash + 1)) +
+           "settings.txt";
+}
+#endif
+
+// The guest program counter in the context is only refreshed where the emitted code checks for an
+// interrupt, so it names the last such point and not the instruction that faulted. The host stack
+// does name it: every guest function is a real C++ function called `fn_<address>`, so walking the
+// host stack and keeping those frames gives the guest call chain exactly, innermost first. Cheap,
+// and it needs nothing tracked while the run is going well.
+void print_guest_backtrace() {
+#if defined(__APPLE__) || defined(__linux__)
+    void* frames[64];
+    const int n = ::backtrace(frames, 64);
+    char** names = ::backtrace_symbols(frames, n);
+    if (!names)
+        return;
+    std::fprintf(stderr, "  guest call chain (innermost first):\n");
+    unsigned shown = 0;
+    for (int i = 0; i < n && shown < 12; ++i) {
+        // Keep the emitted guest functions and drop the runtime's own frames, which are the same
+        // half-dozen every time and say nothing about the title.
+        const char* fn = std::strstr(names[i], "fn_0c");
+        if (!fn)
+            fn = std::strstr(names[i], "fn_8c");
+        if (!fn)
+            continue;
+        char addr[16] = {};
+        std::snprintf(addr, sizeof addr, "%.11s", fn);
+        std::fprintf(stderr, "    %s\n", addr);
+        ++shown;
+    }
+    if (shown == 0)
+        std::fprintf(stderr,
+                     "    (no emitted frames on the stack; the fault is in the runtime "
+                     "or in interpreted code)\n");
+    std::free(names);
+#else
+    std::fprintf(stderr, "  guest call chain: not available on this platform\n");
+#endif
+}
+
+#ifdef DREAM_WITH_RENDERER
+// The windowed mode (WP2.3 step 6). Nothing here is constructed without --window, so the default
+// run stays exactly as headless as it was, which is what CI builds and what the emitter's
+// differential tests use.
+//
+// The guest still nominates what is shown: at vertical blank the address in FB_R_SOF1 decides.
+// What differs is where those pixels are read from.
+//
+//   the guest displays a buffer we rendered    the rendered image is shown directly, at whatever
+//                                              resolution --scale asked for
+//   the guest displays anything else           that buffer is decoded out of video memory, which
+//                                              is how a title's own pixel writes appear
+//
+// What it deliberately does *not* do by default is write the rendered frame back into video
+// memory. That is exact, and it is what a render to texture needs, but on Crazy Taxi the write
+// lands on top of texture data the title has in the same memory and erases its logo. Until the
+// written region can be worked out precisely enough to be safe, --framebuffer-writeback turns it
+// on and the default leaves video memory alone. Flycast reaches the same conclusion from the other
+// direction: its framebuffer emulation is off unless a title needs it.
+struct Live {
+    struct Measurement {
+        std::chrono::duration<double>& elapsed;
+        std::uint64_t& samples;
+        std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+        ~Measurement() {
+            elapsed += std::chrono::steady_clock::now() - started;
+            ++samples;
+        }
+    };
+
+    struct PresentStageTiming {
+        Live& owner;
+        unsigned stage;
+        std::chrono::steady_clock::time_point started{};
+        PresentStageTiming(Live& live, unsigned index) : owner(live), stage(index) {
+            if (owner.profile_present || owner.slow_log)
+                started = std::chrono::steady_clock::now();
+        }
+        ~PresentStageTiming() {
+            const auto ended = std::chrono::steady_clock::now();
+            if (owner.profile_present) {
+                owner.present_stage_elapsed[stage] += ended - started;
+                ++owner.present_stage_samples[stage];
+            }
+            if (owner.slow_log)
+                owner.frame_stage_ms[stage] +=
+                    std::chrono::duration<double, std::milli>(ended - started).count();
+        }
+    };
+
+    Live(dream::mem::DcMemory& memory, const dream::pvr::Core& pvr) : memory_(&memory), pvr_(&pvr) {}
+
+    // Reinicio del juego dentro de la misma ventana: el sistema anterior desaparece y el nuevo trae su
+    // propia VRAM y registros PVR. La ventana, el renderizador y los menus se conservan.
+    void rebind(dream::mem::DcMemory& memory, const dream::pvr::Core& pvr) {
+        memory_ = &memory;
+        pvr_ = &pvr;
+        renderer.set_memory(memory_->vram(), dream::mem::DcMemory::kVramSize,
+                            pvr_->reg_block() + 0x1000 / 4, palette_format());
+        renderer.textures().invalidate();
+        last_stream.clear();
+        have_frame = false;
+    }
+    // Antes de destruir el sistema: nada de esta clase vuelve a tocar su memoria.
+    void detach() { memory_ = nullptr; pvr_ = nullptr; }
+
+    // `scale` multiplies the resolution the geometry is drawn at. The frame is resampled back to
+    // the guest's own framebuffer on the way into video memory, so a higher setting sharpens the
+    // geometry without lying to the guest about the size of its screen.
+#ifdef KOFXI_WINDOWS_UI
+    ~Live() {
+        if (window.context().device()) vkDeviceWaitIdle(window.context().device());
+    }
+
+    std::filesystem::path display_profile;
+    void toggle_fullscreen() {
+        const bool target = !window.fullscreen();
+        // El cambio congela unos cuadros mientras Windows y el driver rehacen la ventana: el audio
+        // se detiene limpio en vez de quedarse sin muestras, y se retoma cuando la swapchain nueva
+        // existe (ver release_audio_after_mode_change).
+        if (g_live_sink && g_live_sink->is_open()) g_live_sink->hold();
+        if (window.set_fullscreen(target)) {
+            if (!kofxi::desktop::store_fullscreen(display_profile, target))
+                std::fprintf(stderr, "display mode changed for this session; cannot save the TOML\n");
+        } else if (g_live_sink) {
+            g_live_sink->release();
+        }
+        system.set_fullscreen(window.fullscreen());
+    }
+    void release_audio_after_mode_change() {
+        if (g_live_sink && g_live_sink->held() && !window.mode_change_settling())
+            g_live_sink->release();
+    }
+    void prepare_artwork(VkCommandBuffer cmd) {
+        if (artwork_ready || artwork_tried || !display.overlay_enabled || display.png.empty() ||
+            !window.fullscreen()) return;
+        artwork_tried = true;
+        VkPhysicalDeviceProperties props{};
+        vkGetPhysicalDeviceProperties(window.context().physical_device(), &props);
+        unsigned width = 0, height = 0;
+        std::vector<std::uint32_t> rgba;
+        if (!kofxi::desktop::read_overlay(display.png, props.limits.maxImageDimension2D, width, height, rgba))
+            return;
+        artwork.artwork = true;
+        artwork.smooth = true;
+        if (!artwork.create(window.context(), window.render_pass()) ||
+            !artwork.upload(cmd, rgba.data(), width, height)) {
+            std::fprintf(stderr, "overlay Vulkan: %s\n", artwork.error().c_str());
+            artwork.destroy();
+            return;
+        }
+        artwork_ready = true;
+        std::printf("overlay PNG: %ux%u\n", width, height);
+    }
+#endif
+
+    bool start(unsigned scale, bool validation, bool smooth_present, const std::string& title) {
+#ifdef KOFXI_WINDOWS_UI
+        window.start_fullscreen(display.fullscreen);
+#endif
+        const std::uint32_t w = kGuestWidth * scale, h = kGuestHeight * scale;
+        if (!window.create(title.c_str(), 960, 720, validation)) {
+            error = window.error();
+            return false;
+        }
+        if (!offscreen.create(window.context(), w, h)) {
+            error = offscreen.error();
+            return false;
+        }
+        // The renderer's pipelines are built against the offscreen render pass, not the window's:
+        // that is where the geometry is drawn.
+        // Fase 10.4: cache de pipelines del driver (una por GPU) y combinaciones ya vistas, para
+        // crearlas al arrancar y no en plena pelea.
+        {
+            VkPhysicalDeviceProperties props{};
+            vkGetPhysicalDeviceProperties(window.context().physical_device(), &props);
+            char name[96];
+            std::snprintf(name, sizeof name, "cache/pipelines-%04x-%04x.bin", props.vendorID, props.deviceID);
+            pipeline_cache_path = name;
+            std::ifstream in(pipeline_cache_path, std::ios::binary);
+            std::vector<std::uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            renderer.set_pipeline_cache_data(std::move(data));
+        }
+        if (!renderer.create(window.context(), offscreen.render_pass())) {
+            error = renderer.error();
+            return false;
+        }
+        {
+            std::ifstream in("cache/pipelines.keys", std::ios::binary);
+            std::vector<std::uint16_t> keys;
+            std::uint16_t k = 0;
+            while (in.read(reinterpret_cast<char*>(&k), sizeof k)) keys.push_back(k);
+            if (!keys.empty()) {
+                const auto t0 = std::chrono::steady_clock::now();
+                renderer.warm(keys);
+                std::printf("pipelines: %zu preparadas al arrancar en %.0f ms\n", keys.size(),
+                            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+            }
+        }
+        presenter.smooth = smooth_present;
+        if (!presenter.create(window.context(), window.render_pass())) {
+            error = presenter.error();
+            return false;
+        }
+        presenter.sharp_plus = settings.sharp_plus;
+        presenter.set_smooth(settings.smooth || settings.sharp_plus);
+        ui_layer.layer = true;
+        ui_ok = ui_layer.create(window.context(), window.render_pass());
+        if (!ui_ok)
+            std::fprintf(stderr, "capa de texto: %s (se dibuja sobre el cuadro, como antes)\n",
+                         ui_layer.error().c_str());
+        // Opt-in host override. The guest's TSP FilterMode is left untouched, so gameplay logic
+        // (cancels, meter, input) sees exactly the same state as the original.
+        renderer.textures().set_force_point_sampling(!settings.bilinear);
+        renderer.set_memory(memory_->vram(), dream::mem::DcMemory::kVramSize,
+                            pvr_->reg_block() + 0x1000 / 4, palette_format());
+        std::printf("window: %s, drawing at %ux%u\n", window.context().caps().device_name.c_str(),
+                    w, h);
+        return true;
+    }
+
+    // The guest has handed the hardware a display list. Draw it, then put the result where the
+    // hardware would have put it.
+    void render(const std::vector<std::uint32_t>& stream) {
+        Measurement measurement{render_elapsed, render_samples};
+        struct SlowRenderLog {
+            Live& owner;
+            std::uint64_t frame;
+            std::size_t words;
+            std::uint64_t decoded_before;
+            std::uint32_t new_before, redec_before, hits_before, over_before, evict_before, guest_before;
+            double prepare_before, wait_before, get_before, track_before;
+            std::uint32_t pipelines_before;
+            std::chrono::steady_clock::time_point started;
+            ~SlowRenderLog() {
+                if (!owner.slow_log)
+                    return;
+                const double ms = std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - started).count();
+                if (ms < owner.slow_limit_ms)
+                    return;
+                const auto& tex = owner.renderer.textures();
+                std::printf(
+                    "slow render frame %llu: %.1f ms, stream %zu words, textures +%llu "
+                    "(new %u, redec %u, hits %u, overwritten %u, evicted %u)\n",
+                    static_cast<unsigned long long>(frame), ms, words,
+                    static_cast<unsigned long long>(tex.decoded - decoded_before),
+                    tex.new_decodes - new_before, tex.redecodes - redec_before,
+                    tex.hits - hits_before, tex.overwritten - over_before,
+                    tex.budget_evictions - evict_before);
+                std::printf("  guest_updates +%u\n", tex.guest_updates - guest_before);
+                std::printf("  stages: prepare %.3f ms (texture_get %.3f, vram_track %.3f), "
+                            "gpu_wait %.3f ms, pipelines +%u\n",
+                            owner.offscreen.prepare_ms - prepare_before,
+                            tex.texture_get_ms - get_before,
+                            tex.vram_tracking_ms - track_before,
+                            owner.offscreen.wait_ms - wait_before,
+                            owner.renderer.pipelines - pipelines_before);
+                std::fflush(stdout);
+            }
+        };
+        SlowRenderLog slow_render_log{*this, guest_frame, stream.size(),
+                                      renderer.textures().decoded,
+                                      renderer.textures().new_decodes,
+                                      renderer.textures().redecodes,
+                                      renderer.textures().hits,
+                                      renderer.textures().overwritten,
+                                      renderer.textures().budget_evictions,
+                                      renderer.textures().guest_updates,
+                                      offscreen.prepare_ms, offscreen.wait_ms,
+                                      renderer.textures().texture_get_ms,
+                                      renderer.textures().vram_tracking_ms,
+                                      renderer.pipelines,
+                                      std::chrono::steady_clock::now()};
+        last_stream = stream;  // kept so F11 can write the list that drew what is on screen
+        decoder.reset();
+        decoder.feed_stream(stream.data(), stream.size());
+        // The plane the whole frame sits on is not in the stream: the title writes it into the
+        // parameter buffer and points a register at it. Without it the screen behind the geometry
+        // is whatever the renderer cleared to.
+        if (dream::render::add_background(decoder.frame(), pvr_->reg_block(), memory_->vram(),
+                                          dream::mem::DcMemory::kVramSize))
+            ++backgrounds;
+        const dream::render::Frame& frame = decoder.frame();
+        // PT_ALPHA_REF: the punch-through threshold the guest chose, which changes per scene.
+        geometry.alpha_ref = static_cast<float>(pvr_->reg(0x11C) & 0xFFu) / 255.0f;
+        // Palette memory is re-read every render but only invalidates the cache when it has
+        // actually changed, which is rare; dropping it every frame would decode every texture
+        // every frame.
+        if (renderer.textures().set_palette(pvr_->reg_block() + 0x1000 / 4, palette_format()))
+            ++palette_changes;
+        if (!offscreen.render(renderer, frame, geometry)) {
+            if (!reported_error) {
+                reported_error = true;
+                std::fprintf(stderr, "render: %s\n", offscreen.error().c_str());
+            }
+            return;
+        }
+        write_back();
+        ++rendered;
+    }
+
+    // True for a buffer the renderer has drawn into at some point. A title alternates between two
+    // and does not swap the displayed one on every render, so asking whether the displayed buffer
+    // is *the* most recent target is too strict; asking whether it is one of ours is the question
+    // that matters. A buffer we have never rendered to holds pixels the title put there itself,
+    // and those have to come out of video memory.
+    bool rendered_into(std::uint32_t address) const {
+        for (std::uint32_t a : targets_)
+            if (a == address)
+                return true;
+        return false;
+    }
+
+    // Where the frame went, and optionally the frame itself. The address is always worked out,
+    // because presentation needs to know which buffer holds what the renderer drew.
+    void write_back() {
+        dream::render::FramebufferInfo display;
+        std::uint32_t w = kGuestWidth, h = kGuestHeight;
+        if (dream::render::describe_framebuffer(pvr_->reg_block(), display)) {
+            w = display.width;
+            h = display.height;
+        }
+        dream::render::FramebufferInfo target;
+        if (!dream::render::describe_write_framebuffer(pvr_->reg_block(), w, h, target))
+            return;
+        target_address = target.address;
+        if (!rendered_into(target.address) && targets_.size() < 8)
+            targets_.push_back(target.address);
+        if (!writeback)
+            return;
+        if (!dream::render::encode_framebuffer(target, offscreen.pixels(), offscreen.width(),
+                                               offscreen.height(), memory_->vram(),
+                                               dream::mem::DcMemory::kVramSize))
+            return;
+        ++written_back;
+        // Whatever the cache decoded from those bytes is now out of date. A title that is merely
+        // double buffering has nothing cached there and loses nothing; a title rendering a texture
+        // gets the frame it just drew.
+        const std::uint32_t bytes =
+            (target.width + target.modulus) * target.height * bytes_per_written_pixel(target);
+        // DREAM_NO_WRITEBACK_INVALIDATE holds the cache across the write, to tell a texture that
+        // went wrong here apart from one that was already wrong: if the picture does not change,
+        // the fault is not in this step.
+        if (!std::getenv("DREAM_NO_WRITEBACK_INVALIDATE"))
+            renderer.textures().invalidate_range(target.address, target.address + bytes);
+    }
+
+    // Vertical blank: show what the video hardware would be scanning out, and read the keyboard.
+    // Returns false when the user has closed the window.
+    bool present(std::uint64_t frame, std::uint64_t guest_cycles) {
+        if (!present_poll(frame, guest_cycles)) return false;
+        present_draw(frame);
+        return true;
+    }
+
+    // Latencia del programa (fase 9.5): desde que se leyeron los controles para un cuadro del juego hasta
+    // que ese cuadro se entrego a la pantalla. No cuenta lo que tarda el juego en reaccionar ni el monitor.
+    std::chrono::steady_clock::time_point pending_poll{}, frame_poll{};
+    double lat_sum_ms = 0, lat_max_ms = 0, acquire_sum_ms = 0;
+    std::uint64_t lat_n = 0;
+    void mark_frame_input() noexcept { frame_poll = pending_poll; }
+
+    // Leer la entrada (eventos, F2, pantalla completa, red y menus).
+    bool present_poll(std::uint64_t frame, std::uint64_t guest_cycles) {
+        guest_frame = frame;
+        if (slow_log)
+            std::fill(frame_stage_ms, frame_stage_ms + 6, 0.0);
+        { PresentStageTiming stage_timing{*this, 0};
+            if (!window.poll())
+                return false;
+            update_counter(guest_cycles);
+#ifdef KOFXI_WINDOWS_UI
+            release_audio_after_mode_change();
+            if (window.pressed(dream::render::vk::Control::ToggleFullscreen))
+                toggle_fullscreen();
+            system.set_fullscreen(window.fullscreen());
+            if (window.fullscreen() && window.pressed(dream::render::vk::Control::ToggleOverlay)) {
+                display.overlay_enabled = !display.overlay_enabled;
+                if (display.overlay_enabled && !artwork_ready) artwork_tried = false;
+                settings.overlay = display.overlay_enabled;  // el menu SYSTEM muestra lo mismo
+                settings.overlay_set = true;
+                settings_dirty = true;
+            }
+#endif
+            net_tick();
+            pump_menu();
+        }
+        pending_poll = std::chrono::steady_clock::now();
+        return true;
+    }
+
+    // Dibujar y presentar lo que muestra el juego (y las teclas que actuan sobre la imagen).
+    void present_draw(std::uint64_t frame) {
+        Measurement measurement{present_elapsed, present_samples};
+        {
+            // Fase 10.4: tiempo desde la presentacion anterior y lo que se hizo entre medio.
+            const auto now = std::chrono::steady_clock::now();
+            const double pipe_ms = renderer.pipeline_ms - hitch_pipe_ms;
+            const std::uint32_t pipes = renderer.pipelines_in_play - hitch_pipes;
+            const double tex_ms = renderer.textures().texture_get_ms - hitch_tex_ms;
+            const std::uint32_t tex_n = renderer.textures().decoded - hitch_tex_n;
+            if (hitch_last != std::chrono::steady_clock::time_point{}) {
+                const double dt = std::chrono::duration<double, std::milli>(now - hitch_last).count();
+                if (dt > 50.0 && dt < 5000.0) {
+                    ++hitches;
+                    hitch_worst = std::max(hitch_worst, dt);
+                    const char* cause = "otra (emulacion o Windows)";
+                    if (pipe_ms > 0.4 * (dt - 16.7)) { ++hitch_by_pipe; cause = "pipelines nuevas"; }
+                    else if (tex_ms > 0.4 * (dt - 16.7)) { ++hitch_by_tex; cause = "texturas"; }
+                    if (pipe_ms <= 0.4 * (dt - 16.7) && tex_ms <= 0.4 * (dt - 16.7) &&
+                        hitch_present_ms > 0.4 * (dt - 16.7))
+                        cause = "presentacion (ventana o driver)";
+                    if (hitch_logged < 40) {
+                        ++hitch_logged;
+                        std::printf("tiron: %.0f ms antes del cuadro %llu: presentacion anterior %.0f ms, %u pipelines "
+                                    "nuevas (%.0f ms), %u texturas (%.0f ms); causa probable: %s\n",
+                                    dt, static_cast<unsigned long long>(frame), hitch_present_ms, pipes, pipe_ms, tex_n,
+                                    tex_ms, cause);
+                    }
+                }
+            }
+            hitch_last = now;
+            hitch_present_ms = 0;
+            hitch_pipe_ms = renderer.pipeline_ms;
+            hitch_pipes = renderer.pipelines_in_play;
+            hitch_tex_ms = renderer.textures().texture_get_ms;
+            hitch_tex_n = renderer.textures().decoded;
+        }
+        struct PresentEnd {
+            Live& o;
+            ~PresentEnd() {
+                o.hitch_present_ms =
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - o.hitch_last).count();
+            }
+        } present_end{*this};
+        guest_frame = frame;
+        struct SlowFrameLog {
+            Live& owner;
+            std::uint64_t frame;
+            std::chrono::steady_clock::time_point started;
+            ~SlowFrameLog() {
+                const auto decoded = owner.renderer.textures().decoded;
+                const auto delta = decoded - owner.last_decoded;
+                owner.last_decoded = decoded;
+                if (!owner.slow_log)
+                    return;
+                const double ms = std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - started).count();
+                if (ms < owner.slow_limit_ms)
+                    return;
+                std::printf(
+                    "slow frame %llu: total %.1f ms (poll %.1f decode %.1f begin %.1f "
+                    "upload %.1f present %.1f) textures +%llu\n",
+                    static_cast<unsigned long long>(frame), ms, owner.frame_stage_ms[0],
+                    owner.frame_stage_ms[1], owner.frame_stage_ms[2], owner.frame_stage_ms[3],
+                    owner.frame_stage_ms[4], static_cast<unsigned long long>(delta));
+                std::fflush(stdout);
+            }
+        };
+        SlowFrameLog slow_frame_log{*this, frame, std::chrono::steady_clock::now()};
+        { PresentStageTiming stage_timing{*this, 1};
+            dream::render::FramebufferInfo fb;
+            const bool described = dream::render::describe_framebuffer(pvr_->reg_block(), fb);
+            // The guest is displaying the buffer the renderer drew into, so show what was drawn rather
+            // than a copy of it squeezed back through the guest's pixel format. This is also what makes
+            // --scale visible: the window gets the full rendered resolution.
+            from_renderer = described && fb.enabled && rendered_into(fb.address);
+            if (from_renderer) {
+                shown = fb;
+                shown.width = offscreen.width();
+                shown.height = offscreen.height();
+                have_frame = true;
+                shown_from_renderer = true;
+            } else if (described && fb.enabled &&
+                       dream::render::decode_framebuffer(fb, memory_->vram(),
+                                                         dream::mem::DcMemory::kVramSize, pixels)) {
+                shown = fb;
+                have_frame = true;
+                ++decoded_frames;
+                shown_from_renderer = false;
+            }
+            if (!have_frame)
+                return;  // nothing displayable yet: the window keeps its cleared background
+            // Env-gated, read-only trace of what decides the frame that goes to the window. It
+            // exists to catch a source that is chosen from this frame while the size still comes
+            // from an earlier one, which is a wild read waiting to happen.
+            static const bool present_trace = std::getenv("DREAM_PRESENT_TRACE") != nullptr;
+            if (present_trace) {
+                const void* src = from_renderer ? offscreen.pixels() : pixels.data();
+                std::fprintf(stderr,
+                             "present: frame=%llu described=%d fb=%ux%u from_renderer=%d "
+                             "shown=%ux%u source=%p offscreen=%ux%u pixels=%zu\n",
+                             static_cast<unsigned long long>(frame), described ? 1 : 0, fb.width,
+                             fb.height, from_renderer ? 1 : 0, shown.width, shown.height, src,
+                             offscreen.width(), offscreen.height(), pixels.size());
+            }
+        }
+        std::uint32_t image = 0;
+        VkCommandBuffer cmd = VK_NULL_HANDLE;
+        const auto acquire_t0 = std::chrono::steady_clock::now();
+        struct AcquireWait {
+            Live& owner;
+            std::chrono::steady_clock::time_point t0;
+            ~AcquireWait() {
+                owner.acquire_sum_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            }
+        };
+        { PresentStageTiming stage_timing{*this, 2};
+            AcquireWait acquire_wait{*this, acquire_t0};
+            if (!window.begin_frame(image, cmd)) {
+                window.recreate_swapchain();
+                return;
+            }
+        }
+        { PresentStageTiming stage_timing{*this, 3};
+            // The size and the source have to describe the same frame. shown is only refreshed in
+            // the two branches above, so a frame where neither succeeded keeps the earlier size;
+            // asking the *current* from_renderer here would then pair that old size with a freshly
+            // chosen buffer and read past the end of whichever is smaller. shown_from_renderer
+            // travels with shown for exactly that reason.
+            // (fase 9.6: se pide recien cuando la CPU va a leer los pixeles; offscreen.pixels() espera a
+            // que la GPU termine el dibujo, y el camino sin overlay no lo necesita)
+            auto source_px = [&]() -> const std::uint32_t* {
+                return shown_from_renderer ? offscreen.pixels() : pixels.data();
+            };
+            // Composited into the frame as it is handed to the GPU, so it costs no extra copy of the
+            // picture. Deliberately not into the buffers screenshot() and capture() read: F12 and F11
+            // are meant to produce the game's own pixels, which is what makes one comparable with
+            // another and usable as a reference image.
+            KofxiNetStatus hud_net;
+            const bool net_hud = kofxi_net_status(hud_net);
+            // Con el aviso grande el juego suele estar detenido (esperando o congelado) y el cuadro no
+            // se vuelve a dibujar: dibujar encima del mismo buffer oscureceria la imagen cada vez.
+            const bool net_banner = net_hud && (hud_net.remote_gone || hud_net.unstable || hud_net.recovered);
+            // Dano del combo (fase 10.3): un paso por cuadro del juego con la RAM que se ve en pantalla.
+            kofxi_combo_update(memory_->ram(), frame);
+            const bool combo_vis = settings.combo_damage && ui_ok &&
+                                   (kofxi_combo_damage(0) >= 0 || kofxi_combo_damage(1) >= 0);
+            ui_visible = false;
+            if (ui_ok && (show_fps || net_hud || combo_vis || menu.is_open() || system.is_open())) {
+                // El cuadro va como sin overlay (la GPU lo copia, sin pasar por la CPU) y todo el texto
+                // va en la capa, a la resolucion con que la ventana muestra el cuadro.
+                if (shown_from_renderer)
+                    presenter.upload_buffer(cmd, offscreen.pixel_buffer(), shown.width, shown.height);
+                else
+                    presenter.upload(cmd, source_px(), shown.width, shown.height);
+                const std::uint32_t w = shown.width, h = shown.height;
+                const VkExtent2D le = dream::render::vk::Presenter::layer_extent(window.extent(), w, h);
+                auto draw_ui = [&](std::uint32_t* px) {
+                    if (combo_vis) draw_combo(px, w, h);
+                    if (show_fps) draw_counter(px, w, h);
+                    if (net_hud) draw_net_hud(px, w, h);
+                    if (menu.is_open())
+                        menu.draw(px, w, w, h, window.devices());
+                    else if (system.is_open())
+                        system.draw(px, w, w, h);
+                };
+                std::uint32_t unused = 0;
+                dream::render::begin_layer(nullptr, le.width, le.height, w, h);
+                draw_ui(&unused);
+                const std::uint64_t hash = dream::render::end_layer();
+                ++ui_frames;
+                if (le.width && le.height && (hash != ui_hash || !ui_uploaded)) {
+                    ui_buf.assign(static_cast<std::size_t>(le.width) * le.height, 0u);
+                    dream::render::begin_layer(ui_buf.data(), le.width, le.height, w, h);
+                    draw_ui(ui_buf.data());
+                    dream::render::end_layer();
+                    ui_uploaded = ui_layer.upload(cmd, ui_buf.data(), le.width, le.height);
+                    ui_hash = hash;
+                    ++ui_uploads;
+                }
+                ui_visible = ui_uploaded;
+            } else
+            if ((show_fps || net_hud) && !net_banner && !menu.is_open() && !system.is_open() &&
+                shown_from_renderer) {
+                // Solo el contador: se dibuja en el buffer de lectura del renderer (memoria del
+                // host, ya leida por la GPU) y la GPU copia ese buffer como en el camino sin
+                // overlay. Evita copiar el cuadro entero por la CPU y leer el staging, que es
+                // memoria write-combined. El cuadro siguiente sobrescribe el buffer completo.
+                if (show_fps)
+                    draw_counter(const_cast<std::uint32_t*>(offscreen.pixels()), shown.width,
+                                 shown.height);
+                if (net_hud)
+                    draw_net_hud(const_cast<std::uint32_t*>(offscreen.pixels()), shown.width,
+                                 shown.height);
+                presenter.upload_buffer(cmd, offscreen.pixel_buffer(), shown.width, shown.height);
+            } else if (show_fps || net_hud || menu.is_open() || system.is_open()) {
+                // Los menus mezclan con el fondo (leen cada pixel). Dibujarlos sobre el staging, que
+                // es memoria write-combined (en una GPU dedicada con ReBAR, memoria de video al otro
+                // lado del PCIe), costaba varios ms por cuadro y en red frenaba tambien al rival.
+                // Se dibujan en una copia en memoria normal y el staging solo recibe la escritura.
+                const std::size_t count = static_cast<std::size_t>(shown.width) * shown.height;
+                const std::uint32_t* source = source_px();
+                overlay_scratch_.assign(source, source + count);
+                std::uint32_t* px = overlay_scratch_.data();
+                const std::uint32_t w = shown.width, h = shown.height;
+                if (show_fps)
+                    draw_counter(px, w, h);
+                if (net_hud)
+                    draw_net_hud(px, w, h);
+                // Last, so the screen sits over the counter rather than under it.
+                if (menu.is_open())
+                    menu.draw(px, w, w, h, window.devices());
+                else if (system.is_open())
+                    system.draw(px, w, w, h);
+                presenter.upload(cmd, px, w, h);
+            } else if (shown_from_renderer)
+                presenter.upload_buffer(cmd, offscreen.pixel_buffer(), shown.width, shown.height);
+            else
+                presenter.upload(cmd, source_px(), shown.width, shown.height);
+        }
+#ifdef KOFXI_WINDOWS_UI
+        prepare_artwork(cmd);
+#endif
+        { PresentStageTiming stage_timing{*this, 4};
+            VkClearValue clears[2]{};
+            clears[0].color = {{0.0f, 0.0f, 0.0f, 1.0f}};
+            clears[1].depthStencil = {0.0f, 0};
+            VkRenderPassBeginInfo rpbi{};
+            rpbi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+            rpbi.renderPass = window.render_pass();
+            rpbi.framebuffer = window.framebuffer(image);
+            rpbi.renderArea.extent = window.extent();
+            rpbi.clearValueCount = 2;
+            rpbi.pClearValues = clears;
+            vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
+            const VkViewport viewport{0.0f,
+                                      0.0f,
+                                      static_cast<float>(window.extent().width),
+                                      static_cast<float>(window.extent().height),
+                                      0.0f,
+                                      1.0f};
+            const VkRect2D scissor{{0, 0}, window.extent()};
+            vkCmdSetViewport(cmd, 0, 1, &viewport);
+            vkCmdSetScissor(cmd, 0, 1, &scissor);
+            presenter.draw(cmd, window.extent());
+#ifdef KOFXI_WINDOWS_UI
+            if (window.fullscreen() && display.overlay_enabled && artwork_ready)
+                artwork.draw(cmd, window.extent());
+#endif
+            if (ui_visible)
+                ui_layer.draw_layer(cmd, window.extent());
+            vkCmdEndRenderPass(cmd);
+        }
+        { PresentStageTiming stage_timing{*this, 5};
+            if (shot_presented &&
+                (window.pressed(dream::render::vk::Control::Screenshot) ||
+                 window.pressed(dream::render::vk::Control::Capture) ||
+                 (screenshot_at && presented + 1 == screenshot_at) ||
+                 (capture_at && presented + 1 == capture_at)))
+                window.capture_pixels(cmd, image);
+            if (!window.end_frame(image))
+                window.recreate_swapchain();
+        }
+        ++presented;
+        if (frame_poll != std::chrono::steady_clock::time_point{}) {
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - frame_poll).count();
+            if (ms < 200) {  // (pausas del menu o de la red no cuentan)
+                lat_sum_ms += ms;
+                lat_max_ms = std::max(lat_max_ms, ms);
+                ++lat_n;
+            }
+            frame_poll = {};
+        }
+        // Cada 30 s en startup.log: cuanto tarda lo que se leyo del control en llegar a la pantalla.
+        if (presented % 1800 == 0 && lat_n) {
+            static const char* const kModes[] = {"VSYNC", "IMMEDIATE", "MAILBOX"};
+            std::printf("latencia: control->pantalla prom %.1f ms, max %.1f ms (%llu cuadros); espera GPU prom %.1f ms; "
+                        "INPUT LAG %s, PRESENT %s, RUN-AHEAD %u\n",
+                        lat_sum_ms / static_cast<double>(lat_n), lat_max_ms, static_cast<unsigned long long>(lat_n),
+                        acquire_sum_ms / 1800.0, settings.low_latency ? "LOW" : "CLASSIC",
+                        kModes[std::min(settings.present, 2u)], std::min(settings.run_ahead, 2u));
+            lat_sum_ms = lat_max_ms = 0;
+            lat_n = 0;
+        }
+        if (presented % 1800 == 0) acquire_sum_ms = 0;
+        if (window.pressed(dream::render::vk::Control::ToggleFps)) {
+            show_fps = !show_fps;
+            fps_mark = {};  // start the next average fresh rather than from whenever it last ran
+            // Se guarda como la opcion FPS + STATS del menu (fase 9.4b).
+            settings.show_fps = show_fps;
+            settings_dirty = true;
+        }
+        // Diagnostico (pruebas 4f): cola de audio por segundo en los primeros 8 s de la partida en red, para
+        // el sonido que se corta al llegar a la seleccion en el primer arranque.
+        {
+            static int audio_sec = 0;
+            static std::chrono::steady_clock::time_point audio_t0{};
+            KofxiNetStatus ans;
+            if (g_live_sink && audio_sec < 8 && kofxi_net_status(ans) && ans.started && !ans.prefix) {
+                const auto now = std::chrono::steady_clock::now();
+                if (audio_t0 == std::chrono::steady_clock::time_point{}) audio_t0 = now;
+                if (now - audio_t0 >= std::chrono::seconds(audio_sec + 1)) {
+                    ++audio_sec;
+                    std::printf("audio red: segundo %d: cola %u muestras, cortes %llu, descartadas %llu\n", audio_sec,
+                                g_live_sink->queued_samples(), static_cast<unsigned long long>(g_live_sink->starved),
+                                static_cast<unsigned long long>(g_live_sink->dropped));
+                }
+            }
+        }
+        if (window.pressed(dream::render::vk::Control::ToggleNames)) {
+            settings.net_show_names = !settings.net_show_names;
+            settings_dirty = true;
+            std::printf("nombres en pantalla: %s (F7)\n", settings.net_show_names ? "si" : "no");
+        }
+        if (window.pressed(dream::render::vk::Control::Mute)) {
+            g_host_muted = !g_host_muted;
+            std::printf("audio: %s (F9)\n", g_host_muted ? "muted" : "unmuted");
+        }
+        if (window.pressed(dream::render::vk::Control::Screenshot))
+            screenshot();
+        if (window.pressed(dream::render::vk::Control::Capture))
+            capture();
+        if (screenshot_at && presented == screenshot_at)
+            screenshot();
+        if (capture_at && presented == capture_at)
+            capture();
+    }
+
+    // What the player is pressing, as a Maple controller sees it. The buttons are active low.
+    //
+    // Everything here comes through the player's bindings rather than off fixed keys, so a pad and
+    // the keyboard are both live and either can be rebound. The stick and the triggers are read as
+    // values rather than as flags: a real pad's travel reaches the guest, and a keyboard still
+    // produces the extremes it always did, because a digital source reads a full 1.0.
+    void read_controls(dream::maple::ControllerState& pad, unsigned player = 0) const {
+        using dream::render::PadControl;
+        std::uint16_t held = 0;
+        if (window.pad_held(PadControl::Up, player))
+            held |= dream::maple::kUp;
+        if (window.pad_held(PadControl::Down, player))
+            held |= dream::maple::kDown;
+        if (window.pad_held(PadControl::Left, player))
+            held |= dream::maple::kLeft;
+        if (window.pad_held(PadControl::Right, player))
+            held |= dream::maple::kRight;
+        if (window.pad_held(PadControl::A, player))
+            held |= dream::maple::kA;
+        if (window.pad_held(PadControl::B, player))
+            held |= dream::maple::kB;
+        if (window.pad_held(PadControl::C, player))
+            held |= dream::maple::kC;
+        if (window.pad_held(PadControl::Coin, player))
+            held |= dream::maple::kD;
+        if (window.pad_held(PadControl::Service, player))
+            held |= 1u << 12;
+        if (window.pad_held(PadControl::Test, player))
+            held |= 1u << 13;
+        if (window.pad_held(PadControl::X, player))
+            held |= dream::maple::kX;
+        if (window.pad_held(PadControl::Y, player))
+            held |= dream::maple::kY;
+        if (window.pad_held(PadControl::Start, player))
+            held |= dream::maple::kStart;
+        pad.buttons = static_cast<std::uint16_t>(0xFFFFu & ~held);
+        pad.joy_x = dream::maple::axis_byte(window.pad_value(PadControl::StickLeft, player),
+                                            window.pad_value(PadControl::StickRight, player));
+        pad.joy_y = dream::maple::axis_byte(window.pad_value(PadControl::StickUp, player),
+                                            window.pad_value(PadControl::StickDown, player));
+        pad.ltrigger = dream::maple::trigger_byte(window.pad_value(PadControl::LeftTrigger, player));
+        pad.rtrigger = dream::maple::trigger_byte(window.pad_value(PadControl::RightTrigger, player));
+    }
+
+    // --- the binding screen --------------------------------------------------------------------
+
+    // Its keys are the launcher's fixed ones, never the player's: rebinding the game's buttons can
+    // never take away the way back out. Called once per poll, running or paused.
+    void apply_display_action(dream::render::SystemMenu::Action action) {
+#ifdef KOFXI_WINDOWS_UI
+        if (action == dream::render::SystemMenu::Action::ToggleFullscreen)
+            toggle_fullscreen();
+#else
+        (void)action;
+#endif
+    }
+
+    std::chrono::steady_clock::time_point pad_test_back_at{};
+    // Fase 10.5: version en el menu y codigo de partida copiado al portapapeles.
+    bool update_started = false, update_shown = false;
+    std::string copied_code;
+    // Remapeo rapido en CONTROLLER TEST (fase 9.4): mantener START 2 s y luego pulsar, uno por uno,
+    // A B C D E START COIN. Teclas van al teclado del jugador 1 y botones o ejes a su mando.
+    int remap_step = -1;
+    bool remap_need_release = false;   // esperar a soltar todo antes de pedir el siguiente
+    bool remap_hold_blocked = false;   // START sigue apretado desde el remapeo anterior
+    std::chrono::steady_clock::time_point remap_hold_at{}, remap_next_at{};
+    bool remap_changed = false;
+
+    static constexpr dream::render::PadControl kRemapControls[7] = {
+        dream::render::PadControl::A, dream::render::PadControl::X, dream::render::PadControl::B,
+        dream::render::PadControl::Y, dream::render::PadControl::C, dream::render::PadControl::Start,
+        dream::render::PadControl::Coin};
+    static constexpr const char* kRemapNames[7] = {"A LP", "B LK", "C HP", "D HK", "E", "START", "COIN"};
+
+    void remap_stop(const std::string& last) {
+        if (remap_step >= 0) window.cancel_capture();
+        remap_step = -1;
+        remap_need_release = false;
+        remap_hold_at = {};
+        system.set_remap(-1, last);
+        system.set_remap_hold(0);
+        if (remap_changed) {
+            remap_changed = false;
+            if (bindings_path.empty()) return;
+            bool ok = false;
+#ifdef KOFXI_WINDOWS_UI
+            if (std::filesystem::path(bindings_path).extension() == ".toml")
+                ok = kofxi::desktop::store_profile(bindings_path, kofxi::desktop::ProfilePart::bindings,
+                                                   window.bindings().to_text());
+            else
+#endif
+            {
+                std::ofstream out(bindings_path, std::ios::binary);
+                const std::string text = window.bindings().to_text();
+                out.write(text.data(), static_cast<std::streamsize>(text.size()));
+                ok = static_cast<bool>(out);
+            }
+            std::printf(ok ? "remapeo rapido guardado en %s\n" : "no se pudo guardar el remapeo en %s\n",
+                        bindings_path.c_str());
+        }
+    }
+
+    // Empieza el remapeo rapido (START mantenido en TEST CONTROLLER, o QUICK REMAP en CONTROLLERS).
+    void remap_begin() {
+        remap_step = 0;
+        remap_need_release = true;
+        remap_hold_blocked = true;
+        remap_changed = false;
+        system.set_remap_hold(0);
+        system.set_remap(0, "RELEASE ALL BUTTONS");
+    }
+
+    // Devuelve true si el remapeo se quedo con este cuadro.
+    bool remap_pump(std::uint16_t buttons) {
+        using dream::render::BindSource;
+        const auto now = std::chrono::steady_clock::now();
+        const bool start_down = (buttons & dream::maple::kStart) == 0;
+        if (remap_step < 0) {
+            if (!start_down) {
+                remap_hold_blocked = false;
+                remap_hold_at = {};
+                system.set_remap_hold(0);
+                return false;
+            }
+            if (remap_hold_blocked) return false;
+            if (remap_hold_at == std::chrono::steady_clock::time_point{}) remap_hold_at = now;
+            const float held = std::chrono::duration<float>(now - remap_hold_at).count();
+            system.set_remap_hold(held / 2.0f);
+            if (held < 2.0f) return false;
+            remap_begin();
+            return true;
+        }
+        if (remap_need_release) {
+            // Todo suelto (lo que el juego ve) y un respiro, para que el boton recien asignado o un
+            // gatillo que sigue moviendose no cuenten tambien para el siguiente.
+            constexpr std::uint16_t kButtons = 0x0E0Fu;  // A B C E START, D (bit 9), B LK (10), COIN (11)
+            const bool all_up = (buttons & kButtons) == kButtons;
+            if (!all_up || now < remap_next_at) return true;
+            remap_need_release = false;
+            window.begin_capture(dream::render::vk::Window::CaptureFilter::Any);
+            return true;
+        }
+        dream::render::Binding got;
+        bool cancelled = false;
+        if (!window.take_capture(got, cancelled)) return true;
+        const std::string name = kRemapNames[remap_step];
+        std::string last;
+        if (got.source == BindSource::Key && got.code.size() >= 2 && got.code[0] == 'F' &&
+            std::isdigit(static_cast<unsigned char>(got.code[1]))) {
+            // F2, F10, F11... son teclas del programa: se ignoran y se vuelve a pedir el mismo boton.
+            window.begin_capture(dream::render::vk::Window::CaptureFilter::Any);
+            system.set_remap(remap_step, "F KEYS ARE RESERVED, TRY ANOTHER");
+            return true;
+        }
+        auto b = window.bindings();
+        const auto c = kRemapControls[remap_step];
+        // P2 (desde CONTROLLERS, fase 10.4) usa su propio teclado y mando.
+        const bool p2 = system.pad_test_player() == 1;
+        auto& keys = p2 ? b.keyboard2 : b.keyboard;
+        auto& pads = p2 ? b.gamepad2 : b.gamepad;
+        if (cancelled) {
+            last = name + ": SKIPPED";
+        } else if (!got.bound()) {
+            keys[c] = {};
+            last = name + ": KEY CLEARED";
+            remap_changed = true;
+        } else {
+            auto& dev = got.source == BindSource::Key ? keys : pads;
+            // La misma tecla o boton no puede quedar en dos controles a la vez.
+            for (auto& other : dev.b)
+                if (other == got) other = {};
+            // El teclado es uno solo: una tecla tomada por un jugador se libera del otro.
+            if (got.source == BindSource::Key)
+                for (auto& other : (p2 ? b.keyboard : b.keyboard2).b)
+                    if (other == got) other = {};
+            dev[c] = got;
+            last = name + (got.source == BindSource::Key ? ": KEY " : ": PAD ") + got.label();
+            remap_changed = true;
+        }
+        window.set_bindings(b);
+        std::printf("remapeo rapido: %s\n", last.c_str());
+        if (++remap_step >= 7) {
+            remap_stop(remap_changed ? "REMAP SAVED. " + last : "NOTHING CHANGED");
+            remap_hold_blocked = true;
+            return true;
+        }
+        remap_need_release = true;
+        remap_next_at = now + std::chrono::milliseconds(200);
+        system.set_remap(remap_step, last);
+        return true;
+    }
+
+    void pump_menu() {
+        using dream::render::vk::Control;
+        // Escape does two things a keystroke apart: leave the screen, then end the run. The key has
+        // to be let go before it means the second one. Without this, closing the screen with escape
+        // re-arms quit under a finger that is still down, and one key repeat ends the run -- which
+        // from the outside is indistinguishable from a crash.
+        if (rearm_escape && !window.held(Control::Back)) {
+            rearm_escape = false;
+            window.set_escape_quits(true);
+        }
+        if ((window.pressed(Control::Options) || window.pressed(Control::Menu)) &&
+            !(menu.is_open() && menu.awaiting())) {
+            if (system.is_open()) close_system();
+            else open_system();
+            return;
+        }
+        // El rival ya no esta: Enter o A vuelven a jugar solo (el juego quedo congelado).
+        if (!system.is_open() && !menu.is_open()) {
+            KofxiNetStatus ns;
+            if (kofxi_net_status(ns) && ns.remote_gone &&
+                (window.pressed(Control::Start) || window.pressed(Control::A))) {
+                net_leave();
+                return;
+            }
+        }
+        if (system.is_open() && !menu.is_open() && system.pad_test_open()) {
+            // CONTROLLER TEST: todos los botones son para probar. Se sale manteniendo ESC (el boton
+            // "atras" del mando tambien es un boton del juego) o con F2.
+            dream::maple::ControllerState pad;
+            read_controls(pad, system.pad_test_player());
+            system.set_pad_test(pad.buttons);
+            if (remap_pump(pad.buttons)) {
+                pad_test_back_at = {};
+                return;
+            }
+            if (window.held(Control::Back)) {
+                if (pad_test_back_at == std::chrono::steady_clock::time_point{})
+                    pad_test_back_at = std::chrono::steady_clock::now();
+                else if (std::chrono::steady_clock::now() - pad_test_back_at > std::chrono::milliseconds(1200)) {
+                    pad_test_back_at = {};
+                    system.set_remap(-1, "");
+                    const unsigned player = system.pad_test_player();
+                    if (system.back() == dream::render::SystemMenu::Action::BackToControllers) {
+                        open_menu();
+                        menu.set_player(player);
+                    }
+                }
+            } else {
+                pad_test_back_at = {};
+            }
+            return;
+        }
+        if (system.is_open() && !menu.is_open()) {
+            if (!window.typed().empty()) system.type_text(window.typed());
+            if (window.pressed(Control::Back)) {
+                if (system.back() == dream::render::SystemMenu::Action::Close) close_system();
+                else save_settings_if_dirty();
+                return;
+            }
+            if (window.pressed(Control::Up))
+                system.move(-1);
+            if (window.pressed(Control::Down))
+                system.move(1);
+            // Retraso propio en plena partida (fase 10.3): se aplica en el cuadro siguiente.
+            auto adjust_system = [&](int step) {
+                const auto a = system.adjust(step);
+                apply_display_action(a);
+                if (a == dream::render::SystemMenu::Action::NetDelay && system.net_session_delay() >= 0)
+                    kofxi_net_set_local_delay(static_cast<unsigned>(system.net_session_delay()));
+            };
+            if (window.pressed(Control::Left))
+                adjust_system(-1);
+            if (window.pressed(Control::Right))
+                adjust_system(1);
+            // En la fila NAME las letras se escriben: la Z (boton A del menu) o el espacio no deben
+            // ademas activar la fila.
+            const bool typing = system.on_text_row() && !window.typed().empty();
+            if (!typing && (window.pressed(Control::Start) || window.pressed(Control::A))) {
+                const auto action = system.activate();
+                apply_display_action(action);
+                if (action == dream::render::SystemMenu::Action::Controllers)
+                    open_menu();
+                else if (action == dream::render::SystemMenu::Action::Exit)
+                    exit_from_system();
+                else if (action == dream::render::SystemMenu::Action::Reset)
+                    restart_from_system();
+                else if (action == dream::render::SystemMenu::Action::NetStart)
+                    net_start();
+                else if (action == dream::render::SystemMenu::Action::NetCancel)
+                    kofxi_net_lobby_cancel();
+                else if (action == dream::render::SystemMenu::Action::NetLeave)
+                    net_leave();
+                else if (action == dream::render::SystemMenu::Action::Launch) {
+                    settings = system.settings();
+                    settings_dirty = true;
+                    close_system();
+                } else if (action == dream::render::SystemMenu::Action::Close)
+                    close_system();
+            }
+            apply_system();
+            return;
+        }
+        if (!menu.is_open())
+            return;
+        // A finished capture takes the frame to itself. The escape that cancelled one is also a
+        // Back press, and closing the screen on it would make cancelling and leaving the same
+        // keystroke.
+        dream::render::Binding captured;
+        bool cancelled = false;
+        if (window.take_capture(captured, cancelled)) {
+            menu.apply_capture(captured, cancelled);
+            apply_bindings();
+            return;
+        }
+        if (window.pressed(Control::Back)) {
+            menu.back();  // one leaves a capture, a second leaves the screen
+            if (!menu.awaiting())
+                window.cancel_capture();  // B del mando en la pagina KEYBOARD tambien cancela
+            if (!menu.is_open())
+                close_menu();
+            return;
+        }
+        if (window.pressed(Control::Up))
+            menu.move(-1);
+        if (window.pressed(Control::Down))
+            menu.move(1);
+        // The device row counts what is actually plugged in, so the selector wraps over the
+        // keyboard and however many pads are connected right now.
+        const unsigned devices = static_cast<unsigned>(window.devices().size());
+        if (window.pressed(Control::Left))
+            menu.adjust(-1, devices);
+        if (window.pressed(Control::Right))
+            menu.adjust(1, devices);
+        if (window.pressed(Control::Start) || window.pressed(Control::A)) {
+            const auto act = menu.activate();
+            if (act == dream::render::InputMenu::Action::Close) {
+                close_menu();
+                return;
+            }
+            if (act == dream::render::InputMenu::Action::OpenPadTest ||
+                act == dream::render::InputMenu::Action::QuickRemap) {
+                // Fase 10.4: TEST CONTROLLER / QUICK REMAP desde CONTROLLERS, para P1 o P2.
+                const unsigned player = menu.player();
+                apply_bindings();
+                close_menu();
+                system.open_pad_test(player);
+                remap_hold_blocked = true;  // el boton que abrio la pantalla no cuenta como START mantenido
+                if (act == dream::render::InputMenu::Action::QuickRemap) remap_begin();
+                return;
+            }
+            // Activating a binding row asks for an input; the window collects it for us.
+            // La pagina KEYBOARD solo acepta teclas y la del mando solo botones o ejes: lo otro
+            // se guardaba pero nunca se leia en el juego.
+            if (menu.awaiting())
+                window.begin_capture(menu.device() == 0
+                                         ? dream::render::vk::Window::CaptureFilter::Keys
+                                         : dream::render::vk::Window::CaptureFilter::Pad);
+        }
+        apply_bindings();
+    }
+
+    void open_system() {
+        system.open(settings);
+        rearm_escape = false;
+        // While the screen is up, escape backs out of it rather than ending the run.
+        window.set_escape_quits(false);
+    }
+
+    void close_system() {
+        if (remap_step >= 0) remap_stop("REMAP STOPPED");
+        system.set_remap(-1, "");
+        if (menu.is_open()) close_menu();
+        system.close();
+        // Escape is still down on the keystroke that closed the screen. Quitting is re-armed only
+        // once it is released, so one press cannot both leave the screen and end the run.
+        rearm_escape = true;
+        save_settings_if_dirty();
+    }
+
+    // The choices that can change under a running guest change at once. Scale and mode are read
+    // when the window and the devices are created, so they wait for the next launch and the screen
+    // says so.
+    void apply_system() {
+        if (!system.dirty())
+            return;
+        system.mark_saved();
+        settings = system.settings();
+        settings_dirty = true;
+        apply_cheats_from_settings(settings);
+        kofxi_runahead_set(settings.run_ahead);
+        presenter.sharp_plus = settings.sharp_plus;
+        presenter.set_smooth(settings.smooth || settings.sharp_plus);
+#ifdef KOFXI_WINDOWS_UI
+        if (display.overlay_enabled != settings.overlay) {
+            display.overlay_enabled = settings.overlay;
+            if (display.overlay_enabled && !artwork_ready) artwork_tried = false;
+        }
+#endif
+        renderer.textures().set_force_point_sampling(!settings.bilinear);
+        show_fps = settings.show_fps;
+        g_master_volume = std::min(settings.master_volume, 10u);
+        if (settings.present != applied_present) {
+            applied_present = settings.present;
+            window.set_present_mode(present_mode_from(settings.present));
+            window.recreate_swapchain();
+        }
+    }
+
+    void save_settings_if_dirty() {
+        if (!settings_dirty)
+            return;
+        settings_dirty = false;
+        if (settings_path.empty())
+            return;
+        if (save_settings(settings_path, settings))
+            std::printf("settings saved to %s\n", settings_path.c_str());
+        else
+            std::fprintf(stderr, "cannot write the settings to %s\n", settings_path.c_str());
+    }
+
+    // --- NETPLAY (fase 9.3) ----------------------------------------------------------------------
+    // La sala (saludo, comparacion y partidas guardadas) corre en un hilo mientras el menu sigue
+    // vivo; al terminar bien se relanza el programa en modo red con la sesion ya preparada.
+    std::thread net_thread;
+    std::atomic<int> net_lobby{0};  // 0 nada, 1 en curso, 2 lista, 3 fallo
+    std::mutex net_mutex;
+    std::string net_last, net_error;
+    // Busqueda de partidas en la red local mientras NETPLAY esta abierto en JOIN (cada ~1.5 s).
+    std::thread find_thread;
+    std::atomic<bool> find_busy{false};
+    std::chrono::steady_clock::time_point find_at{};
+    std::vector<dream::render::NetFoundHost> found;
+    int find_rounds = 0;
+    struct FindThreadGuard {
+        std::thread& t;
+        ~FindThreadGuard() {
+            if (t.joinable()) t.join();
+        }
+    } find_thread_guard{find_thread};
+    // Al cerrar con la sala en curso: cortarla y esperar al hilo (un std::thread vivo al destruirse
+    // termina el programa).
+    struct NetThreadGuard {
+        std::thread& t;
+        ~NetThreadGuard() {
+            if (t.joinable()) {
+                kofxi_net_lobby_cancel();
+                t.join();
+            }
+        }
+    } net_thread_guard{net_thread};
+
+    static void put_env(const char* k, const std::string& v) {
+#ifdef _WIN32
+        _putenv_s(k, v.c_str());
+#else
+        if (v.empty()) unsetenv(k);
+        else setenv(k, v.c_str(), 1);
+#endif
+    }
+
+    void net_start() {
+        if (net_lobby == 1) return;
+        if (net_thread.joinable()) net_thread.join();
+        settings = system.settings();
+        settings_dirty = true;
+        save_settings_if_dirty();
+        const auto& s = settings;
+        std::string net;
+        if (s.net_host) {
+            const std::string delay =
+                s.net_delay == dream::render::kNetDelayAuto ? std::string("auto") : std::to_string(s.net_delay);
+            net = "host,port=7000,delay=" + delay + ",window=" + std::to_string(s.net_window);
+        } else {
+            // El retraso lo elige el anfitrion (viaja en el GO); este es solo el valor de partida.
+            std::string addr = s.net_address;
+            if (const std::string code = match_code_of(addr); !code.empty()) {
+                net = "join=code:" + code + ",port=7000,delay=2";  // por internet (fase 10.2)
+            } else {
+                if (addr.find(':') == std::string::npos) addr += ":7000";
+                net = "join=" + addr + ",port=7000,delay=2";
+            }
+        }
+        // Nombre del jugador (fase 9.4): viaja en el saludo de la sala; no toca la sincronia.
+        {
+            std::string me = kofxi_net_clean_name(s.net_name);
+            if (me.empty()) me = kofxi_net_default_name();
+            net += ",name=" + me;
+        }
+        put_env("KOFXI_NET", net);
+        if (!g_net_server.empty()) put_env("KOFXI_MATCH_SERVER", g_net_server);
+        {
+            std::lock_guard<std::mutex> lock(net_mutex);
+            net_last = s.net_host ? "WAITING FOR PLAYER 2" : "CONNECTING";
+            net_error.clear();
+        }
+        kofxi_net_lobby_set_status([this](const std::string& line) {
+            std::lock_guard<std::mutex> lock(net_mutex);
+            net_last = line;
+        });
+        net_lobby = 1;
+        net_thread = std::thread([this] {
+            std::string why;
+            const bool ok = kofxi_net_lobby("saves", "saves_red", why);
+            if (!ok) {
+                std::fprintf(stderr, "kofxi sala: ERROR %s\n", why.c_str());
+                std::lock_guard<std::mutex> lock(net_mutex);
+                net_error = why;
+            }
+            net_lobby = ok ? 2 : 3;
+        });
+    }
+
+    // Llamado en cada presentacion: estado para el menu y, si la sala termino, relanzar o avisar.
+    void net_tick() {
+        dream::render::NetMenuStatus st;
+        KofxiNetStatus ns;
+        if (kofxi_net_status(ns)) {
+            st.state = 2;
+            {
+                const std::string me = ns.name[0] ? ns.name : "YOU", them = ns.peer_name[0] ? ns.peer_name : "RIVAL";
+                st.line1 = "P" + std::to_string(ns.player) + " " + me + "  VS  P" + std::to_string(3 - ns.player) + " " +
+                           them + " (" + shown_peer(ns.peer) + ")";
+            }
+            st.delay = static_cast<int>(ns.delay);
+            st.line2 = "PING " + std::to_string(ns.ping) + " MS  DELAY YOU " + std::to_string(ns.delay) + " / RIVAL " +
+                       std::to_string(ns.rival_delay) + "  ROLLBACK " + std::to_string(ns.window);
+            st.line3 = ns.desync              ? "DESYNC DETECTED"
+                       : ns.remote_gone         ? net_gone_text(ns.remote_reason, ns.peer_name)
+                       : ns.unstable            ? "CONNECTION UNSTABLE, RECONNECTING " +
+                                                      std::to_string(ns.unstable_left)
+                                                : std::string("CHEATS OFF ONLINE, BOARD TEST/SERVICE OFF");
+        } else if (net_lobby == 1) {
+            st.state = 1;
+            std::lock_guard<std::mutex> lock(net_mutex);
+            st.line1 = upper_ascii(net_last);
+            st.line2 = kofxi_net_lobby_internet();  // codigo de partida por internet (anfitrion)
+            // Fase 10.5: el codigo queda copiado para pegarlo en WhatsApp/Discord sin escribirlo.
+            static const std::string kCodePrefix = "INTERNET CODE: ";
+            if (st.line2.rfind(kCodePrefix, 0) == 0) {
+                const std::string code = st.line2.substr(kCodePrefix.size());
+                if (code != copied_code) {
+                    window.set_clipboard(code);
+                    copied_code = code;
+                    std::printf("codigo de partida copiado al portapapeles\n");
+                }
+                st.line2 += "  (COPIED)";
+            }
+        } else if (net_lobby == 3) {
+            std::lock_guard<std::mutex> lock(net_mutex);
+            st.line1 = "COULD NOT CONNECT:";
+            st.line2 = upper_ascii(net_error);
+        } else if (net_lobby == 0 && system.is_open()) {
+            st.line1 = system.settings().net_host ? "YOUR IP: " + local_ips() : "";
+        }
+        discover_tick(st);
+        system.set_net_status(st);
+        if (!update_started) {
+            update_started = true;
+            system.set_version(KOFXI_VERSION);
+            start_update_check();
+        } else if (!update_shown && g_update_done) {
+            update_shown = true;
+            std::lock_guard<std::mutex> lock(g_update_mutex);
+            system.set_version(KOFXI_VERSION, g_update_newer);
+        }
+        if (net_lobby == 2) {
+            net_lobby = 0;
+            if (net_thread.joinable()) net_thread.join();
+            // Unirse funciono: esa IP queda primera en las recientes (los codigos de internet no: vencen).
+            if (!settings.net_host && !settings.net_address.empty() && match_code_of(settings.net_address).empty()) {
+                // La sala dejo el nombre del anfitrion en KOFXI_NET ("them=").
+                std::string who;
+                if (const char* env = std::getenv("KOFXI_NET")) {
+                    const std::string e = std::string(",") + env;
+                    if (const auto at = e.find(",them="); at != std::string::npos) {
+                        const auto end = e.find(',', at + 6);
+                        who = kofxi_net_clean_name(e.substr(at + 6, end == std::string::npos ? std::string::npos : end - at - 6));
+                    }
+                }
+                auto& r = settings.net_recent;
+                auto& names = settings.net_recent_names;
+                names.resize(r.size());
+                for (std::size_t i = r.size(); i-- > 0;)
+                    if (r[i] == settings.net_address) {
+                        if (who.empty()) who = names[i];
+                        r.erase(r.begin() + static_cast<std::ptrdiff_t>(i));
+                        names.erase(names.begin() + static_cast<std::ptrdiff_t>(i));
+                    }
+                r.insert(r.begin(), settings.net_address);
+                names.insert(names.begin(), who);
+                if (r.size() > 5) r.resize(5);
+                if (names.size() > 5) names.resize(5);
+                settings_dirty = true;
+                save_settings_if_dirty();
+            }
+            // La sala dejo KOFXI_NET en la forma de la sesion; el proceso nuevo usa esa carpeta.
+            put_env("KOFXI_NET_SESSION", "saves_red");
+            put_env("KOFXI_SAVE_DIR", "saves_red");
+            put_env("KOFXI_RESTART_COUNT", "0");
+            std::fprintf(stderr, "kofxi red: sala lista, relanzando en modo red\n");
+            if (!kofxi::restart_process()) {
+                std::lock_guard<std::mutex> lock(net_mutex);
+                net_error = "could not restart the game";
+                net_lobby = 3;
+            }
+        }
+    }
+
+    // Mientras NETPLAY esta en JOIN: buscar partidas en segundo plano y mostrarlas como filas.
+    void discover_tick(dream::render::NetMenuStatus& st) {
+        if (!system.wants_discovery() || net_lobby == 1 || net_lobby == 2) {
+            find_rounds = 0;
+            std::lock_guard<std::mutex> lock(net_mutex);
+            found.clear();
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (!find_busy && now >= find_at) {
+            if (find_thread.joinable()) find_thread.join();
+            find_busy = true;
+            find_thread = std::thread([this] {
+                auto hosts = kofxi_net_discover(7000, 700);
+                std::vector<dream::render::NetFoundHost> list;
+                for (const auto& h : hosts) {
+                    if (list.size() >= 4) break;
+                    list.push_back({h.name, h.address, h.compatible});
+                }
+                {
+                    std::lock_guard<std::mutex> lock(net_mutex);
+                    found = std::move(list);
+                    ++find_rounds;
+                }
+                find_busy = false;
+            });
+            find_at = now + std::chrono::milliseconds(1500);
+        }
+        std::lock_guard<std::mutex> lock(net_mutex);
+        st.found = found;
+        if (net_lobby == 3) return;  // se queda a la vista el motivo del fallo
+        if (!found.empty())
+            st.line1 = "GAMES ON YOUR NETWORK: CHOOSE ONE AND PRESS ENTER";
+        else
+            st.line1 = find_rounds == 0 ? "SEARCHING YOUR NETWORK..." : "NO GAMES FOUND ON YOUR NETWORK, TYPE THE HOST IP";
+        st.line2 = "CTRL+V PASTES AN IP";
+    }
+
+    void net_leave() {
+        settings = system.settings();
+        settings_dirty = true;
+        save_settings_if_dirty();
+        // Cierre ordenado de la sesion (resumen y entradas en logs/red) antes de relanzar sin red.
+        // Primero el aviso de despedida, para que el rival vea "salio de la partida" al instante.
+        kofxi_net_goodbye(1);
+        kofxi_net_finish();
+        put_env("KOFXI_NET", "");
+        put_env("KOFXI_NET_SESSION", "");
+        put_env("KOFXI_SAVE_DIR", "saves");
+        put_env("KOFXI_RESTART_COUNT", "0");
+        if (!kofxi::restart_process()) std::fprintf(stderr, "kofxi red: no se pudo relanzar sin red\n");
+    }
+
+    // Direccion del rival en pantalla: en la red local se ve la IP; por internet solo "INTERNET" (fase
+    // 10.2), para no mostrar la IP publica de nadie en una transmision. El registro sigue anotandola.
+    static std::string shown_peer(const std::string& peer) {
+        unsigned a = 0, b = 0;
+        if (std::sscanf(peer.c_str(), "%u.%u.", &a, &b) == 2 &&
+            (a == 10 || a == 127 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b <= 31)))
+            return peer;
+        return "INTERNET";
+    }
+
+    static std::string upper_ascii(std::string t) {
+        for (auto& c : t) {
+            if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+            else if (static_cast<unsigned char>(c) >= 0x80) c = ' ';
+        }
+        if (t.size() > 160) t = t.substr(0, 160);
+        return t;
+    }
+
+    static std::string local_ips() {
+        static const std::string cached = kofxi_net_local_ips();
+        return cached;
+    }
+
+    // Con el nombre del rival si se conoce (fase 9.4): "JUAN LEFT THE MATCH".
+    static std::string net_gone_text(int reason, const char* who = nullptr) {
+        const std::string rival = who && *who ? std::string(who) : std::string("OPPONENT");
+        return reason == 2   ? rival + " LEFT THE MATCH"
+               : reason == 3 ? rival + " CLOSED THE GAME"
+                             : std::string("CONNECTION LOST");
+    }
+
+    // Aviso grande en el centro (fase 9.1): conexion inestable con cuenta regresiva, conexion
+    // recuperada, o el rival ya no esta (con la forma de volver a jugar solo).
+    void draw_net_banner(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const KofxiNetStatus& ns) {
+        std::string title, detail, hint;
+        std::uint32_t band = dream::render::kUiOrange;
+        if (ns.remote_gone) {
+            title = net_gone_text(ns.remote_reason, ns.peer_name);
+            detail = "THE NETPLAY SESSION HAS ENDED";
+            hint = "ENTER OR A: PLAY OFFLINE    F2: MENU";
+        } else if (ns.unstable) {
+            title = "CONNECTION UNSTABLE";
+            detail = "RECONNECTING... " + std::to_string(ns.unstable_left);
+            band = 0xFF2DC8EEu;  // amarillo (RGBA con el rojo en el byte bajo)
+        } else if (ns.recovered) {
+            title = "CONNECTION RESTORED";
+            band = 0xFF3CB43Cu;  // verde
+        } else {
+            return;
+        }
+        const unsigned s = std::max(2u, 2u * (w / kGuestWidth));
+        const int line = static_cast<int>(dream::render::text_height(s)) + static_cast<int>(2 * s);
+        const int rows = 1 + (detail.empty() ? 0 : 1) + (hint.empty() ? 0 : 1);
+        // Titulo grande; si no cabe (nombre largo: "SDX | LETRAM CHI MARTEL CLOSED THE GAME") va al tamano
+        // del resto del aviso, que con 24 caracteres de nombre cabe entero.
+        unsigned ts = s + s / 2;
+        if (static_cast<int>(dream::render::text_width(title, ts)) > static_cast<int>(w) - static_cast<int>(20 * s)) ts = s;
+        unsigned tw = dream::render::text_width(title, ts);
+        tw = std::max(tw, dream::render::text_width(detail, s));
+        tw = std::max(tw, dream::render::text_width(hint, s));
+        const int bw = static_cast<int>(tw) + static_cast<int>(16 * s);
+        const int bh = line * (rows + 1) + static_cast<int>(dream::render::text_height(s / 2 + 1));
+        const int bx = (static_cast<int>(w) - bw) / 2, by = (static_cast<int>(h) - bh) / 2;
+        if (ns.remote_gone) dream::render::fill_rect(px, w, w, h, 0, 0, static_cast<int>(w), static_cast<int>(h),
+                                                     dream::render::kUiShade);
+        dream::render::fill_rect(px, w, w, h, bx, by, bw, bh, 0xE0141414u);
+        dream::render::fill_rect(px, w, w, h, bx, by, bw, static_cast<int>(2 * s), band);
+        int y = by + line / 2 + static_cast<int>(2 * s);
+        auto centered = [&](const std::string& t, unsigned scale, std::uint32_t fg) {
+            dream::render::TextStyle st{fg, 0, scale};
+            const int x = static_cast<int>(w) / 2 - static_cast<int>(dream::render::text_width(t, scale)) / 2;
+            dream::render::draw_text(px, w, w, h, x, y, t, st);
+            y += static_cast<int>(dream::render::text_height(scale)) + static_cast<int>(3 * s);
+        };
+        centered(title, ts, band);
+        if (!detail.empty()) centered(detail, s, dream::render::kUiWhite);
+        if (!hint.empty()) centered(hint, s, dream::render::kUiGrey);
+    }
+
+    // Coordenadas del juego (640x480) a pixeles del cuadro, que puede estar a otra resolucion interna.
+    static int gx(std::uint32_t w, int x) { return static_cast<int>(static_cast<long long>(x) * w / kGuestWidth); }
+    static int gy(std::uint32_t h, int y) { return static_cast<int>(static_cast<long long>(y) * h / kGuestHeight); }
+
+    static constexpr std::uint32_t kHudRed = 0xFF5546EBu, kHudBlue = 0xFFFF8C50u;  // como los anillos P1/P2
+    static constexpr std::uint32_t kHudGrey = 0xFFBEBEBEu, kHudWhite = 0xFFFFFFFFu;
+    static constexpr std::uint32_t kHudYellow = 0xFF2DD7FFu;  // marcador
+    struct HudPiece {
+        std::string text;
+        std::uint32_t fg;
+    };
+    static int hud_width(const std::vector<HudPiece>& line, unsigned s) {
+        int tw = 0;
+        for (const auto& p : line) tw += static_cast<int>(dream::render::text_width(p.text, s));
+        return tw;
+    }
+    // Una linea con trozos de distinto color sobre una sola franja oscura.
+    static void draw_pieces(std::uint32_t* px, std::uint32_t w, std::uint32_t h, int x, int y,
+                            const std::vector<HudPiece>& line, unsigned s) {
+        const int si = static_cast<int>(s);
+        dream::render::fill_rect(px, w, w, h, x - si, y - si, hud_width(line, s) + si,
+                                 static_cast<int>(dream::render::text_height(s)) + si, 0xC0000000u);
+        for (const auto& p : line) {
+            dream::render::draw_text(px, w, w, h, x, y, p.text, dream::render::TextStyle{p.fg, 0, s});
+            x += static_cast<int>(dream::render::text_width(p.text, s));
+        }
+    }
+
+    // Linea de abajo a la derecha (fase 9.4b): FPS y datos de red en gris, entre CREDIT(S) y el anillo de
+    // poder de P2, sin tapar nada del juego. F10 la oculta; los avisos de red se ven siempre.
+    void draw_info_line(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const std::string& status,
+                        const std::string& short_status, bool status_is_stats = false, bool on_left = false,
+                        bool raised = false, const std::string& detail = std::string()) {
+        const unsigned s = hud_scale(w);
+        const std::string fps = show_fps ? [&] {
+            char b[32];
+            std::snprintf(b, sizeof b, "%.0f FPS %.2fX", fps_shown, speed_shown);
+            return std::string(b);
+        }() : std::string();
+        // A la derecha entre CREDIT(S) y el anillo de P2; a la izquierda (cuando el nombre de P2 ocupa la
+        // derecha) entre el anillo de P1 y CREDIT(S).
+        const int right = on_left ? gx(w, 252) : gx(w, raised ? 634 : 590), left = on_left ? gx(w, 54) : gx(w, 356);
+        auto build = [&](const std::string& st, bool with_fps) {
+            std::vector<HudPiece> line;
+            // Con un aviso de red (rival se fue, esperando...) los FPS sobran: el juego esta detenido.
+            if (with_fps && !fps.empty() && (st.empty() || status_is_stats))
+                line.push_back({fps + (st.empty() ? "" : "   "), kHudGrey});
+            if (!st.empty()) line.push_back({st, status_is_stats ? kHudGrey : kHudWhite});
+            return line;
+        };
+        auto line = build(status, true);
+        if (right - hud_width(line, s) < left) line = build(short_status, true);
+        if (right - hud_width(line, s) < left) line = build(short_status, false);
+        if (line.empty()) return;
+        // raised: una fila mas arriba, cuando la fila de CREDIT(S) la ocupan los nombres (fuera de la pelea).
+        const int y = static_cast<int>(h) - static_cast<int>((raised ? 21 : 10) * s);
+        const int x = on_left ? left : std::max(static_cast<int>(2 * s), right - hud_width(line, s));
+        draw_pieces(px, w, h, x, y, line, s);
+        // STATS DETAIL = FULL: una segunda linea encima, alineada igual (fase 9.4b).
+        if (!detail.empty()) {
+            const std::vector<HudPiece> d{{detail, kHudGrey}};
+            const int dx = on_left ? left : std::max(static_cast<int>(2 * s), right - hud_width(d, s));
+            draw_pieces(px, w, h, dx, y - static_cast<int>(11 * s), d, s);
+        }
+    }
+
+    // Partida en red: avisos grandes, nombres bajo CHALLENGER durante la pelea y la linea de abajo.
+    void draw_net_hud(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
+        KofxiNetStatus ns;
+        if (!kofxi_net_status(ns)) return;
+        if (!menu.is_open() && !system.is_open()) draw_net_banner(px, w, h, ns);
+        const unsigned s = hud_scale(w);
+        // Nombres (fase 9.4b): P1 bajo su CHALLENGER a la izquierda, P2 bajo el suyo a la derecha. Solo en
+        // plena pelea: en las otras pantallas esa zona tiene arte del juego.
+        // Contra la CPU (un solo lado humano) ese lado tiene puntaje y "BEAT BY" bajo CHALLENGER: su nombre
+        // baja a la fila de CREDIT(S), de su lado. El otro nombre se queda arriba (el jugador sigue en la sala).
+        // Fuera de la pelea (seleccion, orden, victoria, continuar...) los nombres van en la fila de
+        // CREDIT(S): P1 a la izquierda, P2 a la derecha; la linea de FPS y red sube una fila.
+        bool p1_low = false, p2_low = false, info_raised = false;
+        if (settings.net_show_names && ns.started && !ns.prefix && !ns.remote_gone) {
+            const char* n1 = ns.player == 1 ? ns.name : ns.peer_name;
+            const char* n2 = ns.player == 1 ? ns.peer_name : ns.name;
+            const int top = gy(h, 23), low = static_cast<int>(h) - static_cast<int>(10 * s);
+            // Victorias en peleas versus de esta sesion, en amarillo junto al nombre (como Flycast Dojo).
+            const bool sc = settings.net_show_score;
+            const std::string w1 = sc ? "  " + std::to_string(ns.wins[0]) : "", w2 = sc ? std::to_string(ns.wins[1]) + "  " : "";
+            const std::vector<HudPiece> p1{{"P1 ", kHudRed}, {n1[0] ? n1 : "-", kHudWhite}, {w1, kHudYellow}};
+            const std::vector<HudPiece> p2{{w2, kHudYellow}, {std::string(n2[0] ? n2 : "-") + " ", kHudWhite}, {"P2", kHudBlue}};
+            if (ns.fighting) {
+                p1_low = ns.side_mode[0] == 1 && ns.side_mode[1] != 1;
+                p2_low = ns.side_mode[1] == 1 && ns.side_mode[0] != 1;
+                draw_pieces(px, w, h, gx(w, p1_low ? 54 : 65), p1_low ? low : top, p1, s);
+                draw_pieces(px, w, h, gx(w, p2_low ? 590 : 572) - hud_width(p2, s), p2_low ? low : top, p2, s);
+            } else {
+                draw_pieces(px, w, h, gx(w, 6), low, p1, s);
+                draw_pieces(px, w, h, gx(w, 634) - hud_width(p2, s), low, p2, s);
+                info_raised = true;
+            }
+        }
+        std::string status, short_status;
+        bool stats = false;
+        if (ns.prefix) {
+            status = short_status = "NETPLAY  GOING TO CHARACTER SELECT...";
+        } else if (!ns.started) {
+            status = short_status = "NETPLAY  WAITING FOR THE OTHER PLAYER...";
+        } else if (ns.desync) {
+            status = "NETPLAY  DESYNC DETECTED (FRAME " + std::to_string(ns.desync_frame) + ")";
+            short_status = "DESYNC";
+        } else if (ns.remote_gone) {
+            status = "NETPLAY  " + net_gone_text(ns.remote_reason, ns.peer_name);
+            short_status = net_gone_text(ns.remote_reason);
+        } else if (show_fps) {
+            char line[64];
+            // Con retrasos distintos (fase 10.3: cada uno cambia el suyo) se ven los dos: D2/3 = el propio/el del rival.
+            char dl[16];
+            if (ns.rival_delay != ns.delay) std::snprintf(dl, sizeof dl, "D%u/%u", ns.delay, ns.rival_delay);
+            else std::snprintf(dl, sizeof dl, "D%u", ns.delay);
+            std::snprintf(line, sizeof line, "%uMS %s RB%u%s", ns.ping, dl, ns.last_rollback, ns.waiting ? " WAIT" : "");
+            status = short_status = line;
+            stats = true;
+        }
+        // STATS DETAIL = FULL. En la pelea va abajo a la izquierda, entre el anillo de P1 y CREDIT(S), para
+        // no tapar la barra de poder de P2; si ahi hay un nombre (contra la CPU) no se muestra. Fuera de la
+        // pelea va encima de la linea de FPS y red.
+        std::string detail;
+        if (stats && settings.net_full_stats) {
+            char d[96];
+            std::snprintf(d, sizeof d, "JITTER %uMS  RB AVG %.1f MAX %u", ns.jitter, ns.rb_avg, ns.rb_max);
+            detail = d;
+        }
+        const bool fight_hud = ns.fighting && ns.started && !ns.prefix && !ns.remote_gone;
+        draw_info_line(px, w, h, status, short_status, stats, p2_low, info_raised, fight_hud ? std::string() : detail);
+        if (fight_hud && !detail.empty() && !p1_low && !p2_low)
+            draw_pieces(px, w, h, gx(w, 54), static_cast<int>(h) - static_cast<int>(10 * s), {{detail, kHudGrey}}, s);
+    }
+
+    // Reinicia el juego desde cero dentro de esta misma ventana (RestartRequested sube hasta main, que
+    // abre una sesion nueva). Los ajustes se guardan antes; si no se puede reiniciar, la partida sigue.
+    void restart_from_system() {
+        settings = system.settings();
+        settings_dirty = true;
+        save_settings_if_dirty();
+        if (!kofxi::restart_game(guest_frame))
+            std::fprintf(stderr, "reset: no se pudo reiniciar el juego\n");
+    }
+
+    void exit_from_system() {
+        settings = system.settings();
+        settings_dirty = true;
+        save_settings_if_dirty();
+        throw StopRun{"exit from the system menu"};
+    }
+
+    void open_menu() {
+        menu.open(window.bindings());
+        bindings_dirty = false;
+        rearm_escape = false;
+        // While the screen is up, escape backs out of it rather than ending the run.
+        window.set_escape_quits(false);
+    }
+
+    void close_menu() {
+        menu.close();
+        window.cancel_capture();
+        rearm_escape = !system.is_open();
+        if (!bindings_dirty)
+            return;
+        bindings_dirty = false;
+        if (bindings_path.empty()) {
+            std::printf("bindings changed for this run only: no file to save them in\n");
+            return;
+        }
+        if (save_bindings())
+            std::printf("bindings saved to %s\n", bindings_path.c_str());
+        else
+            std::fprintf(stderr, "cannot write the bindings to %s\n", bindings_path.c_str());
+    }
+
+    // Applied live, so a rebound control works the moment it is bound rather than after a restart.
+    // The file waits until the screen closes: a dead zone nudged five times is one save, not five.
+    void apply_bindings() {
+        if (!menu.dirty())
+            return;
+        menu.mark_saved();
+        bindings_dirty = true;
+        window.set_bindings(menu.bindings());
+    }
+
+    // A missing file is the ordinary first run, not a fault: the defaults are the layout the
+    // launcher always had, so nothing needs to exist for the keyboard to work.
+    void load_bindings() {
+        dream::render::Bindings b = dream::render::Bindings::defaults();
+        std::string text;
+#ifdef KOFXI_WINDOWS_UI
+        if (std::filesystem::path(bindings_path).extension() == ".toml") {
+            text = kofxi::desktop::profile_text(bindings_path, kofxi::desktop::ProfilePart::bindings);
+        } else
+#endif
+        if (!bindings_path.empty()) {
+            std::ifstream in(bindings_path, std::ios::binary);
+            text.assign(std::istreambuf_iterator<char>(in), {});
+        }
+        if (!text.empty()) {
+            std::string warnings;
+            b = dream::render::Bindings::from_text(text, &warnings);
+            if (!warnings.empty())
+                std::fprintf(stderr, "%s:\n%s", bindings_path.c_str(), warnings.c_str());
+            std::printf("bindings: %s\n", bindings_path.c_str());
+        }
+        window.set_bindings(b);
+    }
+
+    bool save_bindings() const {
+#ifdef KOFXI_WINDOWS_UI
+        if (std::filesystem::path(bindings_path).extension() == ".toml")
+            return kofxi::desktop::store_profile(bindings_path, kofxi::desktop::ProfilePart::bindings,
+                                                 menu.bindings().to_text());
+#endif
+        std::ofstream out(bindings_path, std::ios::binary);
+        if (!out)
+            return false;
+        const std::string text = menu.bindings().to_text();
+        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+        return static_cast<bool>(out);
+    }
+
+    // Averaged over a window rather than taken frame to frame: an instantaneous figure on a
+    // 60 Hz display flickers between two integers and is unreadable, which is the usual reason an
+    // on-screen counter gets turned off again. Half a second is long enough to settle and short
+    // enough to react to a stutter.
+    void update_counter(std::uint64_t guest_cycles) {
+        const auto now = std::chrono::steady_clock::now();
+        const double guest_s = static_cast<double>(guest_cycles) / 200e6;
+        if (fps_mark == std::chrono::steady_clock::time_point{}) {
+            fps_mark = now;
+            fps_frames_at_mark = presented;
+            fps_guest_at_mark = guest_s;
+            return;
+        }
+        const double elapsed = std::chrono::duration<double>(now - fps_mark).count();
+        if (elapsed < 0.5)
+            return;
+        fps_shown = static_cast<double>(presented - fps_frames_at_mark) / elapsed;
+        speed_shown = (guest_s - fps_guest_at_mark) / elapsed;
+        fps_mark = now;
+        fps_frames_at_mark = presented;
+        fps_guest_at_mark = guest_s;
+    }
+
+    // Drawn into the frame the presenter is about to upload, so its size follows --scale and it
+    // stays the same size relative to the picture however the window is resized.
+    // Contador de FPS: abajo a la derecha (fase 9.4b; antes arriba a la izquierda tapaba CHALLENGER). En
+    // red lo dibuja draw_net_hud en la misma linea que el ping.
+    // Dano del combo bajo el HIT COMBO del que ataca (fase 10.3): "18 DMG" en blanco sobre un recuadro
+    // oscuro, que se lee igual sobre escenarios claros. Unidades del juego (112 = un personaje), como
+    // en Mad Gear. Centrado bajo el letrero HIT COMBO (medido en 640x480: P1 65, P2 575).
+    void draw_combo(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
+        const int s = static_cast<int>(std::max(1u, h / 240u));
+        for (unsigned side = 0; side < 2; ++side) {
+            const int dmg = kofxi_combo_damage(side);
+            if (dmg < 0) continue;
+            char t[16];
+            std::snprintf(t, sizeof t, "%d DMG", dmg);
+            const int tw = static_cast<int>(dream::render::text_width(t, static_cast<unsigned>(s))) - s;
+            const int cx = static_cast<int>((side == 0 ? 65u : 575u) * w / 640u);  // centro de HIT COMBO
+            const int x = cx - tw / 2, y = static_cast<int>(244u * h / 480u);
+            dream::render::fill_rect(px, w, w, h, x - 2 * s, y - 2 * s, tw + 4 * s,
+                                     static_cast<int>(dream::render::text_height(static_cast<unsigned>(s))) + 3 * s,
+                                     0xB0000000u);
+            dream::render::draw_text(px, w, w, h, x, y, t, dream::render::TextStyle{0xFFFFFFFFu, 0, static_cast<unsigned>(s)});
+        }
+    }
+
+    void draw_counter(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
+        KofxiNetStatus ns;
+        if (kofxi_net_status(ns)) return;
+        draw_info_line(px, w, h, std::string(), std::string());
+    }
+
+    // Tamano del contador y de la linea de red: un pixel de texto por pixel del juego (antes eran
+    // dos y tapaban la barra de vida y el indicador de poder). La ventana escala el cuadro, asi que
+    // en pantalla completa sigue leyendose bien.
+    static unsigned hud_scale(std::uint32_t w) { return std::max(1u, w / kGuestWidth); }
+
+    // Menú mínimo de revancha: una línea con las opciones, dibujada por el host sobre el frame.
+    // No ocupa RAM del guest ni espacio del ejecutable; solo existe en la build con ventana.
+
+    void screenshot() {
+        char name[64];
+        std::snprintf(name, sizeof name, "screenshot-%03u.ppm", screenshots++);
+        screenshot_to(name);
+        std::printf("wrote %s: presented frame %llu, guest frame %llu\n", name,
+                    static_cast<unsigned long long>(presented),
+                    static_cast<unsigned long long>(guest_frame));
+    }
+
+    void screenshot_to(const std::string& name) {
+        // --screenshot-presented: what is actually on the screen, through the presenter, with the
+        // overlays and the resolve. The default below is the game's own pixels instead, which is
+        // what makes one screenshot comparable with another; this is for looking at the display
+        // path itself, which nothing else can see.
+        if (shot_presented) {
+            std::vector<std::uint8_t> px;
+            std::uint32_t w = 0, h = 0;
+            if (window.read_pixels(px, w, h)) {
+                if (FILE* pf = std::fopen(name.c_str(), "wb")) {
+                    std::fprintf(pf, "P6\n%u %u\n255\n", w, h);
+                    std::fwrite(px.data(), 1, px.size(), pf);
+                    std::fclose(pf);
+                }
+                return;
+            }
+            std::fprintf(stderr, "could not read the presented image back\n");
+            return;
+        }
+        FILE* f = std::fopen(name.c_str(), "wb");
+        if (!f)
+            return;
+        std::fprintf(f, "P6\n%u %u\n255\n", shown.width, shown.height);
+        const std::uint32_t* src = shown_from_renderer ? offscreen.pixels() : pixels.data();
+        const std::size_t n = static_cast<std::size_t>(shown.width) * shown.height;
+        for (std::size_t i = 0; i < n; ++i) {
+            const std::uint32_t p = src[i];
+            const unsigned char rgb[3] = {static_cast<unsigned char>(p),
+                                          static_cast<unsigned char>(p >> 8),
+                                          static_cast<unsigned char>(p >> 16)};
+            std::fwrite(rgb, 1, 3, f);
+        }
+        std::fclose(f);
+    }
+
+    // Everything needed to reproduce what is on screen right now, in one keypress: the picture, the
+    // display list that drew it, video memory and the PVR registers from the same instant, and the
+    // numbers that say where the run had got to. A report that comes with one of these can be
+    // rendered again offline with dream_render_view; a report without one is a description of a
+    // picture nobody else can see.
+    void capture() {
+        char stem[64];
+        std::snprintf(stem, sizeof stem, "capture-%03u", captures++);
+        screenshot_to(std::string(stem) + ".ppm");
+        if (!last_stream.empty()) {
+            if (FILE* f = std::fopen((std::string(stem) + ".ta").c_str(), "wb")) {
+                std::fwrite(last_stream.data(), 4, last_stream.size(), f);
+                std::fclose(f);
+            }
+        }
+        if (FILE* f = std::fopen((std::string(stem) + ".vram").c_str(), "wb")) {
+            std::fwrite(memory_->vram(), 1, dream::mem::DcMemory::kVramSize, f);
+            std::fclose(f);
+        }
+        if (FILE* f = std::fopen((std::string(stem) + ".vram.regs").c_str(), "wb")) {
+            std::fwrite(pvr_->reg_block(), 4, 0x2000 / 4, f);
+            std::fclose(f);
+        }
+        if (FILE* f = std::fopen((std::string(stem) + ".txt").c_str(), "w")) {
+            std::fprintf(f, "guest frame %llu, presented frame %llu\n",
+                         static_cast<unsigned long long>(guest_frame),
+                         static_cast<unsigned long long>(presented));
+            std::fprintf(f, "renders %llu, backgrounds %llu, written back %llu\n",
+                         static_cast<unsigned long long>(rendered),
+                         static_cast<unsigned long long>(backgrounds),
+                         static_cast<unsigned long long>(written_back));
+            std::fprintf(f, "textures: %u decoded, %u failed, %u overwritten\n",
+                         renderer.textures().decoded, renderer.textures().failed,
+                         renderer.textures().overwritten);
+            std::fprintf(f, "textures refreshed after guest VRAM writes: %u\n",
+                         renderer.textures().guest_updates);
+            std::fprintf(f, "display: %s\n", shown.describe().c_str());
+            std::fprintf(f, "source: %s\n",
+                         shown_from_renderer ? "the renderer" : "video memory");
+            std::fprintf(f, "parameter words: %zu\n", last_stream.size());
+            std::fclose(f);
+        }
+        std::printf("captured %s.{ppm,ta,vram,vram.regs,txt} at guest frame %llu\n", stem,
+                    static_cast<unsigned long long>(guest_frame));
+    }
+
+    dream::render::PaletteFormat palette_format() const {
+        return static_cast<dream::render::PaletteFormat>(pvr_->reg(0x108) & 3u);
+    }
+
+    static unsigned bytes_per_written_pixel(const dream::render::FramebufferInfo& info) {
+        switch (info.format) {
+            case dream::render::FramebufferFormat::Rgb888:
+                return 3;
+            case dream::render::FramebufferFormat::Argb8888:
+                return 4;
+            default:
+                return 2;
+        }
+    }
+
+    static constexpr std::uint32_t kGuestWidth = 640, kGuestHeight = 480;
+
+    dream::render::vk::Window window;
+    dream::render::vk::Renderer renderer;
+    dream::render::vk::Offscreen offscreen;
+    dream::render::vk::Presenter presenter;
+    // Tirones (fase 10.4): pausas de mas de 50 ms entre dos cuadros presentados y su causa probable.
+    std::string pipeline_cache_path;
+    std::chrono::steady_clock::time_point hitch_last{};
+    double hitch_pipe_ms = 0, hitch_tex_ms = 0, hitch_present_ms = 0;
+    std::uint32_t hitch_pipes = 0, hitch_tex_n = 0;
+    unsigned hitches = 0, hitch_by_pipe = 0, hitch_by_tex = 0, hitch_logged = 0;
+    double hitch_worst = 0;
+    // Capa de texto nitido (fase 10.3): menus, contador, red y dano del combo a la resolucion de la
+    // ventana, encima del cuadro. Solo se vuelve a dibujar y a subir cuando cambia lo que muestra.
+    dream::render::vk::Presenter ui_layer;
+    bool ui_ok = false, ui_uploaded = false, ui_visible = false;
+    std::uint64_t ui_hash = 0, ui_frames = 0, ui_uploads = 0;
+    std::vector<std::uint32_t> ui_buf;
+#ifdef KOFXI_WINDOWS_UI
+    kofxi::desktop::PlayerDisplay display;
+    dream::render::vk::Presenter artwork;
+    bool artwork_ready = false, artwork_tried = false;
+#endif
+    dream::render::DisplayList decoder;
+    dream::render::vk::FrameGeometry geometry;
+    dream::render::FramebufferInfo shown;
+    std::vector<std::uint32_t> pixels;
+    std::string error;
+    std::uint64_t rendered = 0, written_back = 0, presented = 0, palette_changes = 0,
+                  decoded_frames = 0, backgrounds = 0;
+    std::uint32_t target_address = 0;
+    std::uint64_t guest_frame = 0;
+    std::vector<std::uint32_t> last_stream;
+    unsigned screenshots = 0, captures = 0;
+    // The on-screen counter. Two numbers, because they answer different questions: how smooth it
+    // looks (frames actually presented per second of wall clock) and whether it is keeping up
+    // (guest time elapsed per second of wall clock, where 1.00x is the console's own pace).
+    bool show_fps = false;
+    // The binding screen (F1, or a pad's select button). The guest is stopped while it is up, so
+    // nobody rebinds a control mid-corner.
+    dream::render::InputMenu menu;
+    dream::render::SystemMenu system;
+    // What the system screen edits and what the next launch reads back from the settings file.
+    dream::render::SystemSettings settings;
+    std::string settings_path;
+    bool settings_dirty = false;
+    unsigned applied_present = 0;
+    // Where a change is written back. Empty means this run only: --bindings was pointed nowhere
+    // usable, or SDL could not name a settings directory on this host.
+    std::string bindings_path;
+    bool bindings_dirty = false;  // changed since the screen was opened
+    // Escape closes the screen and also quits: quit stays disarmed until the key comes back up.
+    bool rearm_escape = false;
+    // --screenshot-at N / --capture-at N: the same thing F12 and F11 do, at the Nth presented
+    // frame, for a run with nobody at the keyboard. These were environment variables, which is
+    // fine for a one-off and wrong for something the documentation tells people to use.
+    std::uint64_t screenshot_at = 0, capture_at = 0;
+    std::chrono::steady_clock::time_point fps_mark{};
+    std::uint64_t fps_frames_at_mark = 0;
+    double fps_guest_at_mark = 0;
+    double fps_shown = 0, speed_shown = 0;
+    bool profile_present = std::getenv("DREAM_PRESENT_PROFILE") != nullptr;
+    // KOFXI_SLOW_FRAME_MS=N: imprime cada frame que tarde N ms o mas con el desglose de
+    // etapas y las texturas decodificadas en ese frame. Sirve para separar CPU de GPU y
+    // para saber si un tiron es una carga de recursos o una espera de presentacion.
+    bool slow_log = std::getenv("KOFXI_SLOW_FRAME_MS") != nullptr;
+    double slow_limit_ms =
+        slow_log ? std::atof(std::getenv("KOFXI_SLOW_FRAME_MS")) : 0.0;
+    double frame_stage_ms[6]{};
+    std::uint64_t last_decoded = 0;
+    std::chrono::duration<double> present_stage_elapsed[6]{};
+    std::uint64_t present_stage_samples[6]{};
+    std::chrono::duration<double> render_elapsed{}, present_elapsed{};
+    std::uint64_t render_samples = 0, present_samples = 0;
+    bool writeback = false;       // --framebuffer-writeback
+    bool shot_presented = false;  // --screenshot-presented
+    // from_renderer is where this frame's pixels came from; shown_from_renderer is where the frame
+    // currently on screen came from, which is what the size in shown belongs to. They differ on a
+    // frame that could not be described or decoded and left the previous picture up.
+    bool have_frame = false, from_renderer = false, shown_from_renderer = false,
+         reported_error = false;
+
+private:
+    std::vector<std::uint32_t> overlay_scratch_;  // cuadro + menus, en memoria normal (ver present)
+    dream::mem::DcMemory* memory_;
+    const dream::pvr::Core* pvr_;
+    std::vector<std::uint32_t> targets_;  // every buffer the renderer has drawn into
+};
+#endif  // DREAM_WITH_RENDERER
+
+// The serial port Katana's debug output goes to (SCIF, 0xFFE80000): transmitted bytes are kept for
+// the report; status reads say the FIFO is empty so polling senders never wait.
+struct SerialCapture final : dream::mem::MmioHandler {
+    std::string transmitted;
+    std::uint32_t read(std::uint32_t addr, unsigned) override {
+        switch (addr & 0xFFu) {
+            case 0x10:
+                return 0x0060u;  // SCFSR2: TEND | TDFE
+            default:
+                return 0;
+        }
+    }
+    void write(std::uint32_t addr, std::uint32_t value, unsigned) override {
+        if ((addr & 0xFFu) == 0x0C)
+            transmitted.push_back(static_cast<char>(value & 0xFFu));
+    }
+};
+
+std::string report_text(dream::System& sys, dream::hle::Bios& bios, const dream::pvr::Core& pvr,
+                        const char* stop, double host_seconds, const std::vector<char>& image,
+                        std::uint32_t image_base, const dream::maple::Bus& maple,
+                        const dream::maple::Controller* pad_ptr,
+                        const dream::maple::MemoryCard* card_ptr, const dream::aica::Aica& aica,
+                        const dream::holly::G2Dma& g2, const dream::holly::SysBlock& sb,
+                        const dream::sh4::Dmac& dmac) {
+    std::string s;
+    char buf[512];
+    const double guest_s = static_cast<double>(sys.ctx.cycles) / 200e6;
+    std::snprintf(buf, sizeof buf,
+                  "stop: %s\nguest: %.3f s (%llu cycles), %llu frames, pc 0x%08x\nhost: %.2f s "
+                  "(%.1fx real time)\n",
+                  stop, guest_s, static_cast<unsigned long long>(sys.ctx.cycles),
+                  static_cast<unsigned long long>(sys.spg.frames()), sys.ctx.pc, host_seconds,
+                  host_seconds > 0 ? guest_s / host_seconds : 0.0);
+    s += buf;
+    std::snprintf(buf, sizeof buf, "interrupts delivered: %llu (max nesting %u), traps: %llu\n",
+                  static_cast<unsigned long long>(sys.interrupts_delivered), sys.max_nesting,
+                  static_cast<unsigned long long>(sys.traps_taken));
+    s += buf;
+    std::snprintf(buf, sizeof buf, "task-switching RTEs: %llu\n",
+                  static_cast<unsigned long long>(sys.task_switch_rtes));
+    s += buf;
+    for (const auto& sw : sys.first_switches) {
+        std::snprintf(buf, sizeof buf, "  rte from pc 0x%08x sp 0x%08x -> pc 0x%08x sp 0x%08x\n",
+                      sw[0], sw[1], sw[2], sw[3]);
+        s += buf;
+    }
+    s += "syscalls:";
+    for (const auto& [k, v] : bios.counts) {
+        std::snprintf(buf, sizeof buf, " %s=%llu", k.c_str(), static_cast<unsigned long long>(v));
+        s += buf;
+    }
+    std::snprintf(buf, sizeof buf, "\nGD-ROM sectors read: %llu\n",
+                  static_cast<unsigned long long>(bios.sectors_read));
+    s += buf;
+    std::snprintf(
+        buf, sizeof buf,
+        "PVR: %llu TA chunks, %llu list inits, %llu renders (%llu done), %llu frame swaps, "
+        "%llu texture words, %llu yuv words\n",
+        static_cast<unsigned long long>(pvr.ta.chunks),
+        static_cast<unsigned long long>(pvr.list_inits),
+        static_cast<unsigned long long>(pvr.renders),
+        static_cast<unsigned long long>(pvr.renders_done),
+        static_cast<unsigned long long>(pvr.frame_swaps),
+        static_cast<unsigned long long>(pvr.texture_words),
+        static_cast<unsigned long long>(pvr.yuv_words));
+    s += buf;
+    static const char* names[5] = {"opaque", "opaque-mod", "translucent", "translucent-mod",
+                                   "punch-through"};
+    for (unsigned i = 0; i < 5; ++i) {
+        const auto& l = pvr.ta.lists[i];
+        if (l.chunks == 0 && l.ends == 0)
+            continue;
+        std::snprintf(buf, sizeof buf,
+                      "  %s: %u polygons, %u sprites, %u modvols, %u vertices, %u ends\n", names[i],
+                      l.polygons, l.sprites, l.modvols, l.vertices, l.ends);
+        s += buf;
+    }
+    if (card_ptr) {
+        std::snprintf(buf, sizeof buf,
+                      "memory card: %llu block reads, %llu block writes, %llu media-info reads, "
+                      "%llu screen writes\n",
+                      static_cast<unsigned long long>(card_ptr->block_reads),
+                      static_cast<unsigned long long>(card_ptr->block_writes),
+                      static_cast<unsigned long long>(card_ptr->media_info_reads),
+                      static_cast<unsigned long long>(card_ptr->screen_writes));
+        s += buf;
+    }
+    {
+        s += "maple frames by recipient:";
+        for (unsigned i = 0; i < 256; ++i)
+            if (maple.frames_by_recipient[i]) {
+                std::snprintf(buf, sizeof buf, " %02x:%llu", i,
+                              static_cast<unsigned long long>(maple.frames_by_recipient[i]));
+                s += buf;
+            }
+        s += "\nmaple frames by command:";
+        for (unsigned i = 0; i < 256; ++i)
+            if (maple.frames_by_command[i]) {
+                std::snprintf(buf, sizeof buf, " %02x:%llu", i,
+                              static_cast<unsigned long long>(maple.frames_by_command[i]));
+                s += buf;
+            }
+        s += "\n";
+    }
+    std::snprintf(buf, sizeof buf,
+                  "maple: %llu transfers, %llu frames, %llu to empty ports, %llu pad polls\n",
+                  static_cast<unsigned long long>(maple.transfers),
+                  static_cast<unsigned long long>(maple.frames),
+                  static_cast<unsigned long long>(maple.no_device),
+                  static_cast<unsigned long long>(pad_ptr->condition_reads));
+    s += buf;
+    std::snprintf(buf, sizeof buf,
+                  "ch2 DMA: %llu transfers (%llu TA bytes, %llu texture bytes, %llu refused), "
+                  "%llu sort-DMA starts, %llu manual DMAC transfers\n",
+                  static_cast<unsigned long long>(sb.ch2_transfers),
+                  static_cast<unsigned long long>(sb.ch2_ta_bytes),
+                  static_cast<unsigned long long>(sb.ch2_texture_bytes),
+                  static_cast<unsigned long long>(sb.ch2_errors),
+                  static_cast<unsigned long long>(sb.sort_dma_starts),
+                  static_cast<unsigned long long>(dmac.manual_transfers));
+    s += buf;
+    if (sb.ch2_errors) {
+        for (const auto* r : {&sb.first_refused, &sb.last_refused}) {
+            std::snprintf(buf, sizeof buf,
+                          "  %s refused: DMAOR 0x%08x SAR2 0x%08x C2DSTAT 0x%08x C2DLEN 0x%x\n",
+                          r == &sb.first_refused ? "first" : "last", r->dmaor, r->src, r->dst,
+                          r->len);
+            s += buf;
+        }
+    }
+    // Image integrity: code or data of the executable rewritten at run time. Katana patches a few
+    // pool words; anything larger is a stray write worth chasing.
+    {
+        const std::uint8_t* ram = sys.memory.ram();
+        const std::uint32_t off = image_base & (dream::mem::DcMemory::kRamSize - 1);
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> ranges;
+        for (std::size_t i = 0; i < image.size(); ++i) {
+            if (ram[off + i] == static_cast<std::uint8_t>(image[i]))
+                continue;
+            if (!ranges.empty() && ranges.back().second + 8 >= i)
+                ranges.back().second = static_cast<std::uint32_t>(i);
+            else
+                ranges.push_back({static_cast<std::uint32_t>(i), static_cast<std::uint32_t>(i)});
+        }
+        std::snprintf(buf, sizeof buf, "image bytes changed in RAM: %zu range(s)\n", ranges.size());
+        s += buf;
+        for (std::size_t k = 0; k < ranges.size() && k < 24; ++k) {
+            std::snprintf(buf, sizeof buf, "  0x%08x..0x%08x (%u bytes)\n",
+                          image_base + ranges[k].first, image_base + ranges[k].second + 1,
+                          ranges[k].second - ranges[k].first + 1);
+            s += buf;
+        }
+    }
+    std::snprintf(
+        buf, sizeof buf, "G2 DMA: %llu transfers (%llu bytes, %llu to sound RAM), %llu refused\n",
+        static_cast<unsigned long long>(g2.transfers), static_cast<unsigned long long>(g2.bytes),
+        static_cast<unsigned long long>(g2.to_aica_ram),
+        static_cast<unsigned long long>(g2.refused));
+    s += buf;
+    std::snprintf(
+        buf, sizeof buf,
+        "AICA: arm7 %s at pc 0x%08x, %llu samples, %llu ARM instructions, %llu FIQs, "
+        "%llu SWIs, %llu undefined, %llu timer irqs, %llu SH-4 irq raises, %llu channel "
+        "writes, %llu dsp writes; mixer: %llu key-ons, %u channels active, %llu of %llu "
+        "samples non-zero, dsp %s; SCPU sh4->arm %llu, arm->sh4 %llu; reg writes sh4 %llu "
+        "arm %llu\n",
+        aica.arm.enabled() ? "running" : "held", aica.arm.next_pc(),
+        static_cast<unsigned long long>(aica.samples),
+        static_cast<unsigned long long>(aica.arm.instructions),
+        static_cast<unsigned long long>(aica.arm.fiqs),
+        static_cast<unsigned long long>(aica.arm.swis),
+        static_cast<unsigned long long>(aica.arm.undefined_ops),
+        static_cast<unsigned long long>(aica.timer_irqs),
+        static_cast<unsigned long long>(aica.sh4_irq_raises),
+        static_cast<unsigned long long>(aica.channel_writes),
+        static_cast<unsigned long long>(aica.dsp_writes),
+        static_cast<unsigned long long>(aica.mixer.key_ons), aica.mixer.active_channels(),
+        static_cast<unsigned long long>(aica.mixer.nonzero_samples),
+        static_cast<unsigned long long>(aica.mixer.samples),
+        aica.mixer.dsp_running() ? "running" : "stopped",
+        static_cast<unsigned long long>(aica.scpu_to_arm),
+        static_cast<unsigned long long>(aica.scpu_to_sh4),
+        static_cast<unsigned long long>(aica.sh4_side_reg_writes),
+        static_cast<unsigned long long>(aica.arm_side_reg_writes));
+    s += buf;
+    std::snprintf(
+        buf, sizeof buf,
+        "holly: ISTNRM %08x ISTEXT %08x IML2NRM %08x IML4NRM %08x IML6NRM %08x IML2EXT %08x "
+        "IML4EXT %08x IML6EXT %08x; GD-ROM DMA irq %s\n",
+        sys.memory.read32(0xA05F6900u), sys.memory.read32(0xA05F6904u),
+        sys.memory.read32(0xA05F6910u), sys.memory.read32(0xA05F6920u),
+        sys.memory.read32(0xA05F6930u), sys.memory.read32(0xA05F6914u),
+        sys.memory.read32(0xA05F6924u), sys.memory.read32(0xA05F6934u),
+        sys.holly.raised(dream::holly::Irq::GdromDma) ? "raised" : "clear");
+    s += buf;
+    std::snprintf(buf, sizeof buf, "untranslated call targets: %llu\n",
+                  static_cast<unsigned long long>(sys.untranslated.total()));
+    s += buf;
+    s += sys.untranslated.format();
+    for (const auto& [target, from] : sys.untranslated_sites) {
+        std::snprintf(buf, sizeof buf, "  0x%08x called from 0x%08x\n", target, from);
+        s += buf;
+    }
+    // For each untranslated target, look for the code the game placed there inside the executable
+    // image: a match means a run-time copy the TOML's [[relocations]] should describe.
+    for (const auto& rec : sys.untranslated.records()) {
+        const std::uint32_t phys = rec.addr & 0x1FFFFFFFu;
+        if ((phys & 0x1C000000u) != 0x0C000000u)
+            continue;
+        const std::uint8_t* ram = sys.memory.ram() + (phys & (dream::mem::DcMemory::kRamSize - 1));
+        std::size_t best_len = 0, best_off = 0;
+        for (std::size_t off = 0; off + 32 <= image.size(); off += 2) {
+            if (std::memcmp(image.data() + off, ram, 32) != 0)
+                continue;
+            std::size_t len = 32;
+            while (off + len < image.size() &&
+                   ram + len < sys.memory.ram() + dream::mem::DcMemory::kRamSize &&
+                   image[off + len] == static_cast<char>(ram[len]))
+                ++len;
+            if (len > best_len) {
+                best_len = len;
+                best_off = off;
+            }
+        }
+        if (best_len) {
+            // Matching the image at the address it already lives at is the code matching itself,
+            // not a copy of it. Saying "relocation source = X, dest = X" invites an entry that
+            // describes a move that never happened; what this address actually wants is a
+            // [functions] extra seed, which suggest_entries writes.
+            const auto found_at = static_cast<std::uint32_t>(image_base + best_off);
+            if (found_at == rec.addr)
+                std::snprintf(buf, sizeof buf,
+                              "  0x%08x: in the image, %zu bytes of it, but discovery never "
+                              "reached it (add to [functions] extra)\n",
+                              rec.addr, best_len);
+            else
+                std::snprintf(buf, sizeof buf,
+                              "  0x%08x: bytes match the image at 0x%08x for %zu bytes (relocation "
+                              "source = 0x%08x, dest = 0x%08x)\n",
+                              rec.addr, found_at, best_len, found_at, rec.addr);
+            s += buf;
+        }
+    }
+    std::snprintf(buf, sizeof buf, "unmapped memory accesses: %llu\n",
+                  static_cast<unsigned long long>(sys.memory.faults().total()));
+    s += buf;
+    s += sys.memory.faults().format();
+    return s;
+}
+
+// The config lines this run earned: every call target that had no translation and lies inside the
+// executable's own range. Those are not relocations and not run-time-generated code; they are
+// addresses discovery simply did not reach, and the TOML's [functions] extra list is how you tell
+// it to start there.
+//
+// This closes the loop the tool otherwise leaves open. Everything needed was already in the report
+// and the only way to act on it was to read an address off the screen, hand-edit the TOML and
+// rebuild, once per address, which is most of what bringing a new title up consists of.
+//
+// A target whose bytes appear elsewhere in the image is a copy and belongs in [[relocations]], so
+// it is left to suggest_relocations. A target at the same address it was copied from is not a copy
+// at all, however much it looks like one: the match is the code matching itself.
+std::string suggest_entries(dream::System& sys, std::uint32_t image_base, std::size_t image_size,
+                            const std::vector<std::uint32_t>& known) {
+    std::vector<std::pair<std::uint32_t, std::uint64_t>> misses;
+    for (const auto& rec : sys.untranslated.records()) {
+        const std::uint32_t link = (rec.addr & 0x1FFFFFFFu) | 0x0C000000u;
+        if (link < image_base || link >= image_base + image_size)
+            continue;
+        // Already a seed and still untranslated means something else is wrong, and repeating it
+        // here would send the reader round the same loop a second time.
+        bool already = false;
+        for (std::uint32_t e : known)
+            already = already || ((e & 0x1FFFFFFFu) | 0x0C000000u) == link;
+        if (!already)
+            misses.push_back({link, rec.count});
+    }
+    if (misses.empty())
+        return {};
+    std::sort(misses.begin(), misses.end());
+    std::string s =
+        "# Call targets this run reached that the translator had not found. Paste into the game's\n"
+        "# TOML, rebuild, and run again: each one seeds discovery, which usually finds more than\n"
+        "# the one function. Addresses are in link space, which is what [functions] expects.\n"
+        "[functions]\n";
+    char buf[160];
+    for (std::size_t i = 0; i < misses.size(); ++i) {
+        const char* lead = i == 0 ? "extra = [" : "         ";
+        const char* tail = i + 1 == misses.size() ? "]" : ",";
+        std::snprintf(buf, sizeof buf, "%s0x%08X%s  # called %llu time%s\n", lead, misses[i].first,
+                      tail, static_cast<unsigned long long>(misses[i].second),
+                      misses[i].second == 1 ? "" : "s");
+        s += buf;
+    }
+    return s;
+}
+
+// Runs of RAM below the load address that reproduce image bytes are code the program copied at run
+// time (Katana's stub moves its interrupt trampoline and vector handlers there). Each run is a
+// [[relocations]] entry for the TOML; the translator then emits a unit for it.
+std::string suggest_relocations(dream::System& sys, const std::vector<char>& image,
+                                std::uint32_t image_base, std::uint32_t load_address,
+                                const std::vector<std::uint8_t>& ipbin,
+                                const std::vector<dream::translator::Relocation>& known) {
+    std::string s;
+    const std::uint8_t* ram = sys.memory.ram();
+    std::unordered_map<std::uint64_t, std::vector<std::uint32_t>>
+        index;  // 16-byte window -> image offsets
+    auto key = [](const void* p) {
+        std::uint64_t a, b;
+        std::memcpy(&a, p, 8);
+        std::memcpy(&b, static_cast<const char*>(p) + 8, 8);
+        return a * 0x9E3779B97F4A7C15ull ^ (b + 0x632BE59BD9B4E019ull);
+    };
+    for (std::size_t off = 0; off + 16 <= image.size(); off += 4) {
+        // Skip uniform windows (zero fill, 0xFF fill, repeated words): they match everywhere.
+        bool uniform = true;
+        for (std::size_t k = 4; k < 16 && uniform; k += 4)
+            uniform = std::memcmp(image.data() + off, image.data() + off + k, 4) == 0;
+        if (uniform)
+            continue;
+        index[key(image.data() + off)].push_back(static_cast<std::uint32_t>(off));
+    }
+    const std::uint32_t lo = 0, hi = std::min<std::uint32_t>(load_address & 0xFFFFFFu, 0x10000u);
+    std::uint32_t a = lo;
+    char buf[512];
+    while (a + 16 <= hi) {
+        auto it = index.find(key(ram + a));
+        std::size_t best_len = 0, best_off = 0;
+        if (it != index.end()) {
+            for (std::uint32_t off : it->second) {
+                std::size_t len = 0;
+                while (a + len < hi && off + len < image.size() &&
+                       ram[a + len] == static_cast<std::uint8_t>(image[off + len]))
+                    ++len;
+                if (len > best_len) {
+                    best_len = len;
+                    best_off = off;
+                }
+            }
+        }
+        // IP.BIN was loaded from the disc into 0x8C008000..; bytes still equal to that load are not
+        // copies the program made.
+        const bool still_ipbin = a >= 0x8000 && a + best_len <= 0x8000 + ipbin.size() && best_len &&
+                                 std::memcmp(ram + a, ipbin.data() + (a - 0x8000), best_len) == 0;
+        // A region the config already describes is one the translator already handled: repeating
+        // it would have the reader paste a duplicate entry, which is worse than saying nothing.
+        // Containment rather than equality, because the run sees the copy's real extent while the
+        // config may describe a larger region it sits inside.
+        const std::uint32_t dest_addr = 0x8C000000u + a;
+        bool described = false;
+        for (const auto& k : known)
+            described = described || (dest_addr >= k.dest && dest_addr < k.dest + k.size);
+        if (best_len >= 48 && !still_ipbin && !described) {
+            std::snprintf(buf, sizeof buf,
+                          "  [[relocations]]  # RAM 0x%08x reproduces image 0x%08x for %zu bytes\n "
+                          " source = 0x%08X\n  size = 0x%zX\n  dest = 0x%08X\n",
+                          0x8C000000u + a, static_cast<std::uint32_t>(image_base + best_off),
+                          best_len, static_cast<std::uint32_t>(image_base + best_off),
+                          (best_len + 3) & ~std::size_t{3}, 0x8C000000u + a);
+            s += buf;
+            a += static_cast<std::uint32_t>(best_len & ~std::size_t{3});
+        } else {
+            a += 4;
+        }
+    }
+    return s;
+}
+
+}  // namespace
+
+// Every flag, grouped by what someone is trying to do. The old usage line named eight of them and
+// the other twenty were findable only by reading this file, which is how a capture flag that
+// already existed went unused for a week.
+void usage(const char* argv0, std::FILE* out) {
+    std::fprintf(
+        out,
+        "usage: %s [--config GAME.toml] [options]\n"
+#if defined(_WIN32) && defined(KOFXI_WINDOWS_UI)
+        "  No arguments: play using config/kofxi.toml next to the portable kit.\n"
+        "  --console | --no-console   show or hide the game console for this run\n"
+#endif
+        "\n"
+        "Runs a recompiled title. Without --window it runs headless and prints a report, which is\n"
+        "usually the faster way to find out what happened.\n"
+        "\n"
+        "Required:\n"
+        "  --config FILE          the game's TOML (games/<id>/<id>.toml)\n"
+        "\n"
+        "Playing:\n"
+        "  --window               open a window and play; implies sound\n"
+        "  --scale N              draw at N times the guest's 640x480 (1 to 4, default 1)\n"
+        "  --smooth-present       linear filtering when magnifying the final window image\n"
+        "  --fps                  start with the on-screen frame-rate counter showing\n"
+        "  --present-mode M       vsync (default), mailbox or immediate. The default paces the\n"
+        "                         whole run to the panel, so --unthrottled with a window measures\n"
+        "                         the refresh rate rather than the emulator.\n"
+        "  --bindings FILE        controller bindings; the default is one file per user, shared\n"
+        "                         by every title. Open Controllers from the F2 menu.\n"
+        "  --launch-menu          open the main menu before playing (--window)\n"
+        "  --settings FILE        video, audio and cheats for the player menu\n"
+#ifdef KOFXI_WINDOWS_UI
+        "                         the game TOML stores the portable profile. F2 opens the menu.\n"
+#else
+        "                         the default is settings.txt next to the bindings. F2 opens it.\n"
+#endif
+        "  --vmu FILE             a 128 KB memory-card image; writes are saved back to it.\n"
+        "  --flash-persist        write the console flash back to the --flash file at the stop and\n"
+        "                         before a restart, so the test menu's SAVE&EXIT survives\n"
+        "  --flash FILE           a 128 KB console flash image; without it one is synthesised\n"
+        "                         Created, blank and formatted, if the path does not exist. A "
+        "file\n"
+        "                         that is not a card is refused, never overwritten.\n"
+        "  --no-create-vmu        fail instead of creating a missing card\n"
+        "  --unthrottled          run as fast as the host can rather than at the guest's clock\n"
+        "  --no-audio / --audio   force sound off, or on for a headless run\n"
+        "  --aica-profile         sample ARM7 PC histogram (adds per-sample profiling work)\n"
+        "\n"
+        "In the window: arrow keys are the d-pad, Z X A S are A B X Y, return is start, Q and W\n"
+        #ifdef KOFXI_WINDOWS_UI
+        "are the triggers, F10 toggles FPS, F11/Alt+Enter fullscreen, Ctrl+F11 captures, F12 writes\n"
+#else
+        "are the triggers, F10 toggles the frame-rate counter, F11 captures the frame, F12 writes\n"
+#endif
+        "a screenshot, F2 opens mode and video settings, escape quits.\n"
+        "\n"
+        "How long to run:\n"
+        "  --max-frames N         stop after N guest frames. Without it, and without\n"
+        "                         --max-seconds or --stop-on-ta, the run continues until you quit\n"
+        "                         or it faults.\n"
+        "  --max-seconds S        stop after S seconds of guest time\n"
+        "  --stop-on-ta           stop at the first display-list write\n"
+        "\n"
+        "Reproducing a run:\n"
+        "  --rtc-seed N           fix the console clock so two runs do the same thing\n"
+        "  --press B@F[,B@F...]   hold a button for 8 frames from frame F (lp hp blowback lk hk\n"
+        "                         coin start up down left right), to get past screens that wait for input\n"
+        "\n"
+        "Reporting what happened:\n"
+        "  --report FILE          write the end-of-run report to a file as well as stdout\n"
+        "  --suggest-config FILE  write the TOML this run earned: the call targets discovery\n"
+        "                         never reached, and the regions the program copied and ran\n"
+        "                         elsewhere. Paste into the game's config and rebuild.\n"
+        "  --dump-ta FILE         capture a render's display list; without --dump-ta-frame or\n"
+        "                         --dump-ta-at-frame it writes the first 64 as FILE.000, .001, "
+        "...\n"
+        "  --dump-ta-frame N      capture the Nth render only\n"
+        "  --dump-ta-at-frame N   capture the first render at or after guest frame N\n"
+        "  --dump-vram FILE       video memory and the PVR registers from the same instant\n"
+        "  --dump-aram FILE       the 2 MB of sound RAM at the stop\n"
+        "  --dump FILE            a memory range at the stop\n"
+        "  --screenshot-at N      write a screenshot at the Nth presented frame (F12 by hand)\n"
+        #ifdef KOFXI_WINDOWS_UI
+        "  --capture-at N         write a full frame capture at the Nth (Ctrl+F11 by hand)\n"
+#else
+        "  --capture-at N         write a full frame capture at the Nth (F11 by hand)\n"
+#endif
+        "  --wav FILE             record the audio as 16-bit stereo 44.1 kHz\n"
+        "  --sample N             sample the CPU every N cycles (--sample-file FILE)\n"
+        "\n"
+        "Finding where two runs diverged (docs/differential-harness.md):\n"
+        "  --write-hash FILE      a rolling hash of every guest write, one line per frame\n"
+        "  --write-log FILE       every store in a window of the write sequence, with call sites\n"
+        "  --write-log-range F:N  which window: N stores from the Fth\n"
+        "  --mask-segment         ignore pointer segment bits when hashing and logging\n"
+        "\n"
+        "Development build only:\n"
+        "  --interpret            run everything through the interpreter\n"
+        "  --replay               check each translated call against the interpreter\n"
+        "  --replay-self-check    check the replay harness against itself\n"
+        "  --replay-only ADDR     restrict the replay check to one function\n"
+        "  --validation           turn on Vulkan validation layers\n"
+        "  --framebuffer-writeback  write rendered frames back into video memory\n",
+        argv0);
+}
+
+// Lo que sobrevive a un reinicio del juego: la ventana y su renderizador. Todo lo demas (sistema, dispositivos,
+// audio, disco) se crea de nuevo en cada sesion.
+struct SessionKeep {
+#ifdef DREAM_WITH_RENDERER
+    std::unique_ptr<Live> live;
+#endif
+};
+
+static int run_session(int argc, char** argv, SessionKeep& keep) {
+#ifdef _WIN32
+    // Turn on the native crash reporter only when asked, so ordinary runs keep the exact default
+    // behaviour (no handler installed, nothing printed). See kofxi_crash_filter.
+    if (std::getenv("DREAM_CRASH_REPORT"))
+        ::SetUnhandledExceptionFilter(kofxi_crash_filter);
+#endif
+    (void)keep;  // solo se usa en la build con ventana
+    bool launch_menu = false;
+    std::string config, report, sample_file, dump;
+    bool stop_on_ta = false;
+    // No limit unless one is asked for. A run that stops on its own after a number of frames
+    // nobody chose is indistinguishable from a crash, and the flag is right there for the runs
+    // that do want bounding: every headless check in this repository passes it explicitly.
+    std::uint64_t max_frames = 0, max_seconds = 0, sample_every = 0;
+    bool interpret_all = false;  // dev builds: run everything through the interpreter
+    bool aica_profile = false;
+    std::string wav;             // --wav FILE: record the AICA output (16-bit stereo 44.1 kHz)
+    std::string dump_aram;       // --dump-aram FILE: write the 2 MB of sound RAM at the stop
+    std::string dump_ta;         // --dump-ta FILE: write one render's TA parameter stream
+    // --no-create-vmu: fail rather than make a card when --vmu names nothing. For a scripted run
+    // that should not be quietly writing files.
+    bool no_create_vmu = false;
+    // --screenshot-presented: capture what reached the screen rather than the game's own
+    // pixels. For looking at the display path -- overlays, letterboxing, the resolve.
+    bool shot_presented = false;
+#ifdef DREAM_WITH_RENDERER
+    // --present-mode: vsync paces the run to the panel, which is right for playing and wrong for
+    // measuring. Nothing about the guest changes either way.
+    auto present_mode = dream::render::vk::Window::PresentMode::Fifo;
+    bool present_mode_set = false;
+#endif
+    // --bindings FILE: where the controller layout is read from and written back to. Unset means
+    // the host's per-user settings directory, so one layout follows the player across every title.
+    std::string bindings_file;
+    bool bindings_file_set = false;
+    std::string flash_dump;           // --dump-flash FILE: write the flash out at the stop, so a
+                                      // synthesised one can be compared against a reference.
+    bool flash_persist = std::getenv("KOFXI_FLASH_PERSIST") != nullptr;  // --flash-persist: write the
+                                      // flash back to the --flash file at the stop and before a restart
+    std::function<void()> save_flash;  // set once the system exists; writes the flash as asked above
+    std::string flash_image;          // --flash FILE: a 128 KB console flash image. The runtime
+                                      // synthesises one when this is absent, which is enough for
+                                      // some titles and not others: a title that reads the user's
+                                      // settings out of the flash user partition may refuse to
+                                      // start on a synthetic one.
+    std::string vmu;                  // --vmu FILE: a 128 KB memory-card image in the standard
+                                      // layout, as any Dreamcast tool or emulator writes. Writes
+                                      // go back to the file. Never committed: owner data.
+    std::string dump_vram;            // --dump-vram FILE: video memory and the PVR registers, so
+                                      // the renderer's tools can decode a capture's textures
+    std::uint64_t dump_ta_frame = 0;  // --dump-ta-frame N: which render to capture (default: the
+                                      // first with more than a token amount of geometry)
+    // --dump-ta-at-frame N: the first render at or after guest frame N. A visual fault is noticed
+    // at a moment in the run, and the render index for that moment is not stable between runs.
+    std::uint64_t dump_ta_at_frame = 0;
+    // --press BUTTON@FRAME[,BUTTON@FRAME...]: hold a controller button for 8 frames from that
+    // frame, so a headless run can get past "press start" screens. Names: a b c x y z start up
+    // down left right.
+    std::string presses;
+    // --window: open a window and play. Without it the run is headless exactly as before.
+    // --scale N draws the geometry at N times the guest's resolution; the frame is resampled back
+    // into the guest's framebuffer, so the guest never learns its screen changed size.
+    bool window_mode = false, validation = false, unthrottled = false, writeback = false;
+    bool smooth_present = false;
+    // --fps: start with the on-screen counter showing. F10 toggles it either way; this only
+    // decides where it starts, so a run nobody is sitting at still records the figure.
+    bool start_with_fps = false;
+    // --settings FILE: where the system screen stores its choices. Unset means the per-user
+    // directory the bindings already use.
+    std::string settings_file;
+    bool settings_file_set = false;
+    // --suggest-config FILE: the TOML this run earned, ready to paste into the game's config.
+    std::string suggest_config;
+    std::uint64_t screenshot_at = 0, capture_at = 0;
+    unsigned scale = 1;
+    bool scale_set = false;
+    // --rtc-seed N: a fixed console clock, so two runs of the same build do the same thing and can
+    // be compared. Any non-zero value will do; the number itself only changes the date a title
+    // shows.
+    std::uint64_t rtc_seed = 0;
+    // --write-hash FILE: one line per frame with a rolling hash of every guest memory write. Two
+    // runs that agree line for line did the same thing; the first line that differs is the frame
+    // the divergence began (docs/differential-harness.md).
+    std::string write_hash;
+    // --write-log FILE and --write-log-range FROM:COUNT: every guest store in that window of the
+    // write sequence, with the call site. Diff two runs' logs to name the store that differs.
+    std::string write_log;
+    std::uint64_t log_from = 0, log_count = 0;
+    // --mask-segment: ignore the segment bits of stored pointers when hashing and logging, so a
+    // return address pushed from P1 in one run and P2 in the other does not read as a divergence.
+    bool mask_segment = false;
+    // --audio plays the AICA's output through the host's sound device. On by default with a window,
+    // since a player expects sound; --no-audio turns it off for a run that is only being measured,
+    // where a device that consumes at its own rate would pace the guest.
+    bool audio = false, no_audio = false;
+    // --replay compares each guest function against the interpreter with the same inputs: the
+    // function runs, memory is put back, the interpreter runs it again, and the two exits are
+    // compared. Needs a build translated with --replay-hooks. --replay-only limits it to named
+    // functions, because comparing every call is slow.
+    bool replay_all = false, replay_self_check = false;
+    std::string replay_only;
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--config") && i + 1 < argc)
+            config = argv[++i];
+        else if (!std::strcmp(argv[i], "--report") && i + 1 < argc)
+            report = argv[++i];
+        else if (!std::strcmp(argv[i], "--stop-on-ta"))
+            stop_on_ta = true;
+        else if (!std::strcmp(argv[i], "--max-frames") && i + 1 < argc)
+            max_frames = std::strtoull(argv[++i], nullptr, 0);
+        else if (!std::strcmp(argv[i], "--dump") && i + 1 < argc)
+            dump = argv[++i];
+        else if (!std::strcmp(argv[i], "--sample-file") && i + 1 < argc)
+            sample_file = argv[++i];
+        else if (!std::strcmp(argv[i], "--sample") && i + 1 < argc)
+            sample_every = std::strtoull(argv[++i], nullptr, 0);
+        else if (!std::strcmp(argv[i], "--interpret"))
+            interpret_all = true;
+        else if (!std::strcmp(argv[i], "--wav") && i + 1 < argc)
+            wav = argv[++i];
+        else if (!std::strcmp(argv[i], "--dump-aram") && i + 1 < argc)
+            dump_aram = argv[++i];
+        else if (!std::strcmp(argv[i], "--dump-ta") && i + 1 < argc)
+            dump_ta = argv[++i];
+        else if (!std::strcmp(argv[i], "--dump-vram") && i + 1 < argc)
+            dump_vram = argv[++i];
+        else if (!std::strcmp(argv[i], "--no-create-vmu"))
+            no_create_vmu = true;
+        else if (!std::strcmp(argv[i], "--screenshot-presented"))
+            shot_presented = true;
+        else if (!std::strcmp(argv[i], "--present-mode") && i + 1 < argc) {
+            const char* m = argv[++i];
+#ifndef DREAM_WITH_RENDERER
+            (void)m;  // spike patch: no renderer in this build, so --present-mode is accepted and ignored
+#else
+            using PM = dream::render::vk::Window::PresentMode;
+            present_mode_set = true;
+            if (!std::strcmp(m, "mailbox"))
+                present_mode = PM::Mailbox;
+            else if (!std::strcmp(m, "immediate"))
+                present_mode = PM::Immediate;
+            else if (!std::strcmp(m, "vsync") || !std::strcmp(m, "fifo"))
+                present_mode = PM::Fifo;
+            else {
+                std::fprintf(stderr, "unknown present mode %s: vsync, mailbox or immediate\n", m);
+                return 2;
+            }
+#endif
+        } else if (!std::strcmp(argv[i], "--mode") && i + 1 < argc) {
+            if (std::strcmp(argv[++i], "arcade") != 0) {
+                std::fprintf(stderr, "Only the original arcade game is available.\n");
+                return 2;
+            }
+        } else if (!std::strcmp(argv[i], "--launch-menu")) {
+            launch_menu = true;
+        } else if (!std::strcmp(argv[i], "--settings") && i + 1 < argc) {
+            settings_file = argv[++i];
+            settings_file_set = true;
+        } else if (!std::strcmp(argv[i], "--bindings") && i + 1 < argc) {
+            bindings_file = argv[++i];
+            bindings_file_set = true;
+        } else if (!std::strcmp(argv[i], "--flash") && i + 1 < argc) {
+            flash_image = argv[++i];
+        } else if (!std::strcmp(argv[i], "--dump-flash") && i + 1 < argc) {
+            flash_dump = argv[++i];
+        } else if (!std::strcmp(argv[i], "--flash-persist")) {
+            flash_persist = true;
+        } else if (!std::strcmp(argv[i], "--vmu") && i + 1 < argc)
+            vmu = argv[++i];
+        else if (!std::strcmp(argv[i], "--dump-ta-frame") && i + 1 < argc)
+            dump_ta_frame = std::strtoull(argv[++i], nullptr, 0);
+        else if (!std::strcmp(argv[i], "--dump-ta-at-frame") && i + 1 < argc)
+            dump_ta_at_frame = std::strtoull(argv[++i], nullptr, 0);
+        else if (!std::strcmp(argv[i], "--press") && i + 1 < argc)
+            presses = argv[++i];
+        else if (!std::strcmp(argv[i], "--max-seconds") && i + 1 < argc)
+            max_seconds = std::strtoull(argv[++i], nullptr, 0);
+        else if (!std::strcmp(argv[i], "--smooth-present"))
+            smooth_present = true;
+        else if (!std::strcmp(argv[i], "--window"))
+            window_mode = true;
+        else if (!std::strcmp(argv[i], "--validation"))
+            validation = true;
+        else if (!std::strcmp(argv[i], "--unthrottled"))
+            unthrottled = true;
+        else if (!std::strcmp(argv[i], "--framebuffer-writeback"))
+            writeback = true;
+        else if (!std::strcmp(argv[i], "--fps"))
+            start_with_fps = true;
+        else if (!std::strcmp(argv[i], "--suggest-config") && i + 1 < argc)
+            suggest_config = argv[++i];
+        else if (!std::strcmp(argv[i], "--screenshot-at") && i + 1 < argc)
+            screenshot_at = std::strtoull(argv[++i], nullptr, 0);
+        else if (!std::strcmp(argv[i], "--capture-at") && i + 1 < argc)
+            capture_at = std::strtoull(argv[++i], nullptr, 0);
+        else if (!std::strcmp(argv[i], "--rtc-seed") && i + 1 < argc)
+            rtc_seed = std::strtoull(argv[++i], nullptr, 0);
+        else if (!std::strcmp(argv[i], "--write-hash") && i + 1 < argc)
+            write_hash = argv[++i];
+        else if (!std::strcmp(argv[i], "--write-log") && i + 1 < argc)
+            write_log = argv[++i];
+        else if (!std::strcmp(argv[i], "--mask-segment"))
+            mask_segment = true;
+        else if (!std::strcmp(argv[i], "--audio"))
+            audio = true;
+        else if (!std::strcmp(argv[i], "--no-audio"))
+            no_audio = true;
+        else if (!std::strcmp(argv[i], "--aica-profile"))
+            aica_profile = true;
+        else if (!std::strcmp(argv[i], "--replay"))
+            replay_all = true;
+        else if (!std::strcmp(argv[i], "--replay-self-check"))
+            replay_self_check = true;
+        else if (!std::strcmp(argv[i], "--replay-only") && i + 1 < argc)
+            replay_only = argv[++i];
+        else if (!std::strcmp(argv[i], "--write-log-range") && i + 1 < argc) {
+            const char* spec = argv[++i];
+            log_from = std::strtoull(spec, nullptr, 0);
+            if (const char* colon = std::strchr(spec, ':'))
+                log_count = std::strtoull(colon + 1, nullptr, 0);
+        } else if (!std::strcmp(argv[i], "--scale") && i + 1 < argc) {
+            scale = static_cast<unsigned>(std::strtoul(argv[++i], nullptr, 0));
+            scale_set = true;
+        }
+        else if (!std::strcmp(argv[i], "--help") || !std::strcmp(argv[i], "-h")) {
+            usage(argv[0], stdout);
+            return 0;
+        } else {
+            std::fprintf(stderr, "unknown option: %s\n\n", argv[i]);
+            usage(argv[0], stderr);
+            return 2;
+        }
+    }
+#ifdef DREAM_WITH_RENDERER
+#ifdef KOFXI_WINDOWS_UI
+    if (!settings_file_set && !config.empty()) settings_file = config;
+    else
+#endif
+    if (!settings_file_set) settings_file = default_settings_path();
+    dream::render::SystemSettings boot_settings = load_settings(settings_file);
+    // A/B switch for captures and one-off runs. The settings file keeps the persistent choice;
+    // these only override this launch. Both force nearest-neighbour in the host sampler, never a
+    // guest-code change.
+    if (const char* textures = std::getenv("KOFXI_TEXTURES")) {
+        if (std::strcmp(textures, "point") == 0) boot_settings.bilinear = false;
+        else if (std::strcmp(textures, "bilinear") == 0) boot_settings.bilinear = true;
+    }
+    if (std::getenv("KOFXI_POINT_TEXTURES")) boot_settings.bilinear = false;
+    apply_cheats_from_settings(boot_settings);
+    kofxi_runahead_set(boot_settings.run_ahead);
+    // GPU elegida en SYSTEM (equipos con dos GPU). La variable KOFXI_GPU, si existe, gana.
+    if (boot_settings.gpu != 0 && !std::getenv("KOFXI_GPU")) {
+        const char* gpu = boot_settings.gpu == 1 ? "integrada" : "dedicada";
+#ifdef _WIN32
+        _putenv_s("KOFXI_GPU", gpu);
+#else
+        setenv("KOFXI_GPU", gpu, 1);
+#endif
+    }
+    g_master_volume = std::min(boot_settings.master_volume, 10u);
+    // An explicit flag wins over the file: the file is for a player, the flag for a measurement.
+    if (!scale_set)
+        scale = boot_settings.scale;
+    if (!present_mode_set)
+        present_mode = present_mode_from(boot_settings.present);
+    if (!start_with_fps)
+        start_with_fps = boot_settings.show_fps;
+#else
+    (void)settings_file;
+    (void)settings_file_set;
+    (void)scale_set;
+    if (launch_menu) {
+        std::fprintf(stderr, "--launch-menu requires a renderer build and --window\n");
+        return 2;
+    }
+#endif
+    if (launch_menu && !window_mode) {
+        std::fprintf(stderr, "--launch-menu requires --window\n");
+        return 2;
+    }
+    const bool diagnostic_mode = std::getenv("KOFXI_VERSUS_SPEC") ||
+        std::getenv("KOFXI_ARCADE_CAPTURE_DIR") || std::getenv("KOFXI_ARCADE_REPLAY_INPUTS");
+    if (diagnostic_mode && launch_menu) {
+        std::fprintf(stderr, "--launch-menu cannot override a diagnostic scenario\n");
+        return 2;
+    }
+    if (config.empty()) {
+        std::fprintf(stderr, "--config is required\n");
+        return 2;
+    }
+    if (scale < 1 || scale > 4) {
+        std::fprintf(stderr, "--scale must be 1 to 4\n");
+        return 2;
+    }
+#ifndef DREAM_WITH_RENDERER
+    if (window_mode) {
+        std::fprintf(stderr,
+                     "this build has no renderer: configure with -DDREAM_RENDERER=ON and make sure "
+                     "Vulkan, SDL3 and glslc are found\n");
+        return 2;
+    }
+    (void)validation;
+    (void)unthrottled;
+    (void)writeback;
+#endif
+    dream::translator::GameConfig cfg;
+    std::string err;
+    if (!dream::translator::load_game_config(config, cfg, err)) {
+        std::fprintf(stderr, "%s\n", err.c_str());
+        return 2;
+    }
+    std::unique_ptr<dream::gdrom::Disc> disc;
+    if (cfg.disc_image) {
+        disc = dream::gdrom::open_disc(*cfg.disc_image, err);
+        if (!disc) {
+            std::fprintf(stderr, "disc: %s\n", err.c_str());
+            return 2;
+        }
+    }
+    std::ifstream in(cfg.binary_path, std::ios::binary);
+    if (!in) {
+        std::fprintf(stderr, "cannot read %s\n", cfg.binary_path.string().c_str());
+        return 2;
+    }
+    std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+
+    dream::System sys;
+    dream::hle::Bios bios(sys);
+    bios.attach_disc(disc.get());
+    // Keep an explicit Atomiswave SRAM image across Dreamcast BIOS initialisation.
+    // Flycast SRAM can lack a Dreamcast factory header while holding valid KOF XI records.
+    std::vector<char> supplied_flash;
+    // En red los dos lados tienen que arrancar con la misma flash de consola: la de la carpeta de la
+    // sesion (KOFXI_SAVE_DIR, la copia del anfitrion), sin importar que --flash traiga la linea de
+    // ordenes, y nunca se escribe de vuelta (ni --flash-persist ni --dump-flash).
+    if (const char* net = std::getenv("KOFXI_NET"); net && *net) {
+        flash_persist = false;
+        flash_dump.clear();
+        if (const char* dir = std::getenv("KOFXI_SAVE_DIR"); dir && *dir) {
+            const std::string session_flash = std::string(dir) + "/console.bin";
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(session_flash, ec)) flash_image = session_flash;
+        }
+        std::fprintf(stderr, "kofxi red: flash de consola %s\n",
+                     flash_image.empty() ? "(ninguna)" : flash_image.c_str());
+#ifdef _WIN32
+        _putenv_s("KOFXI_NET_FLASH", flash_image.empty() ? "(ninguna)" : flash_image.c_str());
+#else
+        setenv("KOFXI_NET_FLASH", flash_image.empty() ? "(ninguna)" : flash_image.c_str(), 1);
+#endif
+    }
+    if (!flash_image.empty()) {
+        std::ifstream f(flash_image, std::ios::binary);
+        supplied_flash.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+        if (f.bad() || supplied_flash.size() != dream::hle::Flash::kSize) {
+            std::fprintf(stderr, "--flash %s: expected %u bytes, got %zu\n", flash_image.c_str(),
+                         dream::hle::Flash::kSize, supplied_flash.size());
+            return 2;
+        }
+        std::memcpy(sys.memory.flash(), supplied_flash.data(), supplied_flash.size());
+        std::printf("flash: loaded %s\n", flash_image.c_str());
+    }
+    // The console's locale, before setup_boot() installs and may synthesise a flash. The disc's
+    // region is the only evidence here of which console the title was sold for, and a title that
+    // reads the factory partition should not be told it is running on a Japanese machine because
+    // that happened to be the hardcoded default.
+    const auto region = dream::hle::region_from_name(cfg.region);
+    bios.set_locale(dream::hle::Language::English, region, dream::hle::broadcast_for(region));
+    sys.install();
+    bios.setup_boot(cfg.entry);
+    if (!supplied_flash.empty())
+        std::memcpy(sys.memory.flash(), supplied_flash.data(), supplied_flash.size());
+    const std::vector<std::uint8_t> ipbin(sys.memory.ram() + 0x8000, sys.memory.ram() + 0x10000);
+    std::memcpy(sys.memory.ram() + (cfg.load_address & (dream::mem::DcMemory::kRamSize - 1)),
+                bytes.data(), bytes.size());
+    // PowerVR core: register block and TA FIFO (headless: lists are parsed and counted, nothing
+    // drawn).
+    dream::pvr::Core pvr(sys.sched, sys.holly, sys.spg, sys.memory);
+    sys.memory.map_mmio(dream::pvr::Core::kRegBase, dream::pvr::Core::kRegEnd, &pvr);
+    sys.memory.map_mmio(dream::pvr::Core::kFifoBase, dream::pvr::Core::kFifoEnd, &pvr);
+    // The hook fires before the chunk is parsed, so `ta.chunks` is still zero when the stop
+    // throws; the success check below has to read this flag rather than the counter.
+    bool reached_ta = false;
+    if (stop_on_ta)
+        pvr.on_first_ta_data = [&] {
+            reached_ta = true;
+            throw StopRun{"first TA FIFO data"};
+        };
+    // --dump-ta: capture one render's parameter stream for the renderer's tests. By default the
+    // first substantial one is taken, since the earliest renders are often near-empty.
+    if (!dump_ta.empty() || dump_ta_at_frame) {
+        std::uint64_t seen = 0;
+        bool vram_written = false;
+        // A one-shot capture has to stop capturing, not merely forget where to write. Clearing
+        // dump_ta alone left every later render falling through to the numbered branch below with
+        // an empty stem, which writes ".000", ".001" and so on into the working directory: 64
+        // hidden files for asking for one.
+        bool one_shot_done = false;
+        pvr.on_render = [&, seen, vram_written,
+                         one_shot_done](const std::vector<std::uint32_t>& stream) mutable {
+            if (one_shot_done)
+                return;
+            ++seen;
+            // The "substantial" filter skips the near-empty renders a boot starts with, but a
+            // caller who names a render by number means that one: a simple screen can be small,
+            // and silently declining to capture it looks like the render never happened.
+            const bool substantial = stream.size() > 8 * 64;
+            if (!substantial && !dump_ta_frame && !dump_ta_at_frame)
+                return;
+            if (dump_ta_at_frame && sys.spg.frames() < dump_ta_at_frame)
+                return;
+            // --dump-ta-frame N captures that render alone; without it the first sixteen
+            // substantial renders are written as FILE.000, FILE.001 and so on, so a bring-up can
+            // look for the one that holds the scene.
+            char name[512];
+            if (dump_ta_at_frame) {
+                std::snprintf(name, sizeof name, "%s", dump_ta.c_str());
+            } else if (dump_ta_frame) {
+                if (seen != dump_ta_frame)
+                    return;
+                std::snprintf(name, sizeof name, "%s", dump_ta.c_str());
+            } else {
+                static unsigned written = 0;
+                if (written >= 64)
+                    return;
+                std::snprintf(name, sizeof name, "%s.%03u", dump_ta.c_str(), written++);
+            }
+            if (FILE* f = std::fopen(name, "wb")) {
+                std::fwrite(stream.data(), 4, stream.size(), f);
+                std::fclose(f);
+                // The frame number as well as the render index: a visual fault is noticed at a
+                // moment in the run, and without it there is no way to say which capture is the
+                // screen being looked at.
+                std::printf(
+                    "wrote %s: render %llu at frame %llu, %zu parameter words (%zu chunks)\n", name,
+                    static_cast<unsigned long long>(seen),
+                    static_cast<unsigned long long>(sys.spg.frames()), stream.size(),
+                    stream.size() / 8);
+            }
+            // Video memory belongs to the same moment as the display list: a texture a capture
+            // refers to may be overwritten seconds later, and a dump taken at the end of the run
+            // then decodes as noise. Written beside the first capture.
+            if (!dump_vram.empty() && !vram_written) {
+                vram_written = true;
+                const std::string vpath = std::string(name) + ".vram";
+                if (FILE* f = std::fopen(vpath.c_str(), "wb")) {
+                    std::fwrite(sys.memory.vram(), 1, dream::mem::DcMemory::kVramSize, f);
+                    std::fclose(f);
+                }
+                if (FILE* f = std::fopen((vpath + ".regs").c_str(), "wb")) {
+                    for (std::uint32_t off = 0; off < 0x2000; off += 4) {
+                        const std::uint32_t word = pvr.reg(off);
+                        std::fwrite(&word, 4, 1, f);
+                    }
+                    std::fclose(f);
+                }
+                std::printf("wrote %s: video memory as it was for that render\n", vpath.c_str());
+            }
+            if (dump_ta_frame || dump_ta_at_frame)
+                one_shot_done = true;
+        };
+    }
+    // SH-4 DMAC and the Holly system block: channel-2 DMA is how Kamui submits display lists and
+    // textures. The other system-bus DMA blocks (G1 at 0x005F7400, G2 at 0x005F7800, PVR DMA at
+    // 0x005F7C00) are stored registers until WP2.5 (AICA DMA) needs them.
+    dream::sh4::Dmac dmac(sys.memory);
+    dream::holly::SysBlock sysblock(dmac, sys.holly, sys.memory, pvr);
+    sys.memory.map_p4(dream::sh4::Dmac::kBase, dream::sh4::Dmac::kEnd, &dmac);
+    sys.memory.map_mmio(dream::holly::SysBlock::kBase, dream::holly::SysBlock::kEnd, &sysblock);
+    // Guardar la flash: --dump-flash manda; si no, --flash-persist la devuelve al archivo cargado.
+    save_flash = [&] {
+        const std::string target = !flash_dump.empty() ? flash_dump : (flash_persist ? flash_image : std::string());
+        if (target.empty()) return;
+        std::ofstream o(target, std::ios::binary);
+        o.write(reinterpret_cast<const char*>(sys.memory.flash()), dream::hle::Flash::kSize);
+        std::fprintf(stderr, "kofxi flash: guardada en %s\n", target.c_str());
+    };
+    kofxi::set_before_restart(save_flash);
+    // El juego pide un reinicio del sistema escribiendo la clave en SB_SFRES (sale del test menu, BACKUP
+    // CLEAR...). Sin este gancho se ignoraba y la pantalla se quedaba colgada esperando.
+    sysblock.on_soft_reset = [&sys] {
+        std::fprintf(stderr, "kofxi: el juego pidio un reinicio del sistema (SB_SFRES); reiniciando\n");
+        if (!kofxi::restart_game(sys.spg.frames()))
+            std::fprintf(stderr, "kofxi: no se pudo reiniciar; el juego sigue en espera\n");
+    };
+    dream::holly::G2Dma g2(sys.sched, sys.holly, sys.memory);
+    kofxi_register_devices(sys);  // KOF XI: AW cartridge + G1 GD-DMA, mapped before the G1 stub
+    dream::mem::RegisterFile g1(0x005F7400u, 0x100 / 4), pvrdma(0x005F7C00u, 0x100 / 4),
+        dma_triggers(0x005F6940u, 0x20 / 4);
+    sys.memory.map_mmio(0x005F6940u, 0x005F6960u, &dma_triggers);  // SB_PDTNRM .. SB_G2DTEXT
+    if (!std::getenv("DREAM_NO_G1_STUB"))  // unset the stub to see the G1 registers a title touches
+        sys.memory.map_mmio(0x005F7400u, 0x005F7500u, &g1);
+    sys.memory.map_mmio(dream::holly::G2Dma::kBase, dream::holly::G2Dma::kEnd, &g2);
+    sys.memory.map_mmio(0x005F7C00u, 0x005F7D00u, &pvrdma);
+    // On-chip modules the startup code programs but the runtime does not model yet: stored so the
+    // writes neither fault nor abort (BSC, UBC, CPG/WDT, on-chip RTC), plus the serial port and
+    // the cache address/data arrays, which cache-maintenance loops write.
+    dream::mem::RegisterFile bsc(0xFF800000u, 0x50 / 4), ubc(0xFF200000u, 0x24 / 4),
+        cpg(0xFFC00000u, 0x10 / 4), rtc(0xFFC80000u, 0x40 / 4);
+    dream::mem::NullRegion cache_arrays;
+    SerialCapture scif;
+    sys.memory.map_p4(0xF0000000u, 0xF8000000u, &cache_arrays);
+    sys.memory.map_p4(0xFF800000u, 0xFF800050u, &bsc);
+    sys.memory.map_p4(0xFF200000u, 0xFF200024u, &ubc);
+    sys.memory.map_p4(0xFFC00000u, 0xFFC00010u, &cpg);
+    sys.memory.map_p4(0xFFC80000u, 0xFFC80040u, &rtc);
+    sys.memory.map_p4(0xFFE80000u, 0xFFE80028u, &scif);
+    // Maple bus with a standard controller in port A (no buttons pressed); VBlank-triggered
+    // transfers come from the SPG.
+    dream::maple::Bus maple(sys.sched, sys.holly, sys.memory);
+    auto pad = std::make_unique<dream::maple::Controller>();
+    dream::maple::Controller* pad_ptr = pad.get();
+    // A memory card in the controller's first expansion slot, where the hardware puts one.
+    dream::maple::MemoryCard* card_ptr = nullptr;
+    if (!vmu.empty()) {
+        auto card = std::make_unique<dream::maple::MemoryCard>();
+        switch (card->load(vmu)) {
+            case dream::maple::CardStatus::Ok:
+                std::printf("memory card %s: %s\n", vmu.c_str(),
+                            card->formatted() ? "formatted" : "present but not formatted");
+                break;
+            case dream::maple::CardStatus::Missing:
+                // Made only when nothing is there. Titles do not all offer to format a blank card
+                // -- Crazy Taxi reads the system block, finds no marker and simply refuses to save
+                // -- so an empty file would be no better than none.
+                if (no_create_vmu) {
+                    std::fprintf(stderr,
+                                 "no memory card at %s (drop --no-create-vmu to make one)\n",
+                                 vmu.c_str());
+                    return 2;
+                }
+                card->format();
+                if (!card->save_as(vmu)) {
+                    std::fprintf(stderr, "cannot create a memory card at %s\n", vmu.c_str());
+                    return 2;
+                }
+                std::printf("memory card %s: created, formatted and empty\n", vmu.c_str());
+                break;
+            case dream::maple::CardStatus::WrongSize:
+                // Never overwritten. save() rewrites the whole 128 KB after every block write, so
+                // adopting a file that is not a card destroys it the moment the title saves.
+                std::fprintf(stderr,
+                             "%s is not a memory card image: a card is exactly %zu bytes.\n"
+                             "Refusing to touch it. Point --vmu at a card, or at a path that does "
+                             "not exist yet and one will be made.\n",
+                             vmu.c_str(), dream::maple::MemoryCard::kImageSize);
+                return 2;
+            case dream::maple::CardStatus::Unreadable:
+                std::fprintf(stderr, "cannot read the memory card image %s\n", vmu.c_str());
+                return 2;
+        }
+        card_ptr = card.get();
+        maple.attach_expansion(0, 0, std::move(card));
+    }
+    kofxi_attach_input(sys, maple, std::move(pad));  // KOF XI: AW pads + board registers
+    sys.memory.map_mmio(dream::maple::Bus::kBase, dream::maple::Bus::kEnd, &maple);
+    // Scripted controller presses (--press start@120,a@300): each is held for 8 frames.
+    std::vector<std::pair<std::uint64_t, std::uint16_t>> scripted;
+    {
+        static const struct {
+            const char* name;
+            std::uint16_t bit;
+        } kNames[] = {{"c", dream::maple::kC},       {"b", dream::maple::kB},
+                      {"a", dream::maple::kA},       {"start", dream::maple::kStart},
+                      {"up", dream::maple::kUp},     {"down", dream::maple::kDown},
+                      {"left", dream::maple::kLeft}, {"right", dream::maple::kRight},
+                      {"z", dream::maple::kZ},       {"y", dream::maple::kY},
+                      {"x", dream::maple::kX},       {"lp", dream::maple::kA},
+                      {"hp", dream::maple::kB},      {"blowback", dream::maple::kC},
+                      {"lk", dream::maple::kX},      {"hk", dream::maple::kY},
+                      {"coin", dream::maple::kD},
+                      {"service", 1u << 12},         {"test", 1u << 13}};  // KOF XI: nombres canonicos
+        std::string rest = presses;
+        while (!rest.empty()) {
+            const std::size_t comma = rest.find(',');
+            std::string one = rest.substr(0, comma);
+            rest = comma == std::string::npos ? std::string() : rest.substr(comma + 1);
+            const std::size_t at = one.find('@');
+            if (at == std::string::npos)
+                continue;
+            const std::string name = one.substr(0, at);
+            const std::uint64_t frame = std::strtoull(one.c_str() + at + 1, nullptr, 0);
+            for (const auto& n : kNames)
+                if (name == n.name)
+                    scripted.push_back({frame, n.bit});
+        }
+    }
+    if (kofxi_versus_active()) {
+        auto previous = std::move(pvr.on_render);
+        pvr.on_render = [&, previous](const std::vector<std::uint32_t>& stream) {
+            if (previous) previous(stream);
+            kofxi_versus_capture(sys, stream, pvr.reg_block());
+        };
+    }
+    sys.spg.on_vblank_out = [&] {
+        const bool resim = kofxi_rollback_resimulating();
+        if (!resim) {  // el CSV de tiempos muestra cuadros reales, con el costo del rollback incluido
+            kofxi_host_sample_frame(sys.spg.frames());
+            kofxi_host_frame_time(sys.spg.frames(), sys.ctx.cycles);
+        }
+        kofxi_state_hash_vblank(sys);
+        kofxi_direct_entry_vblank(sys);
+        // La página CHEATS escribe aquí, al final del frame, sin añadir eventos al scheduler.
+        kofxi::apply_cheats(sys);
+        if (kofxi_versus_active()) {
+            bool stop = kofxi_versus_tick(sys, pad_ptr->state);
+            if (stop) throw StopRun{"versus scenario ended"};
+        }
+        if (!kofxi_versus_active() && !scripted.empty()) {
+            const std::uint64_t f = sys.spg.frames();
+            std::uint16_t held = 0;
+            for (const auto& [start, bit] : scripted)
+                if (f >= start && f < start + 8)
+                    held |= bit;
+            pad_ptr->state.buttons = static_cast<std::uint16_t>(0xFFFFu & ~held);
+        }
+        maple.vblank();
+    };
+#ifdef DREAM_WITH_RENDERER
+    // --window: the renderer, the offscreen target and the window, hung off the same two hooks the
+    // headless run uses. Both hooks may already be taken (--dump-ta captures renders, the scripted
+    // presses run at vblank), so each is chained rather than replaced.
+    std::unique_ptr<Live>& live = keep.live;
+    struct LiveDetach {
+        std::unique_ptr<Live>& l;
+        ~LiveDetach() { if (l) l->detach(); }
+    } live_detach{live};
+    const bool reuse_window = window_mode && live != nullptr;
+    if (reuse_window) {
+        live->rebind(sys.memory, pvr);
+        live->settings_dirty = false;
+        live->system.close();  // el menu que pidio el reinicio no debe quedar abierto sobre el juego nuevo
+        std::printf("window: reiniciando el juego en la misma ventana\n");
+    }
+    if (window_mode) {
+      if (!reuse_window) {  // primera sesion: se crea la ventana; al reiniciar el juego se reutiliza
+        live = std::make_unique<Live>(sys.memory, pvr);
+#ifdef KOFXI_WINDOWS_UI
+        live->display_profile = std::filesystem::u8path(config);
+        live->display = kofxi::desktop::read_display(live->display_profile);
+        // OVERLAY del menu SYSTEM: si ya se guardo, manda sobre mostrar_overlay del perfil.
+        if (boot_settings.overlay_set) live->display.overlay_enabled = boot_settings.overlay;
+        boot_settings.overlay = live->display.overlay_enabled;
+#endif
+        live->writeback = writeback;
+        live->show_fps = start_with_fps;
+#ifdef DREAM_WITH_RENDERER
+        live->settings = boot_settings;
+        live->settings_path = settings_file;
+        live->applied_present = boot_settings.present;
+#endif
+        live->shot_presented = shot_presented;
+        live->window.set_present_mode(present_mode);
+        live->screenshot_at = screenshot_at;
+        live->capture_at = capture_at;
+        // The window names the title being run. The config is the only place that name is written
+        // down for a human, and a config without one still gets a window with a name on it.
+        if (!live->start(
+                scale, validation, smooth_present,
+                cfg.title.empty() ? std::string("Dream Recomp") : cfg.title + " - Dream Recomp")) {
+            std::fprintf(stderr, "window: %s\n", live->error.c_str());
+            return 2;
+        }
+        // After the window, because resolving a binding's name to a code needs SDL initialised.
+        live->bindings_path =
+            bindings_file_set ? bindings_file :
+#ifdef KOFXI_WINDOWS_UI
+            config;
+#else
+            dream::render::vk::default_bindings_path();
+#endif
+        live->load_bindings();
+        // Stop before the first guest instruction. A launcher is not a savestate and does not
+        // write a guessed scene PC. Timed diagnostic runs never open it implicitly.
+        if (launch_menu) {
+            live->pixels.assign(640 * 480, 0xFF202020u);
+            live->shown.width = 640;
+            live->shown.height = 480;
+            live->have_frame = true;
+            live->system.open(live->settings, true);
+            live->window.set_escape_quits(false);
+            // Test hook: a scripted walk over the launcher, so the menu can be exercised without a
+            // physical keyboard. Syntax: "down@1,right@2,enter@4", one step per presented frame.
+            struct MenuStep { unsigned at; std::string action; };
+            std::vector<MenuStep> menu_script;
+            if (const char* script = std::getenv("KOFXI_MENU_SCRIPT")) {
+                std::string rest = script;
+                while (!rest.empty()) {
+                    const auto comma = rest.find(',');
+                    const std::string one = rest.substr(0, comma);
+                    rest = comma == std::string::npos ? std::string() : rest.substr(comma + 1);
+                    const auto at = one.find('@');
+                    if (at == std::string::npos)
+                        continue;
+                    const std::string action = one.substr(0, at);
+                    const auto step = static_cast<unsigned>(
+                        std::strtoul(one.c_str() + at + 1, nullptr, 0));
+                    menu_script.push_back({step, action});
+                }
+            }
+            try {
+                unsigned step = 0;
+                while (live->system.is_open()) {
+                    for (const auto& entry : menu_script) {
+                        if (entry.at != step)
+                            continue;
+                        const std::string& action = entry.action;
+                        if (action == "up") live->system.move(-1);
+                        else if (action == "down") live->system.move(1);
+                        else if (action == "left") live->apply_display_action(live->system.adjust(-1));
+                        else if (action == "right") live->apply_display_action(live->system.adjust(1));
+                        else if (action == "enter" || action == "start") {
+                            const auto result = live->system.activate();
+                            live->apply_display_action(result);
+                            if (result == dream::render::SystemMenu::Action::Controllers) {
+                                live->open_menu();
+                            } else if (result == dream::render::SystemMenu::Action::Launch) {
+                                live->settings = live->system.settings();
+                                live->settings_dirty = true;
+                                live->save_settings_if_dirty();
+                                live->system.close();
+                            } else if (result == dream::render::SystemMenu::Action::Close) {
+                                live->system.close();
+                            } else if (result == dream::render::SystemMenu::Action::Exit) {
+                                return 0;
+                            }
+                        }
+                    }
+                    if (!live->present(0, 0)) return 0;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(8));
+                    ++step;
+                }
+            } catch (const StopRun&) { return 0; }
+        }
+      }  // !reuse_window
+#ifdef KOFXI_WINDOWS_UI
+        std::printf("F2 / Select+RB: Controllers, System, Cheats. Select: ficha. F11 / Alt+Enter: pantalla completa.\n");
+#else
+        std::printf("F2 opens the main menu: Controllers, System, Cheats\n");
+#endif
+        auto previous_render = std::move(pvr.on_render);
+        pvr.on_render = [&live, &pvr, previous_render](const std::vector<std::uint32_t>& stream) {
+            if (previous_render)
+                previous_render(stream);
+            kofxi_lagtest_render(stream, pvr.reg_block());
+            const int ra = kofxi_runahead_render_mode();
+            if (ra < 0 ? !kofxi_rollback_resimulating() : ra > 0) live->render(stream);
+        };
+        // Real time, so the title runs at the speed it was written for. The guest clock is the
+        // reference: sleep only while ahead of it, never speed anything up to catch up, because a
+        // frame that took too long is gone and pretending otherwise makes the audio stutter.
+        const auto started = std::chrono::steady_clock::now();
+        // Wall-clock time the guest was stopped for, which the pacing below owes back. Without it
+        // the run would sprint to catch up the moment the binding screen closed.
+        // Va DENTRO de la lambda (captura por valor, mutable): antes se capturaba por referencia una
+        // variable de este bloque, que termina antes de que el juego corra. La lambda leia y escribia
+        // un hueco de la pila que despues ocupa el audio (Sink): escribia sobre su primer campo y, al
+        // cambiar ese campo en la base 9, leia un valor enorme y dejaba de esperar entre cuadros
+        // (2.7x en una pantalla de 165 Hz).
+        auto paused_for = std::chrono::steady_clock::duration::zero();
+        // Mientras la red espera (conectando o al rival), la ventana sigue presentando y atendiendo
+        // eventos; cerrarla termina la corrida como siempre.
+        kofxi_net_set_host_wait([&live, &sys]() {
+            if (!live->present(sys.spg.frames(), sys.ctx.cycles))
+                throw StopRun{"the window was closed"};
+        });
+        auto previous_vblank = std::move(sys.spg.on_vblank_out);
+        sys.spg.on_vblank_out = [&, previous_vblank, started, paused_for]() mutable {
+            // Re-simulacion del rollback: solo lo que afecta al juego (guion de botones, trucos,
+            // maple), sin esperar, presentar ni leer los controles en vivo.
+            if (kofxi_rollback_resimulating()) {
+                if (previous_vblank) previous_vblank();
+                // Run-ahead: el ultimo cuadro adelantado se presenta aqui (es lo que se ve).
+                if (kofxi_runahead_take_present()) live->present_draw(sys.spg.frames());
+                return;
+            }
+            // Run-ahead: el cuadro real no se presenta (la imagen sale de la rafaga adelantada, despues de
+            // leer los controles); se espera el ritmo y se leen los controles igual que en LOW.
+            const bool run_ahead = kofxi_runahead_active() && !unthrottled;
+            // Baja latencia (fase 9.5): el cuadro que el juego acaba de terminar se muestra ya, no despues
+            // de la espera del ritmo; asi la imagen sale unos 10 ms antes. Los controles se leen despues
+            // de la espera, justo antes del cuadro siguiente, como antes.
+            const bool low_latency = (live->settings.low_latency || run_ahead) && !unthrottled;
+            if (low_latency && !run_ahead)
+                live->present_draw(sys.spg.frames());
+            // Red: si vamos adelantados al rival, GekkoNet pide cuadros algo mas largos.
+            if (const long long debt = kofxi_net_take_pace_debt_ns(); debt > 0)
+                paused_for += std::chrono::nanoseconds(debt);
+            // Wait before polling SDL, so the next guest frame receives fresh input.
+            if (!unthrottled) {
+                const auto guest =
+                    std::chrono::duration<double>(static_cast<double>(sys.ctx.cycles) / 200e6);
+                const auto target =
+                    started + paused_for +
+                    std::chrono::duration_cast<std::chrono::steady_clock::duration>(guest);
+                const auto now = std::chrono::steady_clock::now();
+                // Red: el arranque hasta la seleccion va a toda velocidad; el ritmo se rehace en cada
+                // cuadro para que, al terminar, no quede adelantado y se ponga a esperar.
+                if (kofxi_net_fast_forward()) {
+                    paused_for += now - target;
+                } else
+                // A long host stall (first shader creation, a debugger, a blocking read) leaves the
+                // guest behind its own clock. Sleeping cannot fix that, and running flat out to
+                // catch up produces frames and audio samples in a burst the device cannot consume:
+                // measured, a 1 s startup stall led to 38 400 dropped audio samples. Accept the
+                // lost time and rebase the pace from now instead. Short overshoots still sleep.
+                if (now > target + std::chrono::milliseconds(100)) {
+                    paused_for += now - target;
+                } else if (target > now && target - now < std::chrono::seconds(1)) {
+                    std::this_thread::sleep_for(target - now);
+                } else if (target > now) {
+                    // El reloj del juego salto hacia adelante (se cargo el estado de arranque de la
+                    // red: ~50 s de juego en un instante). Antes no se esperaba nunca y el juego
+                    // corria sin freno; el anfitrion quedaba 8 cuadros adelantado y esperando al
+                    // rival todo el rato (etapa 3h). Se rehace el ritmo desde ahora.
+                    paused_for -= target - now;
+                }
+                // Run-ahead: trabajo de este cuadro (rafaga + cuadro real + ventana), desde que termino la
+                // espera anterior hasta antes de esta. Mide si el PC alcanza sin confundir un tiron
+                // suelto con falta de potencia (6d: un solo tiron bajaba el nivel).
+                // (sin run-ahead tambien se mide: queda como referencia en el resumen final)
+                static std::chrono::steady_clock::time_point ra_wake{};
+                if (ra_wake != std::chrono::steady_clock::time_point{})
+                    kofxi_runahead_tick(std::chrono::duration<double, std::milli>(now - ra_wake).count());
+                ra_wake = std::chrono::steady_clock::now();
+            }
+            if (!(low_latency ? live->present_poll(sys.spg.frames(), sys.ctx.cycles)
+                              : live->present(sys.spg.frames(), sys.ctx.cycles)))
+                throw StopRun{"the window was closed"};
+            // The binding screen stops the guest rather than drawing over a running one: nobody
+            // rebinds a control mid-corner, and a control being captured cannot also be played.
+            // The window keeps presenting, so the screen still draws and still answers the player.
+            // En red el juego no se pausa (el otro lado quedaria esperando): el menu se dibuja
+            // encima y la entrada local queda suelta mientras esta abierto (mas abajo).
+            KofxiNetStatus net_now;
+            const bool net_running = kofxi_net_status(net_now);
+            if (net_running) kofxi_net_host_flags((live->menu.is_open() || live->system.is_open()) ? 4u : 0u);
+            if (!net_running && (live->menu.is_open() || live->system.is_open())) {
+                const auto paused_at = std::chrono::steady_clock::now();
+                while (live->menu.is_open() || live->system.is_open()) {
+                    if (!live->present(sys.spg.frames(), sys.ctx.cycles))
+                        throw StopRun{"the window was closed"};
+                    // Enough to keep the screen responsive without spinning a core on a still
+                    // picture; the guest clock is not advancing, so there is nothing to keep up
+                    // with.
+                    std::this_thread::sleep_for(std::chrono::milliseconds(8));
+                }
+                paused_for += std::chrono::steady_clock::now() - paused_at;
+            }
+            // Scripted presses win while they are held, so --press still works with a window open.
+            dream::maple::ControllerState player2;
+            live->read_controls(player2, 1);
+            kofxi_set_p2_live_input(player2.buttons);
+            if (kofxi_versus_active() && kofxi_versus_interactive()) {
+                dream::maple::ControllerState manual;
+                live->read_controls(manual);
+                kofxi_versus_manual(manual.buttons, player2.buttons);
+                if (kofxi_versus_arcade_capture())
+                    kofxi_versus_arcade_controls(manual, player2.buttons);
+            }
+            // Capture/tick after collecting manual controls: recordings must consume this
+            // frame's input rather than retaining the preceding frame's controls.
+            if (previous_vblank)
+                previous_vblank();
+            if (!kofxi_versus_active() &&
+                (scripted.empty() || pad_ptr->state.buttons == 0xFFFFu))
+                live->read_controls(pad_ptr->state);
+            if (net_running && (live->menu.is_open() || live->system.is_open()))
+                pad_ptr->state.buttons = 0xFFFFu;
+            live->mark_frame_input();
+
+        };
+    }
+#endif
+    // Real-time clock: the host date at start, then one tick per guest second.
+    if (!diagnostic_mode) std::puts("launch: original arcade game");
+    // AICA control block with the ARM7 that runs the title's sound driver from sound RAM
+    // (WP2.5; no sound generation yet).
+    dream::aica::Aica aica(sys.sched, sys.holly, sys.memory);
+    aica.host_timing_enabled = std::getenv("DREAM_HOST_PROFILE") != nullptr;
+    sys.memory.map_mmio(dream::aica::Aica::kRegBase, dream::aica::Aica::kRegEnd, &aica);
+#ifdef DREAM_WITH_AUDIO
+    const bool want_audio = !no_audio && (audio || window_mode);
+#else
+    const bool want_audio = false;
+#endif
+    // ARM7 program-counter profiling is opt-in: updating a hash table on every 44.1 kHz tick
+    // adds measurable host work to every normal run.
+    std::unordered_map<std::uint32_t, std::uint64_t> arm_pcs;
+    std::vector<std::int16_t> pcm;  // interleaved L/R
+#ifdef DREAM_WITH_AUDIO
+    // Playback follows the window by default: a run with a picture should have sound, and a
+    // headless run is usually being measured, where a device consuming at its own rate would pace
+    // the guest rather than the other way round.
+    dream::audio::Sink sink;
+    if (want_audio) {
+        if (sink.open()) {
+            std::printf("audio: playing through the default device\n");
+            g_live_sink = &sink;
+            kofxi_watch_start(&sink.guard, "guarda del audio");
+        }
+        else
+            std::fprintf(stderr, "audio: %s\n", sink.error().c_str());
+    }
+#else
+    // Asking for sound from a build that cannot make any should say so, but it is not worth
+    // refusing the run over: --window implies audio, and a build without SDL3 should still show a
+    // picture. --wav still records what the mixer produced.
+    if (audio && !no_audio)
+        std::fprintf(stderr,
+                     "audio: this build has no playback (SDL3 was not found); --wav still records "
+                     "the mixer's output\n");
+    (void)no_audio;
+#endif
+    if (aica_profile || want_audio || !wav.empty())
+        aica.on_sample = [&](std::int16_t l, std::int16_t r) {
+            if (kofxi_rollback_resimulating())
+                return;  // el audio de los cuadros re-simulados ya sono la primera vez
+            // Red: el arranque hasta la seleccion va a toda velocidad y solo dibuja 1 de cada 20 cuadros;
+            // el audio de esos cuadros sueltos llegaba a pedazos (unos 25 cortes al llegar a la
+            // seleccion en el primer arranque, pruebas 4h). Mudo hasta que empieza la partida.
+            // (fase 9.5: tambien hasta que la sesion queda alineada al inicio)
+            if (kofxi_net_audio_muted())
+                return;
+            if (aica_profile)
+                ++arm_pcs[aica.arm.next_pc()];
+#ifdef DREAM_WITH_AUDIO
+            if (want_audio) {
+                // Volumen general del host (menu SYSTEM): curva cuadratica, 10 = sin cambio, 0 = mudo.
+                const int gain = g_host_muted ? 0 : static_cast<int>(g_master_volume * g_master_volume);
+                sink.push(static_cast<std::int16_t>(l * gain / 100),
+                          static_cast<std::int16_t>(r * gain / 100));
+            }
+#endif
+            if (!wav.empty() && pcm.size() < 44100u * 2u * 600u) {  // cap at ten minutes
+                pcm.push_back(l);
+                pcm.push_back(r);
+            }
+        };
+    // The console's clock. Seeded from the host clock so a title shows the right date, but that
+    // makes two runs of the same build diverge, and a run that cannot be repeated cannot be
+    // compared against another. --rtc-seed fixes it.
+    dream::aica::Rtc aica_rtc((rtc_seed ? static_cast<std::uint32_t>(rtc_seed)
+                                        : static_cast<std::uint32_t>(std::time(nullptr))) +
+                              dream::aica::Rtc::kUnixEpochOffset);
+    sys.memory.map_mmio(dream::aica::Rtc::kBase, dream::aica::Rtc::kEnd, &aica_rtc);
+    int rtc_tick = -1;
+    rtc_tick = sys.sched.add("rtc", [&](std::uint64_t, std::uint64_t) {
+        aica_rtc.tick();
+        sys.sched.request(rtc_tick, 200'000'000ull);
+    });
+    sys.sched.request(rtc_tick, 200'000'000ull);
+    // Frame and time limits, checked once per scanline.
+    int tick = -1;
+    const std::uint64_t period = sys.spg.line_cycles();
+    // The first access to an address that is not in the memory map is the moment a run started
+    // going wrong: everything after it is the guest following garbage. The fault log counts them
+    // but records neither when nor from where, so the watchdog catches the transition and reports
+    // the frame and the call site. DREAM_STOP_ON_UNMAPPED=1 stops there instead of carrying on,
+    // which is what makes the cause reachable rather than the 220-millionth symptom.
+    const bool stop_on_unmapped = std::getenv("DREAM_STOP_ON_UNMAPPED") != nullptr;
+    bool unmapped_reported = false;
+    if (stop_on_unmapped) {
+        sys.memory.on_unmapped = [&](std::uint32_t addr, unsigned size, bool write) {
+            if (unmapped_reported)
+                return;
+            unmapped_reported = true;
+            std::fprintf(stderr,
+                         "unmapped %s%u of 0x%08x at frame %llu: pc 0x%08x pr 0x%08x r15 0x%08x\n",
+                         write ? "write" : "read", size * 8, addr,
+                         static_cast<unsigned long long>(sys.spg.frames()), sys.ctx.pc, sys.ctx.pr,
+                         sys.ctx.r[15]);
+            for (unsigned i = 0; i < 16; i += 4)
+                std::fprintf(stderr, "  r%-2u %08x  r%-2u %08x  r%-2u %08x  r%-2u %08x\n", i,
+                             sys.ctx.r[i], i + 1, sys.ctx.r[i + 1], i + 2, sys.ctx.r[i + 2], i + 3,
+                             sys.ctx.r[i + 3]);
+            print_guest_backtrace();
+            throw StopRun{"first unmapped memory access"};
+        };
+    }
+    // --write-hash: one line per frame, so two runs can be lined up against each other. The first
+    // line that differs is the frame a divergence began, which is usually long before the run
+    // visibly fails.
+    FILE* hash_file = nullptr;
+    std::uint64_t hashed_frame = ~0ull;
+    if (!write_hash.empty()) {
+        hash_file = std::fopen(write_hash.c_str(), "w");
+        if (!hash_file) {
+            std::fprintf(stderr, "cannot write %s\n", write_hash.c_str());
+            return 2;
+        }
+        sys.memory.hash_writes = true;
+        sys.memory.hash_mask_segment = mask_segment;
+        std::fprintf(hash_file, "# frame cycles hash writes\n");
+    }
+    FILE* log_file = nullptr;
+    if (!write_log.empty()) {
+        log_file = std::fopen(write_log.c_str(), "w");
+        if (!log_file) {
+            std::fprintf(stderr, "cannot write %s\n", write_log.c_str());
+            return 2;
+        }
+        sys.memory.hash_writes = true;
+        sys.memory.hash_mask_segment = mask_segment;
+        sys.memory.log_from = log_from;
+        sys.memory.log_to = log_from + (log_count ? log_count : 1000000ull);
+        sys.memory.on_hashed_write = [&](std::uint64_t index, std::uint32_t addr,
+                                         std::uint64_t value, unsigned size) {
+            std::fprintf(log_file, "%llu %08x %u %016llx pc %08x pr %08x\n",
+                         static_cast<unsigned long long>(index), addr, size,
+                         static_cast<unsigned long long>(value), sys.ctx.pc, sys.ctx.pr);
+        };
+    }
+    tick = sys.sched.add("watchdog", [&](std::uint64_t now, std::uint64_t) {
+        if (hash_file && sys.spg.frames() != hashed_frame) {
+            hashed_frame = sys.spg.frames();
+            std::fprintf(hash_file, "%llu %llu %016llx %llu\n",
+                         static_cast<unsigned long long>(hashed_frame),
+                         static_cast<unsigned long long>(now),
+                         static_cast<unsigned long long>(sys.memory.write_hash),
+                         static_cast<unsigned long long>(sys.memory.writes_hashed));
+        }
+        if (!unmapped_reported && sys.memory.faults().total() != 0) {
+            unmapped_reported = true;
+            std::fprintf(stderr,
+                         "first unmapped access by frame %llu (%.3f guest s): pc 0x%08x pr 0x%08x "
+                         "r15 0x%08x\n",
+                         static_cast<unsigned long long>(sys.spg.frames()),
+                         static_cast<double>(now) / 200e6, sys.ctx.pc, sys.ctx.pr, sys.ctx.r[15]);
+            for (unsigned i = 0; i < 16; i += 4)
+                std::fprintf(stderr, "  r%-2u %08x  r%-2u %08x  r%-2u %08x  r%-2u %08x\n", i,
+                             sys.ctx.r[i], i + 1, sys.ctx.r[i + 1], i + 2, sys.ctx.r[i + 2], i + 3,
+                             sys.ctx.r[i + 3]);
+            unsigned shown = 0;
+            for (const auto& r : sys.memory.faults().records()) {
+                if (shown++ >= 8)
+                    break;
+                std::fprintf(stderr, "  %s%u 0x%08x x%llu\n", r.write ? "write" : "read", r.size,
+                             r.addr, static_cast<unsigned long long>(r.count));
+            }
+            if (stop_on_unmapped)
+                throw StopRun{"first unmapped memory access"};
+        }
+        if (max_frames && sys.spg.frames() >= max_frames)
+            throw StopRun{"frame limit"};
+        if (max_seconds && now >= max_seconds * 200'000'000ull)
+            throw StopRun{"time limit"};
+        sys.sched.request(tick, period);
+    });
+    sys.sched.request(tick, period);
+    // Optional register sampler: every N cycles record pc (last call site), r15, r0, sr.
+    struct Sample {
+        std::uint64_t cycles;
+        std::uint32_t pc, r15, r10, sr, pr;
+    };
+    std::vector<Sample> samples;
+    int sampler = -1;
+    if (sample_every) {
+        sampler = sys.sched.add("sampler", [&](std::uint64_t now, std::uint64_t) {
+            samples.push_back({now, sys.ctx.pc, sys.ctx.r[15], sys.ctx.r[10],
+                               dream::sh4::read_sr(sys.ctx), sys.ctx.pr});
+            sys.sched.request(sampler, sample_every);
+        });
+        sys.sched.request(sampler, sample_every);
+    }
+
+#ifdef DREAM_DEV_INTERPRETER
+    // DREAM_INTERP_RANGE=lo:hi hides the translations in that range so the interpreter runs them
+    // (bisection aid for translated-code bugs; see docs/runtime-devinterp.md).
+    if (const char* range = std::getenv("DREAM_INTERP_RANGE")) {
+        const char* colon = std::strchr(range, ':');
+        if (colon)
+            dream::sh4::set_interpret_range(
+                static_cast<std::uint32_t>(std::strtoul(range, nullptr, 0)),
+                static_cast<std::uint32_t>(std::strtoul(colon + 1, nullptr, 0)));
+    }
+    // DREAM_INTERP_FUNCS=addr,addr,... hides those individual functions, so a set can be shrunk
+    // until putting any member back brings a fault return. A range finds the neighbourhood; this
+    // finds the function.
+    // DREAM_INTERP_FUNCS=lo:hi,lo:hi,... hides those whole functions, so a set can be shrunk until
+    // putting any member back brings a fault return. A range finds the neighbourhood; this finds
+    // the function.
+    if (const char* list = std::getenv("DREAM_INTERP_FUNCS")) {
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> fns;
+        for (const char* p = list; *p;) {
+            char* end = nullptr;
+            const unsigned long lo = std::strtoul(p, &end, 0);
+            if (end == p)
+                break;
+            unsigned long hi = lo;
+            if (*end == ':')
+                hi = std::strtoul(end + 1, &end, 0);
+            fns.push_back({static_cast<std::uint32_t>(lo), static_cast<std::uint32_t>(hi)});
+            p = (*end == ',') ? end + 1 : end;
+        }
+        dream::sh4::set_interpret_functions(fns);
+        std::printf("interpreting %zu named functions\n", fns.size());
+    }
+#endif
+    // DREAM_WATCH_WRITE=addr[:len]: log every guest store into that range with the last call
+    // site, PR and r15 (development aid).
+    if (const char* wv = std::getenv("DREAM_WATCH_WRITE")) {
+        const std::uint32_t lo =
+            static_cast<std::uint32_t>(std::strtoul(wv, nullptr, 0)) & 0x1FFFFFFFu;
+        const char* colon = std::strchr(wv, ':');
+        const std::uint32_t len =
+            colon ? static_cast<std::uint32_t>(std::strtoul(colon + 1, nullptr, 0)) : 4u;
+        sys.memory.watch_lo = lo;
+        sys.memory.watch_hi = lo + len;
+        sys.memory.on_watch_write = [&](std::uint32_t a, std::uint32_t v, unsigned size) {
+            std::fprintf(
+                stderr,
+                "watch: write%u 0x%08x = 0x%08x at pc 0x%08x pr 0x%08x r15 0x%08x frame %llu\n",
+                size * 8, a, v, sys.ctx.pc, sys.ctx.pr, sys.ctx.r[15],
+                static_cast<unsigned long long>(sys.spg.frames()));
+        };
+    }
+#ifdef DREAM_DEV_INTERPRETER
+    dream::devinterp::Replay replay(sys.ctx, sys.memory);
+    if (replay_all || replay_self_check || !replay_only.empty()) {
+        for (const char* p = replay_only.c_str(); *p;) {
+            char* end = nullptr;
+            const unsigned long v = std::strtoul(p, &end, 0);
+            if (end == p)
+                break;
+            replay.only.push_back(static_cast<std::uint32_t>(v));
+            p = (*end == ',') ? end + 1 : end;
+        }
+        replay.interrupts = &sys.interrupts_delivered;
+        replay.self_check = replay_self_check;
+        dream::devinterp::set_replay(&replay);
+        std::printf(
+            "replay: comparing %s against %s\n",
+            replay.only.empty() ? "every function" : "the named functions",
+            replay_self_check ? "the translated code again (self-check)" : "the interpreter");
+    }
+#else
+    (void)replay_all;
+    (void)replay_self_check;
+    (void)replay_only;
+#endif
+    dream::sh4::GuestFn entry = dream::sh4::find_function(cfg.entry);
+    if (!entry) {
+        std::fprintf(stderr, "no translated function at entry 0x%08x\n", cfg.entry);
+        return 2;
+    }
+    // Arm the direct main-RAM store now that every observer is configured. It stays off when
+    // --write-hash, --write-log or DREAM_WATCH_WRITE armed one, so those runs are unchanged.
+    sys.memory.enable_fast_writes();
+    const char* stop = "returned from the entry function";
+    int rc = 0;
+    kofxi_host_sample_start();
+    const auto t0 = std::chrono::steady_clock::now();
+    try {
+#ifdef DREAM_DEV_INTERPRETER
+        if (interpret_all) {
+            // Everything interpreted: the translated code is never entered, so a divergence
+            // between this run and the translated one points at the emitter.
+            dream::devinterp::Options iopt;
+            iopt.call_translated = false;
+            iopt.native_lo = dream::hle::Bios::kHookSystem;
+            iopt.native_hi = dream::hle::Bios::kHookGd2 + 2;
+            sys.interpret_all = true;
+            sys.ctx.pc = cfg.entry;
+            // A cooperative task switch abandons the guest context it was running in: rte()
+            // throws NonLocalReturn past every host frame between there and here. run_guest()
+            // drives that loop for translated code, and this path does not go through it, so
+            // until now the first task switch under --interpret reached terminate -- and the
+            // handler below could not have caught it either, NonLocalReturn being a plain struct
+            // rather than a std::exception. Resuming an interpreted context needs nothing more
+            // than interpreting from the new PC; there is no entry point to re-enter.
+            for (;;) {
+                try {
+                    dream::devinterp::run(sys.ctx, sys.memory, 0, iopt, nullptr);
+                    break;
+                } catch (const dream::sh4::NonLocalReturn& n) {
+                    if (n.pc == 0)
+                        break;  // the return_to this run was started with
+                    sys.ctx.pc = n.pc;
+                }
+            }
+        } else
+#endif
+        {
+            (void)interpret_all;
+            (void)entry;
+            dream::sh4::run_guest(sys.ctx, sys.memory, cfg.entry);
+        }
+    } catch (const StopRun& s) {
+        stop = s.why;
+    } catch (const kofxi::RestartRequested&) {
+        stop = "game restart requested";
+    } catch (const std::exception& e) {
+        stop = "fault";
+        std::fprintf(stderr, "fault: %s (hooks at fault: %p, system: %p)\n", e.what(),
+                     static_cast<void*>(dream::sh4::hooks()), static_cast<void*>(&sys));
+        rc = 1;
+    }
+    const double host_s =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    kofxi_host_sample_stop();
+#ifdef DREAM_DEV_INTERPRETER
+    if (dream::devinterp::replay()) {
+        dream::devinterp::set_replay(nullptr);
+        std::printf(
+            "replay: %llu calls compared, %llu skipped (device writes %llu, interrupts %llu, "
+            "non-local returns %llu, too long %llu), %zu disagreements\n",
+            static_cast<unsigned long long>(replay.compared),
+            static_cast<unsigned long long>(replay.skipped_device + replay.skipped_interrupt +
+                                            replay.skipped_nonlocal + replay.skipped_too_long),
+            static_cast<unsigned long long>(replay.skipped_device),
+            static_cast<unsigned long long>(replay.skipped_interrupt),
+            static_cast<unsigned long long>(replay.skipped_nonlocal),
+            static_cast<unsigned long long>(replay.skipped_too_long), replay.divergences().size());
+        std::printf(
+            "replay: %llu calls entered in a floating-point mode the emitter did not "
+            "compile for, in %zu functions\n",
+            static_cast<unsigned long long>(replay.mode_mismatches),
+            replay.mode_mismatch_functions.size());
+        for (std::uint32_t f : replay.mode_mismatch_functions) std::printf("  fn_%08x\n", f);
+        for (const auto& d : replay.divergences())
+            std::printf("  fn_%08x: %s\n", d.function, d.what.c_str());
+    }
+#endif
+#ifdef DREAM_WITH_AUDIO
+    g_live_sink = nullptr;
+    if (sink.is_open()) {
+        sink.flush();
+        kofxi_watch_report();
+        if (sink.guard == dream::audio::Sink::kGuard && sink.guard_bad_at == 0)
+            std::printf("audio guarda: intacta\n");
+        else if (sink.guard_bad_at == 0)
+            std::printf("audio guarda: ALTERADA solo al final (valor 0x%016llx)\n",
+                        static_cast<unsigned long long>(sink.guard));
+        else
+            std::printf("audio guarda: ALTERADA (primera vez cerca del cuadro %llu, valor 0x%016llx; al "
+                        "final 0x%016llx)\n",
+                        static_cast<unsigned long long>(sink.guard_bad_at * 59.94 / 44100.0),
+                        static_cast<unsigned long long>(sink.guard_bad_value),
+                        static_cast<unsigned long long>(sink.guard));
+        if (sink.holds)
+            std::printf("audio pausas por cambio de modo: %llu, %llu muestras descartadas\n",
+                        static_cast<unsigned long long>(sink.holds),
+                        static_cast<unsigned long long>(sink.held_dropped));
+        std::printf("audio: %llu samples played in %llu blocks, %llu dropped, %u still queued\n",
+                    static_cast<unsigned long long>(sink.pushed),
+                    static_cast<unsigned long long>(sink.blocks),
+                    static_cast<unsigned long long>(sink.dropped), sink.queued_samples());
+        {
+            const double steady = sink.drc_steady_blocks ? static_cast<double>(sink.drc_steady_blocks) : 1.0;
+            std::printf("audio ajuste de ritmo: %.2f%% a %+.2f%% (con el sonido en marcha: minimo %.2f%%; "
+                        "mas de 0.1%%: %.1f%% del tiempo, mas de 0.5%%: %.1f%%); cola minima en marcha %u muestras\n",
+                        (sink.drc_min - 1.0) * 100.0, (sink.drc_max - 1.0) * 100.0, (sink.drc_steady_min - 1.0) * 100.0,
+                        100.0 * static_cast<double>(sink.drc_slow_blocks) / steady,
+                        100.0 * static_cast<double>(sink.drc_big_blocks) / steady,
+                        sink.steady_min_queued == ~0u ? 0u : sink.steady_min_queued);
+        }
+        std::printf("audio cortes: %llu veces sin muestras, cola minima %u muestras (%.1f ms), colchon %u muestras (%.1f ms)\n",
+                    static_cast<unsigned long long>(sink.starved),
+                    sink.min_queued == ~0u ? 0u : sink.min_queued,
+                    sink.min_queued == ~0u ? 0.0 : sink.min_queued * 1000.0 / 44100.0,
+                    sink.target_queued, sink.target_queued * 1000.0 / 44100.0);
+        if (!sink.starve_at.empty()) {
+            std::string at;
+            for (const auto pushed : sink.starve_at)
+                at += " " + std::to_string(static_cast<unsigned long long>(pushed * 59.94 / 44100.0));
+            std::printf("audio cortes en los cuadros:%s\n", at.c_str());
+        }
+    }
+#endif
+    if (hash_file) {
+        std::fprintf(hash_file, "%llu %llu %016llx %llu\n",
+                     static_cast<unsigned long long>(sys.spg.frames()),
+                     static_cast<unsigned long long>(sys.ctx.cycles),
+                     static_cast<unsigned long long>(sys.memory.write_hash),
+                     static_cast<unsigned long long>(sys.memory.writes_hashed));
+        std::fclose(hash_file);
+        std::printf("wrote %s: %llu writes hashed\n", write_hash.c_str(),
+                    static_cast<unsigned long long>(sys.memory.writes_hashed));
+    }
+    if (log_file) {
+        std::fclose(log_file);
+        std::printf("wrote %s\n", write_log.c_str());
+    }
+#ifdef DREAM_WITH_RENDERER
+    if (live) {
+        std::printf(
+            "window: %llu frames drawn (%llu with a background plane), %llu presented (%llu "
+            "decoded from video memory), %llu written back; textures %u decoded, %u failed, %u "
+            "overwritten by a render, %llu palette changes\n",
+            static_cast<unsigned long long>(live->rendered),
+            static_cast<unsigned long long>(live->backgrounds),
+            static_cast<unsigned long long>(live->presented),
+            static_cast<unsigned long long>(live->decoded_frames),
+            static_cast<unsigned long long>(live->written_back), live->renderer.textures().decoded,
+            live->renderer.textures().failed, live->renderer.textures().overwritten,
+            static_cast<unsigned long long>(live->palette_changes));
+        const double render_ms = live->render_samples
+                                    ? 1000.0 * live->render_elapsed.count() /
+                                          static_cast<double>(live->render_samples)
+                                    : 0.0;
+        const double prepare_ms = live->offscreen.frames
+                                      ? live->offscreen.prepare_ms / static_cast<double>(live->offscreen.frames)
+                                      : 0.0;
+        const double gpu_wait_ms = live->offscreen.frames
+                                       ? live->offscreen.wait_ms / static_cast<double>(live->offscreen.frames)
+                                       : 0.0;
+        const double present_ms = live->present_samples
+                                     ? 1000.0 * live->present_elapsed.count() /
+                                           static_cast<double>(live->present_samples)
+                                     : 0.0;
+        std::printf("window timing: render %.2f ms (prepare %.2f, GPU wait %.2f), "
+                    "present %.2f ms per call\n",
+                    render_ms, prepare_ms, gpu_wait_ms, present_ms);
+        std::printf("capa de texto: %llu cuadros con texto, %llu subidas a la GPU\n",
+                    static_cast<unsigned long long>(live->ui_frames),
+                    static_cast<unsigned long long>(live->ui_uploads));
+        std::printf("tirones de mas de 50 ms: %u (peor %.0f ms; por pipelines nuevas %u, por texturas %u, otros %u)\n",
+                    live->hitches, live->hitch_worst, live->hitch_by_pipe, live->hitch_by_tex,
+                    live->hitches - live->hitch_by_pipe - live->hitch_by_tex);
+        std::printf("pipelines: %u creadas jugando (peor %.0f ms, total %.0f ms)\n", live->renderer.pipelines_in_play,
+                    live->renderer.pipeline_worst_ms, live->renderer.pipeline_ms);
+        {
+            // Fase 10.4: se guardan para la proxima vez (cache del driver y combinaciones vistas).
+            std::error_code ec;
+            std::filesystem::create_directories("cache", ec);
+            const auto data = live->renderer.pipeline_cache_data();
+            if (!data.empty() && !live->pipeline_cache_path.empty()) {
+                std::ofstream out(live->pipeline_cache_path, std::ios::binary | std::ios::trunc);
+                out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+            }
+            const auto keys = live->renderer.pipeline_keys();
+            if (!keys.empty()) {
+                // Las de sesiones anteriores tambien (se suman, no se reemplazan).
+                std::vector<std::uint16_t> all;
+                std::ifstream in("cache/pipelines.keys", std::ios::binary);
+                std::uint16_t k = 0;
+                while (in.read(reinterpret_cast<char*>(&k), sizeof k)) all.push_back(k);
+                in.close();
+                for (auto x : keys)
+                    if (std::find(all.begin(), all.end(), x) == all.end()) all.push_back(x);
+                std::ofstream out("cache/pipelines.keys", std::ios::binary | std::ios::trunc);
+                out.write(reinterpret_cast<const char*>(all.data()), static_cast<std::streamsize>(all.size() * 2));
+            }
+        }
+        const double cache_get_ms = live->offscreen.frames
+                                        ? live->renderer.textures().texture_get_ms /
+                                              static_cast<double>(live->offscreen.frames)
+                                        : 0.0;
+        const double vram_track_ms = live->offscreen.frames
+                                         ? live->renderer.textures().vram_tracking_ms /
+                                               static_cast<double>(live->offscreen.frames)
+                                         : 0.0;
+        std::printf("texture timing: get/decode %.2f ms, VRAM scan/invalidate %.2f ms "
+                    "per frame; %u refreshes\n",
+                    cache_get_ms, vram_track_ms,
+                    live->renderer.textures().guest_updates);
+        std::printf("texture resources: %u allocations, %u reused uploads\n",
+                    live->renderer.textures().resource_allocations,
+                    live->renderer.textures().reused_uploads);
+        std::printf("texture pool: %u recycled keys, %u budget evictions, %llu live / %llu peak image bytes\n",
+                    live->renderer.textures().recycled_keys,
+                    live->renderer.textures().budget_evictions,
+                    static_cast<unsigned long long>(live->renderer.textures().live_image_bytes),
+                    static_cast<unsigned long long>(live->renderer.textures().peak_image_bytes));
+        if (live->profile_present) {
+            const char* names[] = {"poll", "framebuffer", "acquire", "upload", "draw", "submit_present"};
+            for (unsigned stage = 0; stage < 6; ++stage) {
+                const auto calls = live->present_stage_samples[stage];
+                const double total_ms = live->present_stage_elapsed[stage].count() * 1000.0;
+                std::printf("present stage %s: %llu calls, %.3f ms total, %.6f ms/call\n",
+                            names[stage], static_cast<unsigned long long>(calls), total_ms,
+                            calls ? total_ms / static_cast<double>(calls) : 0.0);
+            }
+        }
+        if (live->have_frame)
+            std::printf("window: last shown %s\n", live->shown.describe().c_str());
+        // Vulkan objects are destroyed now rather than at scope exit, while everything they were
+        // created from is still alive.
+        live.reset();
+    }
+#endif
+    if (!dump_vram.empty()) {
+        if (FILE* f = std::fopen(dump_vram.c_str(), "wb")) {
+            std::fwrite(sys.memory.vram(), 1, dream::mem::DcMemory::kVramSize, f);
+            std::fclose(f);
+            std::printf("wrote %s: %u bytes of video memory\n", dump_vram.c_str(),
+                        dream::mem::DcMemory::kVramSize);
+        }
+        // The PVR register block carries palette memory (at +0x1000) and its format.
+        const std::string regs_path = dump_vram + ".regs";
+        if (FILE* f = std::fopen(regs_path.c_str(), "wb")) {
+            for (std::uint32_t off = 0; off < 0x2000; off += 4) {
+                const std::uint32_t w = pvr.reg(off);
+                std::fwrite(&w, 4, 1, f);
+            }
+            std::fclose(f);
+        }
+    }
+    if (!dump_aram.empty()) {
+        if (FILE* f = std::fopen(dump_aram.c_str(), "wb")) {
+            std::fwrite(sys.memory.aram(), 1, dream::mem::DcMemory::kAramSize, f);
+            std::fclose(f);
+        }
+    }
+    if (aica.host_timing_enabled) {
+        std::printf("host AICA timing: samples=%llu arm_ms=%.3f mixer_ms=%.3f other_ms=%.3f\n",
+                    static_cast<unsigned long long>(aica.host_timed_samples),
+                    static_cast<double>(aica.host_arm_ns) / 1e6,
+                    static_cast<double>(aica.host_mixer_ns) / 1e6,
+                    static_cast<double>(aica.host_other_ns) / 1e6);
+    }
+    if (aica_profile) {
+        std::vector<std::pair<std::uint64_t, std::uint32_t>> top;
+        for (const auto& [pc, n] : arm_pcs) top.push_back({n, pc});
+        std::sort(top.rbegin(), top.rend());
+        std::printf("ARM7 pc histogram (per sample tick):");
+        for (std::size_t i = 0; i < top.size() && i < 12; ++i)
+            std::printf(" %08x:%llu", top[i].second, static_cast<unsigned long long>(top[i].first));
+        std::printf("\n");
+    }
+    if (!wav.empty()) {
+        if (FILE* f = std::fopen(wav.c_str(), "wb")) {
+            const std::uint32_t data_bytes = static_cast<std::uint32_t>(pcm.size() * 2);
+            auto put32 = [&](std::uint32_t v) {
+                const unsigned char b[4] = {
+                    static_cast<unsigned char>(v), static_cast<unsigned char>(v >> 8),
+                    static_cast<unsigned char>(v >> 16), static_cast<unsigned char>(v >> 24)};
+                std::fwrite(b, 1, 4, f);
+            };
+            auto put16 = [&](std::uint32_t v) {
+                const unsigned char b[2] = {static_cast<unsigned char>(v),
+                                            static_cast<unsigned char>(v >> 8)};
+                std::fwrite(b, 1, 2, f);
+            };
+            std::fwrite("RIFF", 1, 4, f);
+            put32(36 + data_bytes);
+            std::fwrite("WAVEfmt ", 1, 8, f);
+            put32(16);
+            put16(1);      // PCM
+            put16(2);      // stereo
+            put32(44100);  // rate
+            put32(44100 * 4);
+            put16(4);
+            put16(16);
+            std::fwrite("data", 1, 4, f);
+            put32(data_bytes);
+            for (std::int16_t v : pcm) put16(static_cast<std::uint16_t>(v));
+            std::fclose(f);
+            std::printf("wrote %s: %zu frames (%.1f s)\n", wav.c_str(), pcm.size() / 2,
+                        static_cast<double>(pcm.size() / 2) / 44100.0);
+        }
+    }
+    const std::string text = report_text(sys, bios, pvr, stop, host_s, bytes, cfg.link_address,
+                                         maple, pad_ptr, card_ptr, aica, g2, sysblock, dmac);
+    std::fputs(text.c_str(), stdout);
+    {
+        const std::string rel = suggest_relocations(sys, bytes, cfg.link_address, cfg.load_address,
+                                                    ipbin, cfg.relocations);
+        if (!rel.empty())
+            std::printf(
+                "run-time copies of image code below the load address (candidate relocations):\n%s",
+                rel.c_str());
+        const std::string entries =
+            suggest_entries(sys, cfg.link_address, bytes.size(), cfg.extra_functions);
+        if (!suggest_config.empty()) {
+            // One file, both halves, in the order they go into the TOML. Written even when empty
+            // apart from a note, because "the run found nothing to add" is an answer and an
+            // absent file is not.
+            if (FILE* f = std::fopen(suggest_config.c_str(), "wb")) {
+                std::fprintf(f, "# Suggested by %s from a run that stopped: %s.\n", argv[0], stop);
+                if (entries.empty() && rel.empty())
+                    std::fprintf(f,
+                                 "# Nothing to add: every call target this run reached was "
+                                 "already translated.\n");
+                if (!entries.empty())
+                    std::fputs(entries.c_str(), f);
+                if (!rel.empty()) {
+                    std::fprintf(f,
+                                 "\n# Regions the program copied out of the image and ran from "
+                                 "somewhere else.\n");
+                    std::fputs(rel.c_str(), f);
+                }
+                std::fclose(f);
+                std::printf("wrote %s: %s\n", suggest_config.c_str(),
+                            entries.empty() && rel.empty()
+                                ? "nothing to add"
+                                : "config to paste into the game's TOML, then rebuild");
+            } else {
+                std::fprintf(stderr, "cannot write %s\n", suggest_config.c_str());
+            }
+        } else if (!entries.empty()) {
+            std::printf(
+                "call targets discovery never reached (--suggest-config FILE writes this "
+                "as TOML):\n%s",
+                entries.c_str());
+        }
+    }
+    if (save_flash) save_flash();
+    if (!dump.empty()) {  // --dump ADDR:LEN: hex dump of guest memory at stop
+        const auto colon = dump.find(':');
+        const std::uint32_t da =
+            static_cast<std::uint32_t>(std::strtoul(dump.substr(0, colon).c_str(), nullptr, 0));
+        const std::uint32_t dl =
+            static_cast<std::uint32_t>(std::strtoul(dump.substr(colon + 1).c_str(), nullptr, 0));
+        for (std::uint32_t i = 0; i < dl; i += 16) {
+            std::printf("%08x:", da + i);
+            for (std::uint32_t j = 0; j < 16 && i + j < dl; j += 4)
+                std::printf(" %08x", sys.memory.read32(da + i + j));
+            std::printf("\n");
+        }
+    }
+    if (!scif.transmitted.empty())
+        std::printf("serial output (%zu bytes):\n%s\n", scif.transmitted.size(),
+                    scif.transmitted.c_str());
+    if (!sample_file.empty()) {
+        std::ofstream o(sample_file);
+        for (const auto& smp : samples) {
+            char line[128];
+            std::snprintf(line, sizeof line, "%llu %08x %08x %08x %08x %08x\n",
+                          static_cast<unsigned long long>(smp.cycles), smp.pc, smp.r15, smp.r10,
+                          smp.sr, smp.pr);
+            o << line;
+        }
+    }
+    if (!samples.empty() && sample_file.empty()) {
+        std::printf("samples (first 40):\n");
+        for (std::size_t i = 0; i < std::min<std::size_t>(samples.size(), 40); ++i)
+            std::printf("  %12llu pc %08x r15 %08x r10 %08x sr %08x pr %08x\n",
+                        static_cast<unsigned long long>(samples[i].cycles), samples[i].pc,
+                        samples[i].r15, samples[i].r10, samples[i].sr, samples[i].pr);
+        std::printf("samples (last %zu):\n", std::min<std::size_t>(samples.size(), 24));
+        for (std::size_t i = samples.size() > 24 ? samples.size() - 24 : 0; i < samples.size(); ++i)
+            std::printf("  %12llu pc %08x r15 %08x r10 %08x sr %08x pr %08x\n",
+                        static_cast<unsigned long long>(samples[i].cycles), samples[i].pc,
+                        samples[i].r15, samples[i].r10, samples[i].sr, samples[i].pr);
+    }
+    if (!report.empty()) {
+        std::ofstream o(report);
+        o << text;
+    }
+    if (stop_on_ta && !reached_ta && rc == 0)
+        rc = 1;
+    if (!kofxi_versus_error().empty()) rc = 2;
+    return rc;
+}
+
+int main(int argc, char** argv) {
+    // Para relanzar se guarda la linea de ordenes tal como llego, antes de que el arranque de Windows
+    // le agregue --config/--flash/...: asi el proceso nuevo pasa por el mismo arranque que uno abierto
+    // a mano (y la sesion en red elige sus partidas guardadas), en vez de heredar las del anterior.
+    kofxi::remember_command_line(argc, argv);
+#if defined(_WIN32) && defined(KOFXI_WINDOWS_UI)
+    std::vector<std::string> launch_args(argv, argv + argc);
+    try {
+        if (!kofxi::desktop::prepare_windows_launch(launch_args)) return 2;
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "Error de arranque: %s\n", error.what());
+        return 2;
+    }
+    std::vector<char*> launch_argv;
+    for (auto& arg : launch_args) launch_argv.push_back(arg.data());
+    argc = static_cast<int>(launch_argv.size());
+    launch_argv.push_back(nullptr);
+    argv = launch_argv.data();
+#endif
+    SessionKeep keep;
+    int rc = 0;
+    // Cada vuelta es una maquina nueva (RAM, CPU, dispositivos y audio desde cero); la ventana se conserva.
+    for (;;) {
+        rc = run_session(argc, argv, keep);
+        if (!kofxi::take_restart_request()) break;
+        std::fflush(stdout);
+        std::fprintf(stderr, "kofxi: reiniciando el juego dentro del mismo proceso\n");
+    }
+    return rc;
+}

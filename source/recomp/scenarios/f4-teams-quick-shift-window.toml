@@ -1,0 +1,44 @@
+version = 1
+seed = 1
+duration_frames = 2000
+boot_timeout_frames = 12000
+
+# Lote de equipos: Quick Shift con el skill bar lleno de forma natural. La pelea se deja en neutro
+# (sin entradas) hasta el frame 1640: el skill bar (0x8C27CBE0) pasa de 112 (un stock) en el frame 671
+# y llega a ~190 en el 1700. Ash camina, golpea con b (HP, ataque fisico de suelo) en el 1700, el golpe
+# CONECTA (el rival baja de 112 a 100) y en el 1710 se pulsa AC (a+b): es el frame medido en el que el
+# ataque se cancela en Quick Shift (P1 94 -> 85 -> 86 -> 87) y entra el companero. La pulsacion del
+# 1900 dice quien quedo controlado.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 1640
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 1700
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 1710
+frames = 3
+buttons = ["lp", "hp"]
+
+[[actions]]
+player = 1
+at = 1900
+frames = 3
+buttons = ["lp"]

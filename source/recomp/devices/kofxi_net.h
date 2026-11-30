@@ -1,0 +1,66 @@
+// Juego en red con rollback (fase 9.1): GekkoNet sobre el anillo de estados de kofxi_state.cpp.
+#pragma once
+#include <cstdint>
+#include <functional>
+
+namespace dream { class System; }
+namespace dream::sh4 { struct Ctx; }
+
+// Entradas de los dos jugadores que decide la sesion (las leen los mandos de register_devices).
+extern bool g_kofxi_net_inputs_on;
+extern std::uint16_t g_kofxi_net_inputs[2];
+
+// KOFXI_NET definido: el punto de cuadro lo maneja la sesion de red.
+bool kofxi_net_on();
+// Cuadro re-simulado por un rollback de la red (no se dibuja ni suena).
+bool kofxi_net_resim();
+// Marcas del anfitrion para el rastro: 4 menu abierto, 8 ventana sin foco o cambiando de modo.
+void kofxi_net_host_flags(unsigned flags);
+// Arranque a toda velocidad hasta la seleccion de personajes (sin esperar entre cuadros).
+bool kofxi_net_fast_forward();
+bool kofxi_net_audio_muted();
+void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys);
+void kofxi_net_report();
+void kofxi_net_linger(int ms);
+// Cierre de la sesion: espera las ultimas entradas, escribe el resumen y las entradas (una vez).
+void kofxi_net_finish();
+unsigned kofxi_net_unconfirmed_tail();
+// Tiempo que el ritmo de cuadros debe esperar de mas para no adelantarse al rival (y lo pone a 0).
+long long kofxi_net_take_pace_debt_ns();
+// Estado para el menu y la linea en pantalla (fase 9.3).
+struct KofxiNetStatus {
+    bool active = false;       // sesion de red en este proceso (no la prueba "solo")
+    bool prefix = false;       // corriendo el arranque hasta la seleccion
+    bool started = false;      // conectados y jugando
+    bool waiting = false;      // esperando al rival en este momento
+    bool remote_gone = false;  // el rival se desconecto
+    int remote_reason = 0;     // 1 se perdio la conexion, 2 el rival salio (LEAVE), 3 cerro el juego
+    bool unstable = false;     // no llegan datos del rival desde hace un rato
+    unsigned unstable_left = 0;  // segundos que quedan antes de darlo por desconectado
+    bool recovered = false;    // la conexion volvio hace menos de 2,5 s
+    bool desync = false;       // los dos lados dejaron de coincidir
+    int player = 0;            // 1 o 2
+    unsigned delay = 0, window = 0, ping = 0, last_rollback = 0;
+    unsigned rival_delay = 0;  // retraso del control del rival (fase 10.3: cada uno puede cambiar el suyo)
+    unsigned long long rollbacks = 0, desync_frame = 0;
+    char peer[64] = {};
+    char name[32] = {}, peer_name[32] = {};  // nombres de los jugadores (fase 9.4, hasta 24); vacio si no hay
+    bool fighting = false;                   // en plena pelea: hay sitio bajo CHALLENGER para los nombres
+    unsigned char side_mode[2] = {};         // lados de la escena: 1 humano (si solo uno, juega contra la CPU)
+    unsigned wins[2] = {0, 0};               // victorias de P1 y P2 en peleas versus de esta sesion
+    // Detalle para la linea FULL (fase 9.4b): variacion del ping, rollback maximo y promedio, envio.
+    unsigned jitter = 0, rb_max = 0;
+    float rb_avg = 0, kb_up = 0;
+};
+bool kofxi_net_status(KofxiNetStatus& out);
+
+// Cambia el retraso del control propio durante la partida (fase 10.3), 0-6. Se aplica en el cuadro
+// siguiente y se avisa al rival; puede llamarse desde cualquier hilo.
+void kofxi_net_set_local_delay(unsigned delay);
+
+// Aviso de despedida al rival (fase 9.1): 1 salio de la partida (LEAVE), 2 cerro el juego.
+// Se manda una sola vez; kofxi_net_finish lo manda con 2 si nadie lo mando antes.
+void kofxi_net_goodbye(int reason);
+
+// El anfitrion (ventana) registra que hacer mientras se espera a la red: presentar y atender eventos.
+void kofxi_net_set_host_wait(std::function<void()> fn);

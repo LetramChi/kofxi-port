@@ -1,0 +1,36 @@
+--- a/runtime/boot/boot_main.cpp	2026-11-05 13:57:59
++++ b/runtime/boot/boot_main.cpp	2026-11-05 13:58:08
+@@ -276,6 +276,8 @@
+             std::size_t words;
+             std::uint64_t decoded_before;
+             std::uint32_t new_before, redec_before, hits_before, over_before, evict_before, guest_before;
++            double prepare_before, wait_before, get_before, track_before;
++            std::uint32_t pipelines_before;
+             std::chrono::steady_clock::time_point started;
+             ~SlowRenderLog() {
+                 if (!owner.slow_log)
+@@ -294,6 +296,13 @@
+                     tex.hits - hits_before, tex.overwritten - over_before,
+                     tex.budget_evictions - evict_before);
+                 std::printf("  guest_updates +%u\n", tex.guest_updates - guest_before);
++                std::printf("  stages: prepare %.3f ms (texture_get %.3f, vram_track %.3f), "
++                            "gpu_wait %.3f ms, pipelines +%u\n",
++                            owner.offscreen.prepare_ms - prepare_before,
++                            tex.texture_get_ms - get_before,
++                            tex.vram_tracking_ms - track_before,
++                            owner.offscreen.wait_ms - wait_before,
++                            owner.renderer.pipelines - pipelines_before);
+                 std::fflush(stdout);
+             }
+         };
+@@ -305,6 +314,10 @@
+                                       renderer.textures().overwritten,
+                                       renderer.textures().budget_evictions,
+                                       renderer.textures().guest_updates,
++                                      offscreen.prepare_ms, offscreen.wait_ms,
++                                      renderer.textures().texture_get_ms,
++                                      renderer.textures().vram_tracking_ms,
++                                      renderer.pipelines,
+                                       std::chrono::steady_clock::now()};
+         last_stream = stream;  // kept so F11 can write the list that drew what is on screen
+         decoder.reset();

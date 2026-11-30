@@ -1,0 +1,10 @@
+Observe indirect calls too: UNI handler tables do not use direct calls.
+
+--- a/runtime/src/sh4/abi_bare.cpp
++++ b/runtime/src/sh4/abi_bare.cpp
+@@ -168,4 +168,5 @@
+ void call_guest_indirect(Ctx& c, ::dream::Memory& m, std::uint32_t target) {
++    if (guest_call_hook) guest_call_hook(c, m, target);
+     GuestCallFrame frame(c);
+     call_indirect(c, m, target);
+     frame.finish(c, m);

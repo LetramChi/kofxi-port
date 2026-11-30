@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>KOF XI — Animaciones (modelo v2 verificado)</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: 'Segoe UI', sans-serif; background:#14161c; color:#d8dbe2; display:flex; flex-direction:column; height:100vh; }
+  header { background:#1d2027; padding:10px 14px; display:flex; gap:10px; align-items:center; border-bottom:1px solid #2c3038; flex-wrap:wrap; }
+  header h1 { font-size:15px; margin:0; color:#7ec8ff; }
+  header .badge { font-size:11px; background:#234; color:#9fd; padding:2px 8px; border-radius:9px; }
+  select, input[type=number], input[type=search], input[type=range], button { background:#262a33; color:#d8dbe2; border:1px solid #3a3f4a; border-radius:4px; padding:4px 8px; font-size:13px; }
+  button { cursor:pointer; }
+  button:hover { background:#323845; }
+  button.primary { background:#2a5a8a; border-color:#3a7ab0; }
+  main { display:flex; flex:1; overflow:hidden; }
+  #sidebar { width:360px; min-width:280px; border-right:1px solid #2c3038; display:flex; flex-direction:column; overflow:hidden; }
+  #listTools { padding:8px; display:flex; gap:6px; border-bottom:1px solid #2c3038; background:#191c22; }
+  #search { flex:1; min-width:0; }
+  #kindFilter { width:112px; }
+  #sidebar .tabs { display:flex; }
+  #sidebar .tabs button { flex:1; border-radius:0; border:none; border-bottom:2px solid transparent; padding:8px; }
+  #sidebar .tabs button.active { border-bottom-color:#7ec8ff; color:#7ec8ff; }
+  #list { overflow-y:auto; flex:1; }
+  .item { padding:6px 12px; border-bottom:1px solid #20232a; cursor:pointer; font-size:12.5px; }
+  .item:hover { background:#1d2129; }
+  .item.sel { background:#24344a; }
+  .item .sub { color:#8a8f9c; font-size:11px; }
+  .item .cat { color:#ffd479; }
+  .item .known { color:#9fe89f; font-weight:600; }
+  .item .fd { color:#ffd479; font-size:11px; margin-left:6px; }
+  .item .atk { color:#ff9a8a; font-size:10.5px; margin-left:4px; }
+  #stage { flex:1; display:flex; flex-direction:column; overflow:hidden; }
+  #canvasWrap { flex:1; display:flex; align-items:center; justify-content:center; position:relative; background:
+    repeating-conic-gradient(#181b22 0% 25%, #1c1f27 0% 50%) 0 0/24px 24px; }
+  canvas { image-rendering: pixelated; background:transparent; }
+  #controls { padding:10px 14px; background:#1d2027; border-top:1px solid #2c3038; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  #frameinfo { padding:8px 14px; background:#171a20; border-top:1px solid #2c3038; font-size:12px; color:#aab; height:130px; overflow-y:auto; font-family: Consolas, monospace; white-space:pre-wrap; }
+  #timeline { display:flex; gap:3px; padding:6px 14px; overflow-x:auto; background:#171a20; align-items:stretch; }
+  .tl { min-width:18px; height:34px; border:1px solid #3a3f4a; border-radius:3px; display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer; flex:0 0 auto; }
+  .tl .tlid { font-size:10px; color:#cdd2db; }
+  .tl .tldur { font-size:9px; color:#7a8090; }
+  .tl.cur { border-color:#7ec8ff; background:#24344a; }
+  .tl.cur .tldur { color:#9fd; }
+  .tl.hit { border-color:#e05555; background:#3a2020; }
+  .tl.hit .tlid { color:#ff9a8a; }
+  .tl.stp { border-color:#5a5a6a; }
+  .tl.stp .tlid { color:#8a8fa0; }
+  .tl.rec { border-color:#3a4a6a; background:#1a2434; }
+  .tl.rec .tlid { color:#7a9ac0; }
+  .tl.gap { border-color:#4a3a2a; background:#2a1e14; }
+  .tl.gap .tlid { color:#c0a050; }
+  label.chk { font-size:12px; display:flex; gap:4px; align-items:center; }
+  #status { color:#8a8f9c; font-size:12px; }
+  #stats { padding:8px 12px; display:flex; gap:6px; flex-wrap:wrap; border-bottom:1px solid #2c3038; background:#191c22; }
+  .stat { padding:4px 7px; border:1px solid #343a46; border-radius:5px; color:#aab4c5; font-size:11px; }
+  .stat b { color:#e8edf5; }
+  #scrub { flex:1; min-width:160px; }
+  .sprite-note { color:#ffd479; }
+  @media (max-width: 800px) { #sidebar { width:290px; min-width:220px; } #frameinfo { height:105px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>KOF XI — Animaciones <span class="badge">visor v2 · análisis offline</span></h1>
+  <label>Personaje <select id="charSel"></select></label>
+  <label>Paleta <input id="palSel" type="number" value="0" min="0" max="31" style="width:54px"></label>
+  <label class="chk"><input id="showHb" type="checkbox" checked> Hitboxes</label>
+  <label class="chk"><input id="showInherited" type="checkbox" checked> Heredadas</label>
+  <label class="chk"><input id="mirror" type="checkbox"> Mirror</label>
+  <label class="chk"><input id="showOrigin" type="checkbox" checked> Origen/suelo</label>
+  <label>Zoom <select id="zoomSel"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
+  <span id="status"></span>
+</header>
+<main>
+  <div id="sidebar">
+    <div class="tabs">
+      <button id="tabActions" class="active">Acciones</button>
+      <button id="tabAnims">Animaciones</button>
+    </div>
+    <div id="listTools">
+      <input id="search" type="search" placeholder="Buscar acción, animación o ID…">
+      <select id="kindFilter"><option value="all">Todas</option><option value="short">Cortas</option><option value="long">Largas</option><option value="extra">Con extras</option></select>
+    </div>
+    <div id="list"></div>
+  </div>
+  <div id="stage">
+    <div id="canvasWrap"><canvas id="cv" width="640" height="480"></canvas></div>
+    <div id="timeline"></div>
+    <div id="controls">
+      <button id="btnPrev">⏮ Prev</button>
+      <button id="btnPlay" class="primary">▶ Play</button>
+      <button id="btnNext">Next ⏭</button>
+      <label class="chk"><input id="loopChk" type="checkbox" checked> Loop</label>
+      <label>Velocidad <select id="speedSel"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
+      <label>Frame <input id="scrub" type="range" min="0" max="0" value="0"></label>
+      <span id="animTitle" style="color:#7ec8ff"></span>
+    </div>
+    <div id="frameinfo">Selecciona una acción o animación en la lista de la izquierda.</div>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const state = {
+  char: null, data: null, mode: "actions",
+  anim: null, frames: [], cur: 0, playing: false, timer: null,
+  imgs: {},
+};
+
+const HB_COLORS = { attack:"#e05555", vulnerable:"#5588e0", projVuln:"#55c070",
+                    counterVuln:"#7fa8ff", guard:"#4eccd0", clash:"#999999", dummy:"#666666",
+                    collision:"#8ac040", throw:"#d055d0", unused:"#4a4a4a" };
+// Slot-based primary colors (from PS2 runtime layout: slot determines box ROLE)
+const SLOT_COLORS = ["#e05555", "#5588e0","#5588e0","#5588e0","#d055d0","#4a4a4a","#8ac040"];
+const SLOT_LABELS = ["atk","vul","vul","vul","throw","?","col"];
+const SLOT_TYPES = ["attack","vulnerable","vulnerable","vulnerable","throw","unused","collision"];
+
+async function jget(url) { const r = await fetch(url); if (!r.ok) throw new Error(url + " -> " + r.status); return r.json(); }
+
+async function loadChars() {
+  const chars = await jget("/api/characters");
+  $("charSel").innerHTML = chars.map(c => `<option value="${c.hex}">${c.name} (0x${c.hex})</option>`).join("");
+  if (chars.length) { state.char = chars[0].hex; await loadModel(); }
+}
+
+async function loadModel() {
+  $("status").textContent = "cargando modelo…";
+  state.data = await jget(`/api/v2/animations?char=${state.char}`);
+  $("status").textContent = `${state.data.total_anims} animaciones · ${state.data.total_actions} acciones`;
+  renderList();
+}
+
+function renderList() {
+  const el = $("list");
+  const query = ($("search").value || "").trim().toLowerCase();
+  const filter = $("kindFilter").value;
+  if (state.mode === "actions") {
+    const actions = state.data.actions.filter(a => {
+      const text = `act ${a.act} ${a.name || ""} ${a.label} ${a.anim_ids.join(" ")}`.toLowerCase();
+      const matchesQuery = !query || text.includes(query);
+      const matchesKind = filter === "all" || (filter === "short" && a.n_frames <= 8) || (filter === "long" && a.n_frames > 8) || (filter === "extra" && a.anim_ids.some(id => (state.data.animations.find(x => x.anim_id === id) || {}).extra_frames));
+      return matchesQuery && matchesKind;
+    });
+    el.innerHTML = actions.map(a => {
+      const name = a.name ? `<span class="known">${a.name}</span> ` : "";
+      const fd = a.startup_ticks !== undefined
+        ? `<span class="fd" title="startup/activos/recovery (total)">S:${a.startup_ticks} A:${a.active_formula} R:${a.recovery_ticks} (${a.total_ticks}T)</span>`
+        : "";
+      return `<div class="item" data-anims="${a.anim_ids.join(",")}" data-key="act${a.act}">
+         <b>act ${a.act}</b> ${name}${fd}
+         <div class="sub">Sec4 #${a.sec4_entry} · anims [${a.anim_ids.join(", ")}] · ${a.n_frames}f · ${a.label}</div>
+       </div>`;
+    }).join("") || `<div class="item"><span class="sub">No hay acciones que coincidan.</span></div>`;
+  } else {
+    const anims = state.data.animations.filter(a => {
+      const text = `anim ${a.anim_id} ${a.frame_ids.join(" ")} ${a.used_by.join(" ")}`.toLowerCase();
+      const matchesQuery = !query || text.includes(query);
+      const matchesKind = filter === "all" || (filter === "short" && a.n_frames <= 8) || (filter === "long" && a.n_frames > 8) || (filter === "extra" && a.extra_frames > 0);
+      return matchesQuery && matchesKind;
+    });
+    el.innerHTML = anims.map(a =>
+      `<div class="item" data-anims="${a.anim_id}" data-key="anim${a.anim_id}">
+         <b>anim ${a.anim_id}</b> — ${a.n_frames} frames · ${a.total_ticks} ticks · ${a.n_hitboxes} hb
+         <div class="sub">frames ${a.frame_ids.slice(0,10).join(",")}${a.frame_ids.length>10?"…":""} · usada por acts [${a.used_by.join(", ")}]</div>
+       </div>`).join("") || `<div class="item"><span class="sub">No hay animaciones que coincidan.</span></div>`;
+  }
+  el.querySelectorAll(".item").forEach(it => it.onclick = () => {
+    el.querySelectorAll(".item.sel").forEach(x => x.classList.remove("sel"));
+    it.classList.add("sel");
+    const ids = it.dataset.anims.split(",").filter(x => x !== "").map(Number);
+    if (ids.length) loadAnim(ids, it.querySelector("b").textContent);
+  });
+}
+
+async function loadAnim(animIds, title) {
+  stop();
+  $("status").textContent = "cargando frames…";
+  const pal = +$("palSel").value || 0;
+  let frames = [];
+  for (const id of animIds) {
+    try {
+      const d = await jget(`/api/v2/anim_frames?char=${state.char}&anim=${id}&pal=${pal}`);
+      d.frames.forEach(f => { f._anim = id; });
+      frames = frames.concat(d.frames);
+    } catch (e) { console.warn("anim", id, e); }
+  }
+  // Slot-based hitbox inheritance (verificado contra runtime PS2: 7 slots)
+  // Slots 0=atk 1-3=vuln 4=throw 5=unused 6=collision — determinados por hitbox_active/mask
+  const N_SLOTS = 7;
+  const slotBoxes = new Array(N_SLOTS).fill(null);
+  for (const f of frames) {
+    const defBySlot = {};
+    for (const h of f.hitboxes) defBySlot[h.slot] = h;
+    f._effective = []; f._definedSlots = []; f._inheritedSlots = [];
+    let active = f.hitbox_active !== undefined ? f.hitbox_active : 0;
+    const defined = f.hitbox_mask !== undefined ? f.hitbox_mask : 0;
+    // Fallback: if nothing is active but slots are defined, use mask as active
+    if (!active && defined) active = defined;
+    for (let s = 0; s < N_SLOTS; s++) {
+      const isActive = active & (1 << s);
+      const isDefined = defined & (1 << s);
+      if (!isActive && !isDefined) continue; // slot inactivo y sin definir
+      if (isDefined) {
+        // Slot REDEFINIDO — nuevo dato desde el registro
+        const h = defBySlot[s];
+        if (h) {
+          slotBoxes[s] = h;
+          f._effective.push({...h, _inherited: false, _slot: s});
+          f._definedSlots.push(s);
+        }
+      } else {
+        // Slot HEREDADO del frame anterior (comportamiento sticky del runtime)
+        if (slotBoxes[s]) {
+          f._effective.push({...slotBoxes[s], _inherited: true, _slot: s});
+          f._inheritedSlots.push(s);
+        }
+      }
+    }
+  }
+  state.frames = frames; state.cur = 0;
+  // Calculate startup/active/recovery (based on slot 0 = attack box activity)
+  // Multiple active phases supported: e.g. "4,2,1" for 3 distinct hit windows
+  state._activeFormula = "";
+  let phase = "startup"; let activeParts = []; let curPhase = [];
+  // Helper: sum duration ticks in a phase
+  const sumTicks = (arr) => arr.length ? arr.reduce((s,f)=>s+f.duration,0) : 0;
+  for (const f of frames) {
+    const hasAtk = f._effective.some(h => h.box_type === "attack" || h._slot === 4);
+    if (hasAtk) {
+      if (phase === "startup") {
+        state._startupTicks = sumTicks(curPhase);
+        curPhase = [];
+      }
+      if (phase === "gap") {
+        activeParts.push("[" + sumTicks(curPhase) + "]");
+        curPhase = [];
+      }
+      phase = "active"; curPhase.push(f);
+    } else {
+      if (phase === "active") {
+        activeParts.push(String(sumTicks(curPhase)));
+        curPhase = [];
+        phase = "gap";
+      }
+      if (phase === "startup" || phase === "gap") curPhase.push(f);
+    }
+    f._phase = phase;
+  }
+  if (phase === "active") {
+    activeParts.push(String(sumTicks(curPhase)));
+  } else {
+    state._recoveryTicks = sumTicks(curPhase);
+  }
+  state._startupTicks = state._startupTicks || 0;
+  state._activeFormula = activeParts.length ? activeParts.join(",") : "0";
+  state._recoveryTicks = state._recoveryTicks || 0;
+  state.imgs = {};
+  for (const f of frames) {
+    if (f.sprite && f.sprite.image && !state.imgs[f.sprite.td_index]) {
+      const img = new Image();
+      img.src = "data:image/png;base64," + f.sprite.image;
+      state.imgs[f.sprite.td_index] = img;
+      await img.decode().catch(()=>{});
+    }
+  }
+  $("scrub").max = Math.max(0, frames.length - 1);
+  $("scrub").value = 0;
+  $("animTitle").textContent = `${title} — anims [${animIds.join(", ")}] · ${frames.length} frames`;
+  $("status").textContent = `${frames.length} frames cargados`;
+  renderTimeline(); show(0);
+}
+
+function renderTimeline() {
+  // ancho ∝ duración → se ve gráficamente cuánto permanece cada frame
+  // Colorea startup (gris), activo (rojo tenue), recovery (azul tenue)
+  $("timeline").innerHTML = state.frames.map((f, i) => {
+    const w = 16 + Math.min(f.duration, 14) * 5;
+    const hasAtk = f._effective.some(h => h.box_type === "attack" || h._slot === 4);
+    const hasInhAtk = f._effective.some(h => h._inherited && (h.box_type === "attack" || h._slot === 4));
+    let cls = "";
+    if (hasAtk) cls = "hit";
+    else if (f._phase === "startup") cls = "stp";
+    else if (f._phase === "recovery") cls = "rec";
+    else if (f._phase === "gap") cls = "gap";
+    const titleAtk = hasAtk ? " · ATAQUE" : (hasInhAtk ? " · atk heredado" : "");
+    return `<div class="tl ${cls}" data-i="${i}" style="width:${w}px"
+                 title="frame_id ${f.frame_id} · ${f.duration} ticks · ${f._phase}${titleAtk}">
+              <span class="tlid">${f.frame_id}</span><span class="tldur">${f.duration}t</span>
+            </div>`;
+  }).join("");
+  $("timeline").querySelectorAll(".tl").forEach(t => t.onclick = () => { stop(); show(+t.dataset.i); });
+}
+
+function drawHB(ctx, hb, ox, oy, zoom, facing, dashed) {
+  const cx = ox + hb.x_center * 2 * zoom * facing;
+  const cy = oy - hb.y_center * 2 * zoom;
+  const w = hb.half_w * 2 * zoom, h = hb.half_h * 2 * zoom;
+  // PRIMARY color: box_id type (game classification for interaction).
+  // EXCEPTION: slot 4 (throw) and slot 6 (collision) are slot-determined roles,
+  // not box_id-determined — box_id in those slots controls what they interact WITH.
+  let col;
+  if (hb._slot === 4) col = HB_COLORS["throw"];
+  else if (hb._slot === 6) col = HB_COLORS["collision"];
+  else col = HB_COLORS[hb.box_type] || "#fff";
+  ctx.strokeStyle = col; ctx.lineWidth = 2;
+  ctx.setLineDash(dashed ? [4, 3] : []);
+  ctx.globalAlpha = dashed ? 0.55 : 0.9;
+  ctx.strokeRect(cx - w / 2, cy - h / 2, w, h);
+  ctx.globalAlpha = dashed ? 0.06 : 0.15;
+  ctx.fillStyle = col;
+  ctx.fillRect(cx - w / 2, cy - h / 2, w, h);
+  ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.fillStyle = col;
+  ctx.font = "11px Consolas";
+  // Label: slot-based type for throw/collision, box_type for attack/vuln
+  // Slot 4 (throw) and 6 (collision) have fixed roles regardless of box_id
+  let displayType;
+  if (hb._slot === 4) displayType = "throw";
+  else if (hb._slot === 6) displayType = "collision";
+  else displayType = hb.box_type;
+  // ⚠ only for slots 0-3 where box_id SHOULD match slot role
+  const slotMismatch = hb._slot !== undefined && [0,1,2,3].includes(hb._slot)
+    && SLOT_TYPES[hb._slot] !== hb.box_type
+    && hb.box_type !== "dummy";
+  const lbl = displayType +
+              (hb._slot !== undefined ? " [s" + hb._slot + "]" : "") +
+              (slotMismatch ? " ⚠" : "") +
+              (dashed ? " ⇢" : "");
+  ctx.fillText(lbl, cx - w / 2 + 2, cy - h / 2 - 3);
+}
+
+function show(i) {
+  if (!state.frames.length) return;
+  state.cur = (i + state.frames.length) % state.frames.length;
+  $("scrub").value = state.cur;
+  const f = state.frames[state.cur];
+  const zoom = +$("zoomSel").value;
+  const facing = $("mirror").checked ? -1 : 1;
+  const cv = $("cv"), ctx = cv.getContext("2d");
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.imageSmoothingEnabled = false;
+  const ox = cv.width / 2, oy = cv.height - 80;   // origen = pies del personaje
+
+  if ($("showOrigin").checked) {
+    ctx.strokeStyle = "#3a4150"; ctx.beginPath();
+    ctx.moveTo(0, oy); ctx.lineTo(cv.width, oy);
+    ctx.moveTo(ox, 0); ctx.lineTo(ox, cv.height); ctx.stroke();
+  }
+  // El sprite del UNI está dibujado mirando a la IZQUIERDA; las hitboxes con
+  // x_center+ apuntan hacia ADELANTE. Para que coincidan, por defecto
+  // (facing=+1 → mirando derecha) volteamos el sprite; con Mirror (facing=-1)
+  // ambos miran a la izquierda sin voltear. Así sprite y cajas van juntos.
+  const flipSprite = (facing === 1);
+  const img = f.sprite && state.imgs[f.sprite.td_index];
+  if (img && img.naturalWidth) {
+    const w = img.naturalWidth * zoom, h = img.naturalHeight * zoom;
+    // Anclaje real (formato_UNI_animaciones.md §2.1): el borde IZQUIERDO del
+    // sprite nativo (sin voltear) va en pivote + offX (offX = tile_ref-1024,
+    // record +12), y el TOP va en pies - draw_y (record +14). Ambos en
+    // píxeles nativos, sin factor ×2 (a diferencia de las hitboxes).
+    const offX = (f.tile_ref !== undefined) ? (f.tile_ref - 1024) : -w / (2 * zoom);
+    const dx = ox + offX * zoom;
+    const dy = (f.draw_y !== undefined && f.draw_y !== null) ? (oy - f.draw_y * zoom) : (oy - h);
+    ctx.save();
+    if (flipSprite) { ctx.translate(2 * ox, 0); ctx.scale(-1, 1); }
+    ctx.drawImage(img, dx, dy, w, h);
+    ctx.restore();
+  }
+  if ($("showHb").checked) {
+    for (const hb of f._effective) {
+      if (hb._inherited && !$("showInherited").checked) continue;
+      drawHB(ctx, hb, ox, oy, zoom, facing, hb._inherited);
+    }
+  }
+  $("timeline").querySelectorAll(".tl").forEach((t, j) => t.classList.toggle("cur", j === state.cur));
+
+  const ms = (f.duration * 1000 / 60).toFixed(0);
+  const own = f._effective.filter(h => !h._inherited).map(h => {
+    const mismatch = h._slot !== undefined && [0,1,2,3].includes(h._slot)
+      && SLOT_TYPES[h._slot] !== h.box_type && h.box_type !== "dummy"
+      ? ` ⚠ slot dice «${SLOT_TYPES[h._slot]}» pero box_id=0x${h.box_id.toString(16)} es «${h.box_type}»`
+      : "";
+    return `  [s${h._slot}] ${h.box_type} 0x${h.box_id.toString(16)} centro=(${h.x_center*2},${h.y_center*2}) tam=${h.half_w*2}×${h.half_h*2} raw=[vp=${h.visual_param},id=${h.box_id},yc=${h.y_center},xc=${h.x_center},hh=${h.half_h},hw=${h.half_w}]${mismatch}`;
+  }).join("\n");
+  const inh = f._effective.filter(h => h._inherited).map(h =>
+    `  ⇢ [s${h._slot}] ${h.box_type} 0x${h.box_id.toString(16)} (heredado)`).join("\n");
+  const slotsInfo = `mask=0x${(f.hitbox_mask||0).toString(16)} active=0x${(f.hitbox_active||0).toString(16)}` +
+    (f._definedSlots.length ? ` definidos={${f._definedSlots.join(",")}}` : " sin definir") +
+    (f._inheritedSlots.length ? ` heredados={${f._inheritedSlots.join(",")}}` : "");
+  const phaseInfo = state._startupTicks !== undefined
+    ? `\nstartup: ${state._startupTicks}F · activos: ${state._activeFormula}F · recovery: ${state._recoveryTicks}F`
+    : "";
+  $("frameinfo").textContent =
+    `frame ${state.cur + 1}/${state.frames.length} · anim ${f._anim} · frame_id ${f.frame_id}` +
+    ` · dur ${f.duration} ticks (~${ms} ms) · fase ${f._phase}` +
+    ` · flags 0x${f.flags.toString(16).padStart(2, "0")}${f.is_last ? " (FIN)" : ""}` +
+    ` · facing ${facing > 0 ? "→" : "←"}` +
+    ` · sprites ${f.sprite_count || (f.sprite ? 1 : 0)}` +
+    ` · slots ${slotsInfo}` +
+    (f.velocity !== null ? ` · velocidad ${f.velocity}` : "") +
+    (own ? "\n—DEFINIDOS—\n" + own : "") +
+    (inh ? "\n—HEREDADOS—\n" + inh : "") +
+    phaseInfo +
+    (f.sprite_candidates && f.sprite_candidates.length
+      ? `\n—CANDIDATOS SECUNDARIOS (posición aún no decodificada)—\n` +
+        f.sprite_candidates.map(s => `  TD/frame ${s.td_index} · tile 0x${s.tile_index.toString(16)} · raw ${s.raw}${s.renderable ? "" : " · fuera de TD"}`).join("\n")
+      : "");
+}
+
+function tick() {
+  const f = state.frames[state.cur];
+  const speed = +$("speedSel").value;
+  const ms = Math.max(1, f.duration) * (1000 / 60) / speed;
+  state.timer = setTimeout(() => {
+    if (state.cur === state.frames.length - 1 && !$("loopChk").checked) { stop(); return; }
+    show(state.cur + 1); tick();
+  }, ms);
+}
+function play() { if (!state.frames.length) return; state.playing = true; $("btnPlay").textContent = "⏸ Pause"; tick(); }
+function stop() { state.playing = false; $("btnPlay").textContent = "▶ Play"; clearTimeout(state.timer); }
+
+$("btnPlay").onclick = () => state.playing ? stop() : play();
+$("btnPrev").onclick = () => { stop(); show(state.cur - 1); };
+$("btnNext").onclick = () => { stop(); show(state.cur + 1); };
+$("scrub").oninput = e => { stop(); show(+e.target.value); };
+$("tabActions").onclick = () => { state.mode = "actions"; $("tabActions").classList.add("active"); $("tabAnims").classList.remove("active"); renderList(); };
+$("tabAnims").onclick = () => { state.mode = "anims"; $("tabAnims").classList.add("active"); $("tabActions").classList.remove("active"); renderList(); };
+$("charSel").onchange = async e => { state.char = e.target.value; stop(); state.frames = []; await loadModel(); };
+$("palSel").onchange = () => { const sel = document.querySelector(".item.sel"); if (sel) sel.click(); };
+["showHb", "showInherited", "mirror", "showOrigin", "zoomSel"].forEach(id => $(id).onchange = () => show(state.cur));
+$("search").oninput = renderList;
+$("kindFilter").onchange = renderList;
+document.addEventListener("keydown", e => {
+  if (e.key === "ArrowLeft") { stop(); show(state.cur - 1); }
+  else if (e.key === "ArrowRight") { stop(); show(state.cur + 1); }
+  else if (e.key === " ") { e.preventDefault(); state.playing ? stop() : play(); }
+});
+
+loadChars().catch(e => $("status").textContent = "ERROR: " + e.message);
+</script>
+</body>
+</html>

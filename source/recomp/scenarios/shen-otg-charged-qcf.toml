@@ -1,0 +1,243 @@
+version = 1
+seed = 1
+duration_frames = 10800
+boot_timeout_frames = 40000
+
+# Escenario manual de diagnóstico: P1 Shen Woo vs P2 Malin, ambos humanos.
+# Objetivo: probar el OTG del LDM de Shen después del knockdown grande de
+# 236+P cargado. No es una captura de aceptación: los medidores se rellenan a
+# mano (intervención de host) y el reloj se sostiene para no perder la ronda.
+[p1]
+team = ["shen-woo", "ash", "oswald"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["malin", "kim", "duck-king"]
+order = "ABC"
+leader = 1
+
+# Ronda sin tiempo: 99 s sostenidos para poder repetir el setup.
+[[clock]]
+at = 0
+value = 99
+hold = true
+
+# "Todas las barritas": 336 = 3 barras de DM/LDM (0x8C27CBDC / team+0x88) y
+# 224 = tope del skill/tag bar (0x8C27CBE0 / team+0x8C). Se repone cada 10 s
+# para poder reintentar sin reiniciar la sesión.
+[[resource_controls]]
+player = 1
+at = 10
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 10
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 1
+at = 610
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 610
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 1
+at = 1210
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 1210
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 1
+at = 1810
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 1810
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 1
+at = 2410
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 2410
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 1
+at = 3010
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 3010
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 1
+at = 3610
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 3610
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 1
+at = 4210
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 4210
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 1
+at = 4810
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 4810
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 1
+at = 5410
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 5410
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 1
+at = 6010
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 6010
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 1
+at = 6610
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 6610
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 1
+at = 7210
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 7210
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 1
+at = 7810
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 7810
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 1
+at = 8410
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 8410
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 1
+at = 9010
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 9010
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 1
+at = 9610
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 9610
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 1
+at = 10210
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 10210
+first = 336
+second = 224

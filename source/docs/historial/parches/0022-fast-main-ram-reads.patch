@@ -1,0 +1,288 @@
+diff --git a/runtime/include/dream/runtime/memory.h b/runtime/include/dream/runtime/memory.h
+--- a/runtime/include/dream/runtime/memory.h
++++ b/runtime/include/dream/runtime/memory.h
+@@ -27,6 +27,37 @@
+     // Store queue: writes to 0xE0000000..0xE3FFFFFF buffer in the SQ; PREF flushes 32 bytes.
+     virtual void sq_write32(std::uint32_t addr, std::uint32_t v) = 0;
+     virtual void sq_flush(std::uint32_t addr) = 0;
++
++    // Emitted code uses this direct path for the common main-RAM case; device and other regions
++    // retain the normal virtual dispatch and all of its side effects.
++    void set_fast_main_ram(std::uint8_t* ram) noexcept { fast_main_ram_ = ram; }
++    std::uint8_t read8_fast(std::uint32_t addr) {
++        return fast_main_ram_ && is_main_ram(addr) ? fast_main_ram_[addr & 0x00FFFFFFu] : read8(addr);
++    }
++    std::uint16_t read16_fast(std::uint32_t addr) {
++        if (!fast_main_ram_ || !is_main_ram(addr)) return read16(addr);
++        std::uint16_t value;
++        std::memcpy(&value, fast_main_ram_ + (addr & 0x00FFFFFFu), sizeof value);
++        return value;
++    }
++    std::uint32_t read32_fast(std::uint32_t addr) {
++        if (!fast_main_ram_ || !is_main_ram(addr)) return read32(addr);
++        std::uint32_t value;
++        std::memcpy(&value, fast_main_ram_ + (addr & 0x00FFFFFFu), sizeof value);
++        return value;
++    }
++    std::uint64_t read64_fast(std::uint32_t addr) {
++        if (!fast_main_ram_ || !is_main_ram(addr)) return read64(addr);
++        std::uint64_t value;
++        std::memcpy(&value, fast_main_ram_ + (addr & 0x00FFFFFFu), sizeof value);
++        return value;
++    }
++
++private:
++    static bool is_main_ram(std::uint32_t addr) noexcept {
++        return (addr & 0x1C000000u) == 0x0C000000u;
++    }
++    std::uint8_t* fast_main_ram_ = nullptr;
+ };
+ 
+ // 16 MB of main RAM at every alias of area 3 (0x0C000000 physical), nothing else. Accesses outside
+diff --git a/runtime/src/mem/dc_memory.cpp b/runtime/src/mem/dc_memory.cpp
+--- a/runtime/src/mem/dc_memory.cpp
++++ b/runtime/src/mem/dc_memory.cpp
+@@ -64,7 +64,9 @@
+       aram_(new std::uint8_t[kAramSize]()),
+       bios_(new std::uint8_t[kBiosSize]()),
+       flash_(new std::uint8_t[kFlashSize]()),
+-      ocram_(new std::uint8_t[kOcramSize]()) {}
++      ocram_(new std::uint8_t[kOcramSize]()) {
++    set_fast_main_ram(ram_.get());
++}
+ 
+ void DcMemory::map_mmio(std::uint32_t lo, std::uint32_t hi, MmioHandler* h) {
+     phys_mmio_.push_back({lo, hi, h});
+diff --git a/translator/src/emit/emit.cpp b/translator/src/emit/emit.cpp
+--- a/translator/src/emit/emit.cpp
++++ b/translator/src/emit/emit.cpp
+@@ -1057,7 +1057,7 @@
+         literals_.insert((addr & ~3u) + 2);
+         if (opt_.fold_literals && img_.contains(addr, 4) && !patched(addr))
+             return hexu(img_.read32(addr));
+-        return "m.read32(" + hexu(addr) + ")";
++        return "m.read32_fast(" + hexu(addr) + ")";
+     }
+     std::string literal16(std::uint32_t addr) {
+         literals_.insert(addr & ~1u);
+@@ -1065,7 +1065,7 @@
+             const std::int32_t v = static_cast<std::int16_t>(img_.read16(addr));
+             return U32(I(v));
+         }
+-        return U32("static_cast<std::int16_t>(m.read16(" + hexu(addr) + "))");
++        return U32("static_cast<std::int16_t>(m.read16_fast(" + hexu(addr) + "))");
+     }
+ 
+     static std::string ldsx(const std::string& r, const std::string& expr, unsigned bytes,
+@@ -1198,15 +1198,15 @@
+             case Op::FMOV_LOAD:
+                 return sz ? "fmov_pair_load(c, " + std::to_string(n) + ", read_pair(m, " + rm +
+                                 "));"
+-                          : frn + " = u2f(m.read32(" + rm + "));";
++                          : frn + " = u2f(m.read32_fast(" + rm + "));";
+             case Op::FMOV_LOAD_INC:
+                 return sz ? "fmov_pair_load(c, " + std::to_string(n) + ", read_pair(m, " + rm +
+                                 ")); " + rm + " += 8;"
+-                          : frn + " = u2f(m.read32(" + rm + ")); " + rm + " += 4;";
++                          : frn + " = u2f(m.read32_fast(" + rm + ")); " + rm + " += 4;";
+             case Op::FMOV_LOAD_R0:
+                 return sz ? "fmov_pair_load(c, " + std::to_string(n) + ", read_pair(m, " + rm +
+                                 " + " + r0 + "));"
+-                          : frn + " = u2f(m.read32(" + rm + " + " + r0 + "));";
++                          : frn + " = u2f(m.read32_fast(" + rm + " + " + r0 + "));";
+             case Op::FMOV_STORE:
+                 return sz ? "write_pair(m, " + rn + ", fmov_pair_store(c, " + std::to_string(m) +
+                                 "));"
+@@ -1251,11 +1251,11 @@
+             case Op::MOV_L_S:
+                 return "m.write32(" + rn + ", " + rm + ");";
+             case Op::MOV_B_L:
+-                return ldsx(rn, "m.read8(" + rm + ")", 1, "std::int8_t");
++                return ldsx(rn, "m.read8_fast(" + rm + ")", 1, "std::int8_t");
+             case Op::MOV_W_L:
+-                return ldsx(rn, "m.read16(" + rm + ")", 2, "std::int16_t");
++                return ldsx(rn, "m.read16_fast(" + rm + ")", 2, "std::int16_t");
+             case Op::MOV_L_L:
+-                return rn + " = m.read32(" + rm + ");";
++                return rn + " = m.read32_fast(" + rm + ");";
+             case Op::MOV_B_SD:
+                 return rn + " -= 1; m.write8(" + rn + ", static_cast<std::uint8_t>(" + rm + "));";
+             case Op::MOV_W_SD:
+@@ -1263,26 +1263,26 @@
+             case Op::MOV_L_SD:
+                 return rn + " -= 4; m.write32(" + rn + ", " + rm + ");";
+             case Op::MOV_B_LI:
+-                return ldsx(rn, "m.read8(" + rm + ")", 1, "std::int8_t") +
++                return ldsx(rn, "m.read8_fast(" + rm + ")", 1, "std::int8_t") +
+                        (n != m ? " " + rm + " += 1;" : "");
+             case Op::MOV_W_LI:
+-                return ldsx(rn, "m.read16(" + rm + ")", 2, "std::int16_t") +
++                return ldsx(rn, "m.read16_fast(" + rm + ")", 2, "std::int16_t") +
+                        (n != m ? " " + rm + " += 2;" : "");
+             case Op::MOV_L_LI:
+-                return rn + " = m.read32(" + rm + ");" + (n != m ? " " + rm + " += 4;" : "");
++                return rn + " = m.read32_fast(" + rm + ");" + (n != m ? " " + rm + " += 4;" : "");
+             case Op::MOV_L_S_DISP:
+                 return "m.write32(" + rn + " + " + d4 + ", " + rm + ");";
+             case Op::MOV_L_L_DISP:
+-                return rn + " = m.read32(" + rm + " + " + d4 + ");";
++                return rn + " = m.read32_fast(" + rm + " + " + d4 + ");";
+             case Op::MOV_B_S_DISP0:
+                 return "m.write8(" + rm + " + " + d + ", static_cast<std::uint8_t>(" + r0 + "));";
+             case Op::MOV_W_S_DISP0:
+                 return "m.write16(" + rm + " + " + d2 + ", static_cast<std::uint16_t>(" + r0 +
+                        "));";
+             case Op::MOV_B_L_DISP0:
+-                return ldsx(r0, "m.read8(" + rm + " + " + d + ")", 1, "std::int8_t");
++                return ldsx(r0, "m.read8_fast(" + rm + " + " + d + ")", 1, "std::int8_t");
+             case Op::MOV_W_L_DISP0:
+-                return ldsx(r0, "m.read16(" + rm + " + " + d2 + ")", 2, "std::int16_t");
++                return ldsx(r0, "m.read16_fast(" + rm + " + " + d2 + ")", 2, "std::int16_t");
+             case Op::MOV_B_S_R0:
+                 return "m.write8(" + rn + " + " + r0 + ", static_cast<std::uint8_t>(" + rm + "));";
+             case Op::MOV_W_S_R0:
+@@ -1291,11 +1291,11 @@
+             case Op::MOV_L_S_R0:
+                 return "m.write32(" + rn + " + " + r0 + ", " + rm + ");";
+             case Op::MOV_B_L_R0:
+-                return ldsx(rn, "m.read8(" + rm + " + " + r0 + ")", 1, "std::int8_t");
++                return ldsx(rn, "m.read8_fast(" + rm + " + " + r0 + ")", 1, "std::int8_t");
+             case Op::MOV_W_L_R0:
+-                return ldsx(rn, "m.read16(" + rm + " + " + r0 + ")", 2, "std::int16_t");
++                return ldsx(rn, "m.read16_fast(" + rm + " + " + r0 + ")", 2, "std::int16_t");
+             case Op::MOV_L_L_R0:
+-                return rn + " = m.read32(" + rm + " + " + r0 + ");";
++                return rn + " = m.read32_fast(" + rm + " + " + r0 + ");";
+             case Op::MOV_B_S_GBR:
+                 return "m.write8(c.gbr + " + d + ", static_cast<std::uint8_t>(" + r0 + "));";
+             case Op::MOV_W_S_GBR:
+@@ -1303,11 +1303,11 @@
+             case Op::MOV_L_S_GBR:
+                 return "m.write32(c.gbr + " + d4 + ", " + r0 + ");";
+             case Op::MOV_B_L_GBR:
+-                return ldsx(r0, "m.read8(c.gbr + " + d + ")", 1, "std::int8_t");
++                return ldsx(r0, "m.read8_fast(c.gbr + " + d + ")", 1, "std::int8_t");
+             case Op::MOV_W_L_GBR:
+-                return ldsx(r0, "m.read16(c.gbr + " + d2 + ")", 2, "std::int16_t");
++                return ldsx(r0, "m.read16_fast(c.gbr + " + d2 + ")", 2, "std::int16_t");
+             case Op::MOV_L_L_GBR:
+-                return r0 + " = m.read32(c.gbr + " + d4 + ");";
++                return r0 + " = m.read32_fast(c.gbr + " + d4 + ");";
+             case Op::SWAP_B:
+                 return rn + " = (" + rm + " & 0xffff0000u) | ((" + rm + " & 0xffu) << 8) | ((" +
+                        rm + " >> 8) & 0xffu);";
+@@ -1377,13 +1377,13 @@
+             case Op::EXTU_W:
+                 return rn + " = " + rm + " & 0xffffu;";
+             case Op::MAC_L:
+-                return "{ const std::int32_t a = " + S32("m.read32(" + rn + ")") + "; " + rn +
+-                       " += 4; const std::int32_t b = " + S32("m.read32(" + rm + ")") + "; " + rm +
++                return "{ const std::int32_t a = " + S32("m.read32_fast(" + rn + ")") + "; " + rn +
++                       " += 4; const std::int32_t b = " + S32("m.read32_fast(" + rm + ")") + "; " + rm +
+                        " += 4; mac_l(c, a, b); }";
+             case Op::MAC_W:
+-                return "{ const std::int16_t a = static_cast<std::int16_t>(m.read16(" + rn +
++                return "{ const std::int16_t a = static_cast<std::int16_t>(m.read16_fast(" + rn +
+                        ")); " + rn +
+-                       " += 2; const std::int16_t b = static_cast<std::int16_t>(m.read16(" + rm +
++                       " += 2; const std::int16_t b = static_cast<std::int16_t>(m.read16_fast(" + rm +
+                        ")); " + rm + " += 2; mac_w(c, a, b); }";
+             case Op::MUL_L:
+                 return "c.macl = " + rn + " * " + rm + ";";
+@@ -1410,7 +1410,7 @@
+                 return r0 + " &= " + d + ";";
+             case Op::AND_B_GBR:
+                 return "{ const std::uint32_t a = c.gbr + " + r0 +
+-                       "; m.write8(a, static_cast<std::uint8_t>(m.read8(a) & " + d + ")); }";
++                       "; m.write8(a, static_cast<std::uint8_t>(m.read8_fast(a) & " + d + ")); }";
+             case Op::NOT:
+                 return rn + " = ~" + rm + ";";
+             case Op::OR:
+@@ -1419,23 +1419,23 @@
+                 return r0 + " |= " + d + ";";
+             case Op::OR_B_GBR:
+                 return "{ const std::uint32_t a = c.gbr + " + r0 +
+-                       "; m.write8(a, static_cast<std::uint8_t>(m.read8(a) | " + d + ")); }";
++                       "; m.write8(a, static_cast<std::uint8_t>(m.read8_fast(a) | " + d + ")); }";
+             case Op::TAS_B:
+-                return "{ const std::uint8_t v = m.read8(" + rn + "); c.t = v == 0; m.write8(" +
++                return "{ const std::uint8_t v = m.read8_fast(" + rn + "); c.t = v == 0; m.write8(" +
+                        rn + ", static_cast<std::uint8_t>(v | 0x80u)); }";
+             case Op::TST:
+                 return "c.t = (" + rn + " & " + rm + ") == 0;";
+             case Op::TST_I:
+                 return "c.t = (" + r0 + " & " + d + ") == 0;";
+             case Op::TST_B_GBR:
+-                return "c.t = (m.read8(c.gbr + " + r0 + ") & " + d + ") == 0;";
++                return "c.t = (m.read8_fast(c.gbr + " + r0 + ") & " + d + ") == 0;";
+             case Op::XOR:
+                 return rn + " ^= " + rm + ";";
+             case Op::XOR_I:
+                 return r0 + " ^= " + d + ";";
+             case Op::XOR_B_GBR:
+                 return "{ const std::uint32_t a = c.gbr + " + r0 +
+-                       "; m.write8(a, static_cast<std::uint8_t>(m.read8(a) ^ " + d + ")); }";
++                       "; m.write8(a, static_cast<std::uint8_t>(m.read8_fast(a) ^ " + d + ")); }";
+             case Op::ROTL:
+                 return "c.t = " + rn + " >> 31; " + rn + " = (" + rn + " << 1) | c.t;";
+             case Op::ROTR:
+@@ -1494,19 +1494,19 @@
+             case Op::LDC_BANK:
+                 return bank + " = " + rm + ";";
+             case Op::LDC_L_SR:
+-                return "write_sr(c, m.read32(" + rm + ")); " + rm + " += 4;";
++                return "write_sr(c, m.read32_fast(" + rm + ")); " + rm + " += 4;";
+             case Op::LDC_L_GBR:
+-                return "c.gbr = m.read32(" + rm + "); " + rm + " += 4;";
++                return "c.gbr = m.read32_fast(" + rm + "); " + rm + " += 4;";
+             case Op::LDC_L_VBR:
+-                return "c.vbr = m.read32(" + rm + "); " + rm + " += 4;";
++                return "c.vbr = m.read32_fast(" + rm + "); " + rm + " += 4;";
+             case Op::LDC_L_SSR:
+-                return "c.ssr = m.read32(" + rm + "); " + rm + " += 4;";
++                return "c.ssr = m.read32_fast(" + rm + "); " + rm + " += 4;";
+             case Op::LDC_L_SPC:
+-                return "c.spc = m.read32(" + rm + "); " + rm + " += 4;";
++                return "c.spc = m.read32_fast(" + rm + "); " + rm + " += 4;";
+             case Op::LDC_L_DBR:
+-                return "c.dbr = m.read32(" + rm + "); " + rm + " += 4;";
++                return "c.dbr = m.read32_fast(" + rm + "); " + rm + " += 4;";
+             case Op::LDC_L_BANK:
+-                return bank + " = m.read32(" + rm + "); " + rm + " += 4;";
++                return bank + " = m.read32_fast(" + rm + "); " + rm + " += 4;";
+             case Op::LDS_MACH:
+                 return "c.mach = " + rm + ";";
+             case Op::LDS_MACL:
+@@ -1514,11 +1514,11 @@
+             case Op::LDS_PR:
+                 return "c.pr = " + rm + ";";
+             case Op::LDS_L_MACH:
+-                return "c.mach = m.read32(" + rm + "); " + rm + " += 4;";
++                return "c.mach = m.read32_fast(" + rm + "); " + rm + " += 4;";
+             case Op::LDS_L_MACL:
+-                return "c.macl = m.read32(" + rm + "); " + rm + " += 4;";
++                return "c.macl = m.read32_fast(" + rm + "); " + rm + " += 4;";
+             case Op::LDS_L_PR:
+-                return "c.pr = m.read32(" + rm + "); " + rm + " += 4;";
++                return "c.pr = m.read32_fast(" + rm + "); " + rm + " += 4;";
+             case Op::STC_SR:
+                 return rn + " = read_sr(c);";
+             case Op::STC_GBR:
+@@ -1583,7 +1583,7 @@
+             case Op::STS_FPUL:
+                 return rn + " = c.fpul;";
+             case Op::LDS_L_FPUL:
+-                return "c.fpul = m.read32(" + rm + "); " + rm + " += 4;";
++                return "c.fpul = m.read32_fast(" + rm + "); " + rm + " += 4;";
+             case Op::STS_L_FPUL:
+                 return rn + " -= 4; m.write32(" + rn + ", c.fpul);";
+             case Op::STS_FPSCR:
+@@ -1593,7 +1593,7 @@
+             case Op::LDS_FPSCR:
+                 return "write_fpscr(c, " + rm + ");";
+             case Op::LDS_L_FPSCR:
+-                return "write_fpscr(c, m.read32(" + rm + ")); " + rm + " += 4;";
++                return "write_fpscr(c, m.read32_fast(" + rm + ")); " + rm + " += 4;";
+             case Op::FLDI0:
+             case Op::FLDI1:
+             case Op::FLDS:

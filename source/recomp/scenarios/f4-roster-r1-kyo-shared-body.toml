@@ -1,0 +1,78 @@
+version = 1
+seed = 1
+duration_frames = 240
+boot_timeout_frames = 12000
+
+# Clase R1 (cuerpo compartido, representante Kyo 0x1E): el mismo guion de movimiento/estado
+# de f4-movement-ash-oswald.toml, pero con Kyo en P1. La hipotesis de clase es que todo el
+# roster R1 comparte el camino de estado/combate, asi que la serie por frame de actionID,
+# posicion y vida de Kyo debe coincidir entre la linea base traducida y el candidato con los
+# cuerpos C del lote de movimiento. No se usa sonda UNI: la clase R1 se separa por la muestra
+# por frame (O1), no por el flujo de la sonda.
+[p1]
+team = ["kyo", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 10
+frames = 40
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 10
+frames = 40
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 60
+frames = 40
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 60
+frames = 40
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 110
+frames = 10
+buttons = ["up"]
+
+[[actions]]
+player = 1
+at = 130
+frames = 30
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 130
+frames = 30
+buttons = ["right"]
+
+[[captures]]
+at = 50
+label = "walk-both"
+
+[[captures]]
+at = 80
+label = "crouch-both"
+
+[[captures]]
+at = 125
+label = "jump-land"
+
+[[captures]]
+at = 160
+label = "walk-back"

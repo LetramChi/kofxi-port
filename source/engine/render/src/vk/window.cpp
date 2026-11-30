@@ -1,0 +1,1086 @@
+// See window.h.
+#include "dream/render/vk/window.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_vulkan.h>
+
+namespace dream::render::vk {
+
+namespace {
+constexpr std::uint32_t kFramesInFlight = 2;
+
+// The keyboard layout, in Control order. Scancodes rather than key codes, so the physical key is
+// the same wherever the layout puts the letter on it.
+#ifdef KOFXI_WINDOWS_UI
+constexpr auto kBindingsKey = SDL_SCANCODE_UNKNOWN;
+constexpr auto kBindingsButton = SDL_GAMEPAD_BUTTON_INVALID;
+#else
+constexpr auto kBindingsKey = SDL_SCANCODE_F1;
+constexpr auto kBindingsButton = SDL_GAMEPAD_BUTTON_BACK;
+#endif
+constexpr SDL_Scancode kScancodes[static_cast<unsigned>(Control::Count)] = {
+    SDL_SCANCODE_UP,     SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
+    SDL_SCANCODE_Z,      SDL_SCANCODE_X,    SDL_SCANCODE_A,    SDL_SCANCODE_S,
+    SDL_SCANCODE_RETURN, SDL_SCANCODE_Q,    SDL_SCANCODE_W,    SDL_SCANCODE_F12,
+    SDL_SCANCODE_F11,    SDL_SCANCODE_F10,  kBindingsKey,   SDL_SCANCODE_ESCAPE,
+    SDL_SCANCODE_F2,     SDL_SCANCODE_F9,
+#ifdef KOFXI_WINDOWS_UI
+    SDL_SCANCODE_F8, SDL_SCANCODE_UNKNOWN,
+#endif
+    SDL_SCANCODE_F7,
+};
+
+// The same controls on a pad, so somebody rebinding a pad does not have to reach for the keyboard
+// to do it. Fixed like the keys above and for the same reason: these are the way out of a layout
+// that no longer works. Back (select) opens the screen, south confirms, east goes back -- SDL's
+// positional names, so the physical button is the same whatever the face labels say. INVALID means
+// the control is keyboard-only: a screenshot is not something to hit by accident mid-race.
+constexpr SDL_GamepadButton kNavButtons[static_cast<unsigned>(Control::Count)] = {
+    SDL_GAMEPAD_BUTTON_DPAD_UP,    SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_DPAD_LEFT,
+    SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_SOUTH,     SDL_GAMEPAD_BUTTON_EAST,
+    SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID,   SDL_GAMEPAD_BUTTON_START,
+    SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID,   SDL_GAMEPAD_BUTTON_INVALID,
+    SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID,   kBindingsButton,
+    SDL_GAMEPAD_BUTTON_EAST,       SDL_GAMEPAD_BUTTON_INVALID,   SDL_GAMEPAD_BUTTON_INVALID,
+#ifdef KOFXI_WINDOWS_UI
+    SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID,
+#endif
+    SDL_GAMEPAD_BUTTON_INVALID,
+};
+}  // namespace
+
+Window::~Window() {
+    destroy();
+}
+
+bool Window::create(const char* title, int width, int height, bool want_validation) {
+    // Gamepads are optional: a machine with none, or an SDL built without the subsystem, still
+    // gets a window and a keyboard. Failing the whole launch over a missing joystick driver would
+    // be a poor trade.
+    if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
+        SDL_ClearError();
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+        error_ = std::string("SDL_Init: ") + SDL_GetError();
+        return false;
+    }
+    SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE;
+#ifdef KOFXI_WINDOWS_UI
+    if (initial_fullscreen_) flags |= SDL_WINDOW_FULLSCREEN;
+#endif
+    window_ = SDL_CreateWindow(title, width, height, flags);
+    if (!window_) {
+        error_ = std::string("SDL_CreateWindow: ") + SDL_GetError();
+        return false;
+    }
+#ifdef KOFXI_WINDOWS_UI
+    fullscreen_target_ = initial_fullscreen_;
+    // KOFXI_SYNC_WINDOW=1 vuelve a esperar a que Windows termine el cambio de modo (comportamiento
+    // de la base 7), para comparar.
+    if (const char* v = std::getenv("KOFXI_SYNC_WINDOW"); v && *v == '1') sync_window_ = true;
+#endif
+    if (const char* v = std::getenv("KOFXI_OLD_SWAPCHAIN"); v && *v == '0') reuse_old_swapchain_ = false;
+    // Texto de verdad segun la distribucion del teclado (fase 9.4b): la '|' sale en una tecla distinta en
+    // cada pais (sola, con Mayus o con AltGr) y por codigo de tecla no siempre se reconoce.
+    SDL_StartTextInput(window_);
+
+    std::uint32_t ext_count = 0;
+    const char* const* sdl_exts = SDL_Vulkan_GetInstanceExtensions(&ext_count);
+    std::vector<const char*> extensions(sdl_exts, sdl_exts + ext_count);
+    if (!ctx_.create(extensions, want_validation)) {
+        error_ = ctx_.error();
+        return false;
+    }
+
+    if (!SDL_Vulkan_CreateSurface(window_, ctx_.instance(), nullptr, &surface_)) {
+        error_ = std::string("SDL_Vulkan_CreateSurface: ") + SDL_GetError();
+        return false;
+    }
+    VkBool32 supported = VK_FALSE;
+    vkGetPhysicalDeviceSurfaceSupportKHR(ctx_.physical_device(), ctx_.queue_family(), surface_,
+                                         &supported);
+    if (!supported) {
+        error_ = "the graphics queue cannot present to this surface";
+        return false;
+    }
+
+    VkCommandPoolCreateInfo pci{};
+    pci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    pci.queueFamilyIndex = ctx_.queue_family();
+    vkCreateCommandPool(ctx_.device(), &pci, nullptr, &pool_);
+
+    cmds_.resize(kFramesInFlight);
+    VkCommandBufferAllocateInfo cai{};
+    cai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    cai.commandPool = pool_;
+    cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    cai.commandBufferCount = kFramesInFlight;
+    vkAllocateCommandBuffers(ctx_.device(), &cai, cmds_.data());
+
+    fences_.resize(kFramesInFlight);
+    acquired_.resize(kFramesInFlight);
+    for (std::uint32_t i = 0; i < kFramesInFlight; ++i) {
+        VkFenceCreateInfo fci{};
+        fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+        fci.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+        vkCreateFence(ctx_.device(), &fci, nullptr, &fences_[i]);
+        VkSemaphoreCreateInfo sci{};
+        sci.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+        vkCreateSemaphore(ctx_.device(), &sci, nullptr, &acquired_[i]);
+    }
+    // Whatever is already plugged in, plus the default bindings, so a pad works on a first run
+    // with no configuration file and no visit to any UI.
+    refresh_devices();
+    set_bindings(Bindings::defaults());
+    return create_swapchain();
+}
+
+// FIFO is the only mode the specification requires a surface to support, so everything else is
+// asked for and accepted only if the surface offers it. Silently falling back is deliberate: this
+// is reached from a measurement flag, and a benchmark option that can refuse to open a window is
+// worse than one that quietly measures the default.
+VkPresentModeKHR Window::choose_present_mode() const {
+    if (wanted_present_ == PresentMode::Fifo)
+        return VK_PRESENT_MODE_FIFO_KHR;
+    const VkPresentModeKHR want = wanted_present_ == PresentMode::Mailbox
+                                      ? VK_PRESENT_MODE_MAILBOX_KHR
+                                      : VK_PRESENT_MODE_IMMEDIATE_KHR;
+    std::uint32_t count = 0;
+    vkGetPhysicalDeviceSurfacePresentModesKHR(ctx_.physical_device(), surface_, &count, nullptr);
+    std::vector<VkPresentModeKHR> modes(count);
+    if (count)
+        vkGetPhysicalDeviceSurfacePresentModesKHR(ctx_.physical_device(), surface_, &count,
+                                                  modes.data());
+    for (VkPresentModeKHR m : modes)
+        if (m == want)
+            return want;
+    std::fprintf(stderr, "present mode not available on this surface; using vsync\n");
+    return VK_PRESENT_MODE_FIFO_KHR;
+}
+
+bool Window::create_swapchain() {
+    VkSurfaceCapabilitiesKHR caps{};
+    vkGetPhysicalDeviceSurfaceCapabilitiesKHR(ctx_.physical_device(), surface_, &caps);
+
+    std::uint32_t format_count = 0;
+    vkGetPhysicalDeviceSurfaceFormatsKHR(ctx_.physical_device(), surface_, &format_count, nullptr);
+    std::vector<VkSurfaceFormatKHR> formats(format_count);
+    vkGetPhysicalDeviceSurfaceFormatsKHR(ctx_.physical_device(), surface_, &format_count,
+                                         formats.data());
+    VkSurfaceFormatKHR chosen = formats[0];
+    for (const auto& f : formats)
+        if (f.format == VK_FORMAT_B8G8R8A8_UNORM &&
+            f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
+            chosen = f;
+    format_ = chosen.format;
+
+    extent_ = caps.currentExtent;
+    if (extent_.width == 0xFFFFFFFFu) {
+        int w = 0, h = 0;
+        SDL_GetWindowSizeInPixels(window_, &w, &h);
+        extent_.width = std::clamp(static_cast<std::uint32_t>(w), caps.minImageExtent.width,
+                                   caps.maxImageExtent.width);
+        extent_.height = std::clamp(static_cast<std::uint32_t>(h), caps.minImageExtent.height,
+                                    caps.maxImageExtent.height);
+    }
+    if (extent_.width == 0 || extent_.height == 0)
+        return true;  // minimised: nothing to build yet
+
+    std::uint32_t image_count = caps.minImageCount + 1;
+    if (caps.maxImageCount != 0)
+        image_count = std::min(image_count, caps.maxImageCount);
+
+    VkSwapchainCreateInfoKHR sci{};
+    sci.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
+    sci.surface = surface_;
+    sci.minImageCount = image_count;
+    sci.imageFormat = format_;
+    sci.imageColorSpace = chosen.colorSpace;
+    sci.imageExtent = extent_;
+    sci.imageArrayLayers = 1;
+    // TRANSFER_SRC so read_pixels() can copy the presented image out for a screenshot.
+    sci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    sci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    sci.preTransform = caps.currentTransform;
+    sci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    sci.presentMode = choose_present_mode();
+    sci.clipped = VK_TRUE;
+    // La swapchain anterior le permite al driver reutilizar lo que pueda en vez de partir de cero.
+    sci.oldSwapchain = old_swapchain_;
+    if (vkCreateSwapchainKHR(ctx_.device(), &sci, nullptr, &swapchain_) != VK_SUCCESS) {
+        error_ = "vkCreateSwapchainKHR failed";
+        return false;
+    }
+
+    std::uint32_t count = 0;
+    vkGetSwapchainImagesKHR(ctx_.device(), swapchain_, &count, nullptr);
+    images_.resize(count);
+    vkGetSwapchainImagesKHR(ctx_.device(), swapchain_, &count, images_.data());
+
+    // Colour and depth. The renderer writes depth from the fragment shader (the hardware's depth
+    // is 1/w), so a depth attachment is needed even for opaque geometry.
+    depth_format_ = pick_depth_format(ctx_.physical_device());
+    if (depth_format_ == VK_FORMAT_UNDEFINED) {
+        error_ = "no supported depth format";
+        return false;
+    }
+    if (!depth_.create(ctx_, depth_format_, extent_, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+                       VK_IMAGE_ASPECT_DEPTH_BIT)) {
+        error_ = "could not create the depth buffer";
+        return false;
+    }
+
+    VkAttachmentDescription attachments[2]{};
+    attachments[0].format = format_;
+    attachments[0].samples = VK_SAMPLE_COUNT_1_BIT;
+    attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    attachments[0].finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    attachments[1].format = depth_format_;
+    attachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
+    attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
+    VkAttachmentReference colour_ref{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkAttachmentReference depth_ref{1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+    VkSubpassDescription subpass{};
+    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = 1;
+    subpass.pColorAttachments = &colour_ref;
+    subpass.pDepthStencilAttachment = &depth_ref;
+    VkSubpassDependency dep{};
+    dep.srcSubpass = VK_SUBPASS_EXTERNAL;
+    dep.srcStageMask =
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+    dep.dstStageMask =
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+    dep.dstAccessMask =
+        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    VkRenderPassCreateInfo rci{};
+    rci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+    rci.attachmentCount = 2;
+    rci.pAttachments = attachments;
+    rci.subpassCount = 1;
+    rci.pSubpasses = &subpass;
+    rci.dependencyCount = 1;
+    rci.pDependencies = &dep;
+    vkCreateRenderPass(ctx_.device(), &rci, nullptr, &render_pass_);
+
+    views_.resize(count);
+    framebuffers_.resize(count);
+    // The frame fence only covers rendering, not completion of presentation's
+    // semaphore wait. Reuse a present semaphore only after reacquiring its image.
+    rendered_.resize(count, VK_NULL_HANDLE);
+    suboptimal_acquire_ = false;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        VkImageViewCreateInfo vci{};
+        vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        vci.image = images_[i];
+        vci.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        vci.format = format_;
+        vci.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCreateImageView(ctx_.device(), &vci, nullptr, &views_[i]);
+        const VkImageView fb_attachments[2] = {views_[i], depth_.view()};
+        VkFramebufferCreateInfo fci{};
+        fci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+        fci.renderPass = render_pass_;
+        fci.attachmentCount = 2;
+        fci.pAttachments = fb_attachments;
+        fci.width = extent_.width;
+        fci.height = extent_.height;
+        fci.layers = 1;
+        vkCreateFramebuffer(ctx_.device(), &fci, nullptr, &framebuffers_[i]);
+        VkSemaphoreCreateInfo semaphore_info{};
+        semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+        if (vkCreateSemaphore(ctx_.device(), &semaphore_info, nullptr, &rendered_[i]) != VK_SUCCESS) {
+            error_ = "vkCreateSemaphore failed for swapchain image";
+            return false;
+        }
+    }
+    return true;
+}
+
+void Window::destroy_swapchain(bool keep_handle) {
+    if (!ctx_.device())
+        return;
+    vkDeviceWaitIdle(ctx_.device());
+    for (VkSemaphore semaphore : rendered_)
+        if (semaphore) vkDestroySemaphore(ctx_.device(), semaphore, nullptr);
+    rendered_.clear();
+    for (VkFramebuffer f : framebuffers_) vkDestroyFramebuffer(ctx_.device(), f, nullptr);
+    for (VkImageView v : views_) vkDestroyImageView(ctx_.device(), v, nullptr);
+    framebuffers_.clear();
+    views_.clear();
+    images_.clear();
+    depth_.destroy();
+    if (render_pass_) {
+        vkDestroyRenderPass(ctx_.device(), render_pass_, nullptr);
+        render_pass_ = VK_NULL_HANDLE;
+    }
+    if (swapchain_ && !keep_handle) {
+        vkDestroySwapchainKHR(ctx_.device(), swapchain_, nullptr);
+        swapchain_ = VK_NULL_HANDLE;
+    }
+}
+
+bool Window::recreate_swapchain() {
+    // Minimizada no hay nada que construir: se espera a que vuelva en vez de intentarlo en cada
+    // cuadro (cada intento esperaba a la GPU entera).
+    if (!swapchain_ && window_ && (SDL_GetWindowFlags(window_) & SDL_WINDOW_MINIMIZED))
+        return true;
+    ++recreates_;
+    const std::uint64_t t0 = SDL_GetTicksNS();
+    bool ok;
+    if (reuse_old_swapchain_ && swapchain_) {
+        // Todo lo que cuelga de la swapchain se libera, pero ella misma se entrega como
+        // oldSwapchain y se destruye recien cuando la nueva existe.
+        destroy_swapchain(true);
+        old_swapchain_ = swapchain_;
+        swapchain_ = VK_NULL_HANDLE;
+        ok = create_swapchain();
+        vkDestroySwapchainKHR(ctx_.device(), old_swapchain_, nullptr);
+        old_swapchain_ = VK_NULL_HANDLE;
+    } else {
+        destroy_swapchain();
+        ok = create_swapchain();
+    }
+    const std::uint64_t t1 = SDL_GetTicksNS();
+    if (settle_frames_ > 0) {
+        const double swap_ms = static_cast<double>(t1 - t0) / 1e6;
+        const double total_ms = static_cast<double>(t1 - mode_start_ns_) / 1e6;
+        ++mode_swaps_;
+        mode_swap_ms_sum_ += swap_ms;
+        mode_swap_ms_max_ = std::max(mode_swap_ms_max_, swap_ms);
+        mode_total_ms_sum_ += total_ms;
+        mode_total_ms_max_ = std::max(mode_total_ms_max_, total_ms);
+        settle_frames_ = 0;
+        // Se sigue en "cambio de modo" hasta 4 cuadros seguidos normales (o 60 cuadros como tope):
+        // el audio no se retoma en medio de la segunda pausa.
+        post_frames_ = 60;
+        smooth_frames_ = 0;
+        last_begin_ns_ = 0;
+    }
+    return ok;
+}
+
+bool Window::surface_changed() const {
+    VkSurfaceCapabilitiesKHR caps{};
+    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(ctx_.physical_device(), surface_, &caps) != VK_SUCCESS)
+        return true;
+    if (caps.currentExtent.width == 0xFFFFFFFFu) {
+        int w = 0, h = 0;
+        SDL_GetWindowSizeInPixels(window_, &w, &h);
+        return static_cast<std::uint32_t>(w) != extent_.width || static_cast<std::uint32_t>(h) != extent_.height;
+    }
+    return caps.currentExtent.width != extent_.width || caps.currentExtent.height != extent_.height;
+}
+
+#ifdef KOFXI_WINDOWS_UI
+bool Window::fullscreen() const noexcept {
+    // El modo pedido, no las banderas de SDL: sin esperar a Windows, las banderas pueden ir un
+    // cuadro atrasadas y el menu mostraria el modo anterior. Los eventos de SDL lo corrigen si el
+    // cambio no se completo.
+    return window_ && fullscreen_target_;
+}
+
+bool Window::set_fullscreen(bool enabled) {
+    if (!window_)
+        return false;
+    // Sin SDL_SyncWindow: esperar a que Windows termine el cambio congelaba el juego. La ventana
+    // nueva llega con el siguiente cuadro (SUBOPTIMAL con otro tamano) y ahi se rehace la swapchain.
+    const std::uint64_t t0 = SDL_GetTicksNS();
+    bool ok = SDL_SetWindowFullscreen(window_, enabled);
+    if (ok && sync_window_)
+        ok = SDL_SyncWindow(window_);
+    if (!ok) {
+        std::fprintf(stderr, "display mode: %s\n", SDL_GetError());
+        return false;
+    }
+    const double sdl_ms = static_cast<double>(SDL_GetTicksNS() - t0) / 1e6;
+    fullscreen_target_ = enabled;
+    ++mode_changes_;
+    mode_sdl_ms_sum_ += sdl_ms;
+    mode_sdl_ms_max_ = std::max(mode_sdl_ms_max_, sdl_ms);
+    mode_start_ns_ = t0;
+    settle_frames_ = 20;
+    return true;
+}
+
+bool Window::desktop_button(SDL_Gamepad* g, int code) const {
+    if (code == SDL_GAMEPAD_BUTTON_BACK) return false;
+    for (std::size_t i = 0; i < arcade_buttons_.size() && i < pads_.size(); ++i) {
+        if (pads_[i] != g) continue;
+        const auto& pad = arcade_buttons_[i];
+        if ((code == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER && pad.block_shoulder) ||
+            (code == SDL_GAMEPAD_BUTTON_START && pad.block_start)) return false;
+        break;
+    }
+    return SDL_GetGamepadButton(g, static_cast<SDL_GamepadButton>(code));
+}
+
+bool Window::desktop_key(const bool* keys, int code) const {
+    return keys && !(block_return_ && code == SDL_SCANCODE_RETURN) && keys[code];
+}
+#endif
+
+void Window::refresh_devices() {
+#ifdef KOFXI_WINDOWS_UI
+    arcade_buttons_ = {};
+#endif
+    for (SDL_Gamepad* g : pads_)
+        if (g)
+            SDL_CloseGamepad(g);
+    pads_.clear();
+    devices_.clear();
+    devices_.push_back("KEYBOARD");
+    int count = 0;
+    if (SDL_JoystickID* ids = SDL_GetGamepads(&count)) {
+        for (int i = 0; i < count; ++i) {
+            if (SDL_Gamepad* g = SDL_OpenGamepad(ids[i])) {
+                pads_.push_back(g);
+                const char* name = SDL_GetGamepadName(g);
+                devices_.push_back(name && *name ? name : "GAMEPAD");
+            }
+        }
+        SDL_free(ids);
+    }
+}
+
+void Window::set_bindings(const Bindings& b) {
+    bindings_ = b;
+#ifdef KOFXI_WINDOWS_UI
+    auto& service = bindings_.keyboard[PadControl::Service];
+    if (service.source == BindSource::Key && SDL_GetScancodeFromName(service.code.c_str()) == SDL_SCANCODE_F2)
+        service.code = "9";  // Older saved layouts used F2 for both the board and the system menu.
+#endif
+    // Names to codes once, here. Doing it per frame would mean a string lookup per control per
+    // frame, and would also mean a typo in the file costing performance rather than being noticed.
+    auto resolve = [](const DeviceBindings& d, Resolved* out, bool keyboard) {
+        for (unsigned i = 0; i < kPadControlCount; ++i) {
+            const Binding& bind = d.b[i];
+            out[i] = Resolved{};
+            if (!bind.bound())
+                continue;
+            if (keyboard && bind.source == BindSource::Key) {
+                const SDL_Scancode sc = SDL_GetScancodeFromName(bind.code.c_str());
+                if (sc != SDL_SCANCODE_UNKNOWN)
+                    out[i] = Resolved{BindSource::Key, static_cast<int>(sc), 1};
+            } else if (!keyboard && bind.source == BindSource::Button) {
+                const SDL_GamepadButton bt = SDL_GetGamepadButtonFromString(bind.code.c_str());
+                if (bt != SDL_GAMEPAD_BUTTON_INVALID)
+                    out[i] = Resolved{BindSource::Button, static_cast<int>(bt), 1};
+            } else if (!keyboard && bind.source == BindSource::Axis) {
+                const SDL_GamepadAxis ax = SDL_GetGamepadAxisFromString(bind.code.c_str());
+                if (ax != SDL_GAMEPAD_AXIS_INVALID)
+                    out[i] = Resolved{BindSource::Axis, static_cast<int>(ax), bind.sign};
+            }
+            // Anything that did not resolve stays unbound: an unknown name must not throw, and
+            // must not silently become scancode 0, which is a real key.
+        }
+    };
+    resolve(bindings_.keyboard, key_, true);
+    resolve(bindings_.gamepad, gpad_, false);
+    resolve(bindings_.keyboard2, key2_, true);
+    resolve(bindings_.gamepad2, gpad2_, false);
+    SDL_ClearError();
+}
+
+void Window::begin_capture(CaptureFilter filter) noexcept {
+    capture_filter_ = filter;
+    capturing_ = true;
+    captured_ = false;
+    capture_cancelled_ = false;
+    capture_ = Binding{};
+}
+
+void Window::cancel_capture() noexcept {
+    capturing_ = false;
+    captured_ = false;
+}
+
+bool Window::take_capture(Binding& out, bool& cancelled) noexcept {
+    if (!captured_)
+        return false;
+    captured_ = false;
+    out = capture_;
+    cancelled = capture_cancelled_;
+    return true;
+}
+
+bool Window::poll() {
+    // A capture consumes the physical input that ends it, so the key being bound does not also
+    // reach the game on the same frame.
+    bool captured_this_poll = false;
+    typed_.clear();
+#ifdef KOFXI_WINDOWS_UI
+    using Pad = kofxi::desktop::ArcadeButtons;
+    bool open_system = false, capture_frame = false, toggle_art = false, toggle_fullscreen = false;
+#endif
+    SDL_Event ev;
+    while (SDL_PollEvent(&ev)) {
+        // '|' para "EQUIPO | NOMBRE": llega como texto, sea cual sea la tecla en ese teclado.
+        if (ev.type == SDL_EVENT_TEXT_INPUT && !capturing_ && ev.text.text)
+            for (const char* c = ev.text.text; *c; ++c)
+                if (*c == '|') typed_ += '|';
+        if (ev.type == SDL_EVENT_KEY_DOWN && !capturing_) {
+            const SDL_Keycode k = ev.key.key;
+            if (k == SDLK_V && (ev.key.mod & SDL_KMOD_CTRL)) {
+                // Ctrl+V: pega una IP o un nombre. Letras, digitos, espacio, punto, guion y dos puntos
+                // (el menu filtra segun la fila); '\x16' adelante avisa que reemplace lo escrito.
+                if (char* clip = SDL_GetClipboardText()) {
+                    std::string got;
+                    for (const char* c = clip; *c && got.size() < 24; ++c)
+                        if ((*c >= '0' && *c <= '9') || (*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') ||
+                            *c == '.' || *c == ':' || *c == '-' || *c == ' ' || *c == '|')
+                            got += *c;
+                    SDL_free(clip);
+                    if (!got.empty()) typed_ += '\x16' + got;
+                }
+                continue;
+            }
+            if (k >= SDLK_0 && k <= SDLK_9 && !(ev.key.mod & SDL_KMOD_SHIFT)) typed_ += static_cast<char>('0' + (k - SDLK_0));
+            else if (k >= SDLK_KP_1 && k <= SDLK_KP_9) typed_ += static_cast<char>('1' + (k - SDLK_KP_1));
+            else if (k == SDLK_KP_0) typed_ += '0';
+            else if (k == SDLK_PERIOD || k == SDLK_KP_PERIOD || k == SDLK_COMMA) typed_ += '.';
+            else if (k == SDLK_COLON || (k == SDLK_SEMICOLON && (ev.key.mod & SDL_KMOD_SHIFT))) typed_ += ':';
+            else if (k == SDLK_BACKSPACE) typed_ += '\b';
+            // Letras, espacio y guion para el nombre del jugador (fase 9.4). Por codigo de tecla, asi
+            // la letra es la de la distribucion del teclado.
+            else if (k >= SDLK_A && k <= SDLK_Z && !(ev.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT)))
+                typed_ += static_cast<char>('A' + (k - SDLK_A));
+            else if (k == SDLK_SPACE) typed_ += ' ';
+            else if (k == SDLK_MINUS || k == SDLK_KP_MINUS) typed_ += '-';
+        }
+#ifdef KOFXI_WINDOWS_UI
+        if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+            arcade_buttons_ = {};
+            block_return_ = false;
+        }
+        if (ev.type == SDL_EVENT_KEY_UP && ev.key.scancode == SDL_SCANCODE_RETURN)
+            block_return_ = false;
+        if (!capturing_ && !captured_this_poll && ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) {
+            const bool alt_enter = ev.key.scancode == SDL_SCANCODE_RETURN && (ev.key.mod & SDL_KMOD_ALT);
+            if (ev.key.scancode == SDL_SCANCODE_F11 || alt_enter) {
+                if (ev.key.scancode == SDL_SCANCODE_F11 && (ev.key.mod & SDL_KMOD_CTRL)) {
+                    capture_frame = true;
+                } else {
+                    if (alt_enter) block_return_ = true;
+                    toggle_fullscreen = true;
+                }
+                continue;
+            }
+            if (ev.key.scancode == SDL_SCANCODE_F8) { toggle_art = true; continue; }
+        }
+        if (!capturing_ && !captured_this_poll &&
+            (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || ev.type == SDL_EVENT_GAMEPAD_BUTTON_UP)) {
+            const unsigned code = ev.gbutton.button;
+            if (code == SDL_GAMEPAD_BUTTON_BACK || code == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER ||
+                code == SDL_GAMEPAD_BUTTON_START) {
+                for (std::size_t p = 0; p < arcade_buttons_.size() && p < pads_.size(); ++p) {
+                    if (SDL_GetGamepadID(pads_[p]) != ev.gbutton.which) continue;
+                    auto key = code == SDL_GAMEPAD_BUTTON_BACK ? Pad::Button::Back :
+                               code == SDL_GAMEPAD_BUTTON_START ? Pad::Button::Start : Pad::Button::Shoulder;
+                    const auto action = arcade_buttons_[p].change(key, ev.gbutton.down, escape_quits_);
+                    open_system |= action == Pad::Action::System;
+                    break;
+                }
+            }
+        }
+#endif
+        switch (ev.type) {
+            case SDL_EVENT_QUIT:
+            case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+                running_ = false;
+                break;
+            case SDL_EVENT_GAMEPAD_ADDED:
+            case SDL_EVENT_GAMEPAD_REMOVED:
+                // Hot-plug: rebuild the list and drop every held state. A pad yanked mid-race must
+                // release the accelerator rather than leave it held at its last value.
+                refresh_devices();
+                for (unsigned i = 0; i < kPadControlCount; ++i) {
+                    pad_held_[i] = false;
+                    pad_pressed_[i] = false;
+                    pad_value_[i] = 0.0f;
+                    ramp_[i] = 0.0f;
+                    pad2_held_[i] = false;
+                    pad2_pressed_[i] = false;
+                    pad2_value_[i] = 0.0f;
+                    ramp2_[i] = 0.0f;
+                }
+                break;
+            case SDL_EVENT_KEY_DOWN:
+                if (capturing_ && !captured_this_poll && !ev.key.repeat) {
+                    // Escape cancela y Supr desasigna en cualquier pagina; otra tecla solo cuenta
+                    // en la pagina KEYBOARD, porque la del mando nunca leeria una tecla.
+                    const bool escape = ev.key.key == SDLK_ESCAPE;
+                    const bool clear = ev.key.scancode == SDL_SCANCODE_DELETE;
+                    if (escape || clear || capture_filter_ != CaptureFilter::Pad) {
+                        captured_this_poll = true;
+                        captured_ = true;
+                        capturing_ = false;
+                        if (escape) {
+                            capture_cancelled_ = true;
+                        } else if (clear) {
+                            capture_ = Binding{};  // sin asignar
+                        } else if (const char* n = SDL_GetScancodeName(ev.key.scancode); n && *n) {
+                            capture_ = Binding{BindSource::Key, n, 1};
+                        } else {
+                            capture_cancelled_ = true;
+                        }
+                    }
+                } else if (ev.key.key == SDLK_ESCAPE && escape_quits_) {
+                    running_ = false;
+                }
+                break;
+            case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+                if (capturing_ && !captured_this_poll && capture_filter_ != CaptureFilter::Keys) {
+                    if (const char* n = SDL_GetGamepadStringForButton(
+                            static_cast<SDL_GamepadButton>(ev.gbutton.button));
+                        n && *n) {
+                        captured_this_poll = true;
+                        captured_ = true;
+                        capturing_ = false;
+                        capture_ = Binding{BindSource::Button, n, 1};
+                    }
+                }
+                break;
+            case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+                // Well past any plausible dead zone, so resting drift never binds an axis by
+                // itself while the user is thinking about which button to press.
+                if (capturing_ && !captured_this_poll && capture_filter_ != CaptureFilter::Keys &&
+                    std::abs(ev.gaxis.value) > 20000) {
+                    if (const char* n = SDL_GetGamepadStringForAxis(
+                            static_cast<SDL_GamepadAxis>(ev.gaxis.axis));
+                        n && *n) {
+                        captured_this_poll = true;
+                        captured_ = true;
+                        capturing_ = false;
+                        capture_ = Binding{BindSource::Axis, n, ev.gaxis.value < 0 ? -1 : 1};
+                    }
+                }
+                break;
+#ifdef KOFXI_WINDOWS_UI
+            case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+                fullscreen_target_ = true;
+                break;
+            case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+                fullscreen_target_ = false;
+                break;
+#endif
+            default:
+                break;
+        }
+    }
+
+    // Read the whole keyboard rather than tracking key events: a frame wants the state as it is
+    // now, and a key pressed and released between two polls should not be missed or repeated.
+    const bool* keys = SDL_GetKeyboardState(nullptr);
+#ifdef KOFXI_WINDOWS_UI
+    auto key_down = [this, keys](int c) { return desktop_key(keys, c); };
+    auto button_down = [this](SDL_Gamepad* g, int c) { return desktop_button(g, c); };
+    bool coin[2]{};
+    for (std::size_t p = 0; p < arcade_buttons_.size(); ++p)
+        coin[p] = arcade_buttons_[p].coin(escape_quits_ && !capturing_ && !captured_this_poll);
+#else
+    auto key_down = [keys](int c) { return keys && keys[c]; };
+    auto button_down = [](SDL_Gamepad* g, int c) { return SDL_GetGamepadButton(g, static_cast<SDL_GamepadButton>(c)); };
+#endif
+    for (unsigned i = 0; i < static_cast<unsigned>(Control::Count); ++i) {
+        const bool was = held_[i];
+        bool now = key_down(kScancodes[i]);
+        // F2 is a media key on Macs unless Fn is held, so the same screen answers to P as well.
+        // Fixed like the rest of the navigation keys: a player can rebind the game's buttons, not
+        // the way out of the game.
+#ifndef KOFXI_WINDOWS_UI
+        if (i == static_cast<unsigned>(Control::Options) && keys && keys[SDL_SCANCODE_P])
+            now = true;
+#endif
+        if (kNavButtons[i] != SDL_GAMEPAD_BUTTON_INVALID)
+            for (SDL_Gamepad* g : pads_)
+                if (g && button_down(g, kNavButtons[i]))
+                    now = true;
+        held_[i] = now;
+        pressed_[i] = now && !was;
+#ifdef KOFXI_WINDOWS_UI
+        if (i == static_cast<unsigned>(Control::ToggleFullscreen)) pressed_[i] = toggle_fullscreen;
+        if (i == static_cast<unsigned>(Control::Options)) pressed_[i] |= open_system;
+        if (i == static_cast<unsigned>(Control::Capture)) pressed_[i] = capture_frame;
+        if (i == static_cast<unsigned>(Control::ToggleOverlay)) pressed_[i] = toggle_art;
+#endif
+    }
+
+    // Seconds since the last poll, for the trigger ramp. Measured rather than assumed, so the ramp
+    // takes the same wall time on a fast host as on a slow one.
+    const std::uint64_t now_ns = SDL_GetTicksNS();
+    float dt = last_poll_ns_ ? static_cast<float>(now_ns - last_poll_ns_) * 1e-9f : 0.0f;
+    last_poll_ns_ = now_ns;
+    dt = std::clamp(dt, 0.0f, 0.25f);  // a long stall must not jump the ramp to full
+
+    const float dead = static_cast<float>(bindings_.deadzone_percent) / 100.0f;
+    for (unsigned i = 0; i < kPadControlCount; ++i) {
+        // Digital and analogue sources are gathered separately, because only a digital one ramps.
+        // A pad's real trigger position must pass straight through, or a pad would feel worse than
+        // the keyboard it is replacing.
+        bool digital_on = false;
+#ifdef KOFXI_WINDOWS_UI
+        digital_on = i == static_cast<unsigned>(PadControl::Coin) && coin[0];
+#endif
+        float analogue = 0.0f;
+        // While capturing, the game gets nothing: a key held down to bind it must not also drive.
+        if (!capturing_) {
+            if (key_[i].source == BindSource::Key && key_down(key_[i].code))
+                digital_on = true;
+            SDL_Gamepad* g = pads_.empty() ? nullptr : pads_[0];
+            if (g) {
+                if (gpad_[i].source == BindSource::Button) {
+                    if (button_down(g, gpad_[i].code))
+                        digital_on = true;
+                } else if (gpad_[i].source == BindSource::Axis) {
+                    const float raw = static_cast<float>(SDL_GetGamepadAxis(
+                                          g, static_cast<SDL_GamepadAxis>(gpad_[i].code))) /
+                                      32767.0f;
+                    // Only the bound half counts, so left and right are separate bindings on one
+                    // stick.
+                    const float half = gpad_[i].sign < 0 ? -raw : raw;
+                    if (half > dead) {
+                        // Rescaled from the dead zone's edge rather than from zero, or the stick
+                        // would jump to `dead` the instant it left the centre.
+                        analogue =
+                            std::max(analogue, std::min(1.0f, (half - dead) / (1.0f - dead)));
+                    }
+                }
+            }
+        }
+
+        const bool is_trigger = i == static_cast<unsigned>(PadControl::LeftTrigger) ||
+                                i == static_cast<unsigned>(PadControl::RightTrigger);
+        float value = analogue;
+        if (is_trigger && bindings_.trigger_ramp) {
+            constexpr float kRampSeconds = 0.15f;
+            ramp_[i] = digital_on ? std::min(1.0f, ramp_[i] + dt / kRampSeconds) : 0.0f;
+            value = std::max(value, ramp_[i]);
+        } else {
+            ramp_[i] = 0.0f;
+            if (digital_on)
+                value = 1.0f;
+        }
+
+        const bool was = pad_held_[i];
+        pad_held_[i] = value > 0.0f;
+        pad_pressed_[i] = pad_held_[i] && !was;
+        pad_value_[i] = value;
+
+        bool digital2 = false;
+#ifdef KOFXI_WINDOWS_UI
+        digital2 = i == static_cast<unsigned>(PadControl::Coin) && coin[1];
+#endif
+        float analogue2 = 0.0f;
+        if (!capturing_) {
+            if (key2_[i].source == BindSource::Key && key_down(key2_[i].code))
+                digital2 = true;
+            SDL_Gamepad* g2 = pads_.size() < 2 ? nullptr : pads_[1];
+            if (g2) {
+                if (gpad2_[i].source == BindSource::Button)
+                    digital2 = digital2 || button_down(g2, gpad2_[i].code);
+                else if (gpad2_[i].source == BindSource::Axis) {
+                    const float raw = static_cast<float>(SDL_GetGamepadAxis(
+                        g2, static_cast<SDL_GamepadAxis>(gpad2_[i].code))) / 32767.0f;
+                    const float half = gpad2_[i].sign < 0 ? -raw : raw;
+                    if (half > dead)
+                        analogue2 = std::max(analogue2,
+                            std::min(1.0f, (half - dead) / (1.0f - dead)));
+                }
+            }
+        }
+        float value2 = analogue2;
+        if (is_trigger && bindings_.trigger_ramp) {
+            ramp2_[i] = digital2 ? std::min(1.0f, ramp2_[i] + dt / 0.15f) : 0.0f;
+            value2 = std::max(value2, ramp2_[i]);
+        } else if (digital2) {
+            ramp2_[i] = 0.0f;
+            value2 = 1.0f;
+        } else {
+            ramp2_[i] = 0.0f;
+        }
+        const bool was2 = pad2_held_[i];
+        pad2_held_[i] = value2 > 0.0f;
+        pad2_pressed_[i] = pad2_held_[i] && !was2;
+        pad2_value_[i] = value2;
+    }
+    return running_;
+}
+
+bool Window::pad_held(PadControl c, unsigned player) const noexcept {
+    return player == 0 ? pad_held_[static_cast<unsigned>(c)]
+                       : pad2_held_[static_cast<unsigned>(c)];
+}
+
+bool Window::pad_pressed(PadControl c, unsigned player) const noexcept {
+    return player == 0 ? pad_pressed_[static_cast<unsigned>(c)]
+                       : pad2_pressed_[static_cast<unsigned>(c)];
+}
+
+float Window::pad_value(PadControl c, unsigned player) const noexcept {
+    return player == 0 ? pad_value_[static_cast<unsigned>(c)]
+                       : pad2_value_[static_cast<unsigned>(c)];
+}
+
+bool Window::held(Control c) const noexcept {
+    return held_[static_cast<unsigned>(c)];
+}
+
+bool Window::pressed(Control c) const noexcept {
+    return pressed_[static_cast<unsigned>(c)];
+}
+
+bool Window::begin_frame(std::uint32_t& image_index, VkCommandBuffer& cmd) {
+    if (settle_frames_ > 0)
+        --settle_frames_;
+    if (post_frames_ > 0) {
+        const std::uint64_t now = SDL_GetTicksNS();
+        if (last_begin_ns_) {
+            const double dt = static_cast<double>(now - last_begin_ns_) / 1e6;
+            mode_post_ms_max_ = std::max(mode_post_ms_max_, dt);
+            if (dt > 25.0) {
+                ++mode_post_slow_;
+                smooth_frames_ = 0;
+            } else if (++smooth_frames_ >= 4) {
+                post_frames_ = 1;  // termina en este cuadro
+            }
+        }
+        last_begin_ns_ = now;
+        --post_frames_;
+    }
+    if (!swapchain_)
+        return false;
+    vkWaitForFences(ctx_.device(), 1, &fences_[frame_], VK_TRUE, UINT64_MAX);
+    if (capture_fence_ == fences_[frame_]) capture_fence_ = VK_NULL_HANDLE;
+    capture_ready_ = false;
+    const VkResult r = vkAcquireNextImageKHR(ctx_.device(), swapchain_, UINT64_MAX,
+                                             acquired_[frame_], VK_NULL_HANDLE, &image_index);
+    if (r == VK_ERROR_OUT_OF_DATE_KHR) {
+        ++acquire_out_of_date_;
+        return false;
+    }
+    if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
+        error_ = "vkAcquireNextImageKHR failed";
+        return false;
+    }
+    // SUBOPTIMAL still acquired an image and signaled its semaphore. Consume
+    // that semaphore through submission/presentation before recreating.
+    suboptimal_acquire_ = r == VK_SUBOPTIMAL_KHR && surface_changed();
+    if (r == VK_SUBOPTIMAL_KHR && !suboptimal_acquire_) ++suboptimal_kept_;
+    vkResetFences(ctx_.device(), 1, &fences_[frame_]);
+    cmd = cmds_[frame_];
+    vkResetCommandBuffer(cmd, 0);
+    VkCommandBufferBeginInfo bi{};
+    bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(cmd, &bi);
+    return true;
+}
+
+bool Window::end_frame(std::uint32_t image_index) {
+    VkCommandBuffer cmd = cmds_[frame_];
+    vkEndCommandBuffer(cmd);
+    const VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    VkSubmitInfo si{};
+    si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    si.waitSemaphoreCount = 1;
+    si.pWaitSemaphores = &acquired_[frame_];
+    si.pWaitDstStageMask = &wait_stage;
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &cmd;
+    si.signalSemaphoreCount = 1;
+    si.pSignalSemaphores = &rendered_[image_index];
+    vkQueueSubmit(ctx_.queue(), 1, &si, fences_[frame_]);
+
+    VkPresentInfoKHR pi{};
+    pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+    pi.waitSemaphoreCount = 1;
+    pi.pWaitSemaphores = &rendered_[image_index];
+    pi.swapchainCount = 1;
+    pi.pSwapchains = &swapchain_;
+    pi.pImageIndices = &image_index;
+    const VkResult r = vkQueuePresentKHR(ctx_.queue(), &pi);
+    frame_ = (frame_ + 1) % kFramesInFlight;
+    if (r == VK_ERROR_OUT_OF_DATE_KHR) ++present_out_of_date_;
+    bool ok = r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR;
+    if (r == VK_SUBOPTIMAL_KHR) {
+        if (surface_changed()) {
+            ok = false;
+            ++suboptimal_recreated_;
+        } else {
+            ++suboptimal_kept_;
+        }
+    }
+    if (suboptimal_acquire_) ++suboptimal_recreated_;
+    return ok && !suboptimal_acquire_;
+}
+
+bool Window::capture_pixels(VkCommandBuffer cmd, std::uint32_t image_index) {
+    capture_ready_ = false;
+    if (image_index >= images_.size() || !cmd) return false;
+    // A viewer can request captures on consecutive frames. Finish the previous
+    // copy before resizing/reusing its buffer; begin_frame clears a fence that
+    // it already waited on, before resetting that same handle for the new frame.
+    if (capture_fence_ != VK_NULL_HANDLE) {
+        if (vkWaitForFences(ctx_.device(), 1, &capture_fence_, VK_TRUE, 1'000'000'000ull) != VK_SUCCESS)
+            return false;
+        capture_fence_ = VK_NULL_HANDLE;
+    }
+    const auto width = extent_.width, height = extent_.height;
+    const VkDeviceSize bytes = static_cast<VkDeviceSize>(width) * height * 4;
+    if (!capture_readback_.ensure(ctx_, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT)) return false;
+    const VkImage image = images_[image_index];
+    VkImageMemoryBarrier to_src{};
+    to_src.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    to_src.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    to_src.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    to_src.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    to_src.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    to_src.image = image;
+    to_src.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    to_src.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    to_src.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                         0, nullptr, 0, nullptr, 1, &to_src);
+
+    VkBufferImageCopy copy{};
+    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copy.imageExtent = {width, height, 1};
+    vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, capture_readback_.handle(), 1,
+                           &copy);
+
+    VkBufferMemoryBarrier to_host{};
+    to_host.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+    to_host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    to_host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    to_host.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    to_host.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    to_host.buffer = capture_readback_.handle();
+    to_host.offset = 0;
+    to_host.size = VK_WHOLE_SIZE;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0,
+                         0, nullptr, 1, &to_host, 0, nullptr);
+    VkImageMemoryBarrier back = to_src;
+    back.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    back.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    back.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    back.dstAccessMask = 0;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
+                         0, nullptr, 0, nullptr, 1, &back);
+    capture_extent_ = extent_;
+    capture_fence_ = fences_[frame_];
+    capture_ready_ = true;
+    return true;
+}
+
+bool Window::read_pixels(std::vector<std::uint8_t>& out, std::uint32_t& width,
+                         std::uint32_t& height) {
+    if (!capture_ready_) return false;
+    if (capture_fence_ != VK_NULL_HANDLE) {
+        if (vkWaitForFences(ctx_.device(), 1, &capture_fence_, VK_TRUE, 1'000'000'000ull) != VK_SUCCESS)
+            return false;
+        capture_fence_ = VK_NULL_HANDLE;
+    }
+    width = capture_extent_.width;
+    height = capture_extent_.height;
+    // The swapchain format is BGRA; hand back RGB.
+    out.resize(static_cast<std::size_t>(width) * height * 3);
+    const auto* src = static_cast<const std::uint8_t*>(capture_readback_.mapped());
+    if (!src)
+        return false;
+    for (std::size_t i = 0, n = static_cast<std::size_t>(width) * height; i < n; ++i) {
+        out[i * 3 + 0] = src[i * 4 + 2];
+        out[i * 3 + 1] = src[i * 4 + 1];
+        out[i * 3 + 2] = src[i * 4 + 0];
+    }
+    return true;
+}
+
+void Window::destroy() {
+    if (recreates_ || suboptimal_kept_)
+        std::fprintf(stderr,
+                     "swapchain: %llu recreaciones (adquirir fuera de fecha %llu, presentar fuera de fecha "
+                     "%llu, suboptimo con cambio de tamano %llu), suboptimo sin cambio ignorado %llu\n",
+                     (unsigned long long)recreates_, (unsigned long long)acquire_out_of_date_,
+                     (unsigned long long)present_out_of_date_, (unsigned long long)suboptimal_recreated_,
+                     (unsigned long long)suboptimal_kept_);
+    if (mode_changes_)
+        std::fprintf(stderr,
+                     "cambio de modo: %llu veces, pausa total peor %.1f ms (prom %.1f) en %llu con "
+                     "swapchain nueva; SDL peor %.1f ms (prom %.1f); swapchain peor %.1f ms (prom "
+                     "%.1f); despues de rehacer peor %.1f ms, %llu cuadros lentos; esperar a Windows %s, "
+                     "reutilizar swapchain %s\n",
+                     (unsigned long long)mode_changes_, mode_total_ms_max_,
+                     mode_swaps_ ? mode_total_ms_sum_ / mode_swaps_ : 0.0,
+                     (unsigned long long)mode_swaps_, mode_sdl_ms_max_,
+                     mode_sdl_ms_sum_ / mode_changes_, mode_swap_ms_max_,
+                     mode_swaps_ ? mode_swap_ms_sum_ / mode_swaps_ : 0.0, mode_post_ms_max_,
+                     (unsigned long long)mode_post_slow_, sync_window_ ? "si" : "no",
+                     reuse_old_swapchain_ ? "si" : "no");
+    if (ctx_.device()) {
+        vkDeviceWaitIdle(ctx_.device());
+        destroy_swapchain();
+        for (VkFence f : fences_) vkDestroyFence(ctx_.device(), f, nullptr);
+        for (VkSemaphore s : acquired_) vkDestroySemaphore(ctx_.device(), s, nullptr);
+        fences_.clear();
+        acquired_.clear();
+        rendered_.clear();
+        if (pool_) {
+            vkDestroyCommandPool(ctx_.device(), pool_, nullptr);
+            pool_ = VK_NULL_HANDLE;
+        }
+    }
+    if (surface_ && ctx_.instance()) {
+        vkDestroySurfaceKHR(ctx_.instance(), surface_, nullptr);
+        surface_ = VK_NULL_HANDLE;
+    }
+    capture_readback_.destroy();
+    capture_fence_ = VK_NULL_HANDLE;
+    capture_ready_ = false;
+    ctx_.destroy();
+    for (SDL_Gamepad* g : pads_)
+        if (g)
+            SDL_CloseGamepad(g);
+    pads_.clear();
+    devices_.clear();
+    if (window_) {
+        SDL_DestroyWindow(window_);
+        window_ = nullptr;
+        SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+        // Only the subsystem this class started. SDL_Quit() shuts down every subsystem in the
+        // process, including the audio one the launcher's sink is still holding a stream from,
+        // and the sink's destructor then runs against a torn-down subsystem and crashes the exit.
+        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    }
+}
+
+// SDL knows where each host keeps per-user settings, which is the only reason this lives in the
+// SDL layer rather than beside the binding model: the model stays free of SDL so it can be tested
+// on a runner with no window.
+std::string default_bindings_path() {
+    char* dir = SDL_GetPrefPath("dream-recomp", "dream-recomp");
+    if (!dir)
+        return {};
+    std::string path = std::string(dir) + "bindings.txt";
+    SDL_free(dir);
+    return path;
+}
+
+void Window::set_clipboard(const std::string& text) { SDL_SetClipboardText(text.c_str()); }
+
+}  // namespace dream::render::vk

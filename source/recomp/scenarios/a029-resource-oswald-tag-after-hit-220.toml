@@ -1,0 +1,49 @@
+version = 1
+seed = 1
+duration_frames = 220
+boot_timeout_frames = 12000
+
+# Variante del caso tag-after-hit con Oswald como líder/actor inicial. Se
+# conserva el mismo guion de caminar, conectar b, hacer tag en neutro y pulsar a
+# para revelar el actor activo después del cambio.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "BAC"
+leader = 2
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 10
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 75
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 130
+frames = 3
+buttons = ["lk", "hk"]
+
+[[actions]]
+player = 1
+at = 190
+frames = 3
+buttons = ["lp"]
+
+[[captures]]
+at = 90
+label = "tag-after-hit-impact"
+
+[[captures]]
+at = 219
+label = "tag-after-hit-result"

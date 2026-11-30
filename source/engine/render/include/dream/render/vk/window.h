@@ -1,0 +1,269 @@
+// SDL3 window and Vulkan swapchain (WP2.3). Presentation only: what to draw comes from the
+// renderer, and the probe draws a triangle to prove the stack works on this machine.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "dream/render/input.h"
+#include "dream/render/vk/context.h"
+#include "dream/render/vk/resources.h"
+
+#include <vulkan/vulkan.h>
+
+#ifdef KOFXI_WINDOWS_UI
+#include "arcade_buttons.h"
+#include <array>
+#endif
+
+struct SDL_Window;
+struct SDL_Gamepad;
+
+namespace dream::render::vk {
+
+// The controls a Dreamcast pad offers, as the window sees them. SDL's key codes stop here: the
+// launcher maps these onto the Maple controller, so the keyboard layout lives in one place and the
+// runtime never learns what a keyboard is.
+//
+//   arrow keys   d-pad          Z X A S   the A, B, X and Y buttons
+//   return       start          Q W       the left and right analogue triggers
+//   F12          screenshot     F11       capture everything about this frame
+//   F2           the desktop system menu
+//   escape       quit, or back while the binding screen is up
+//
+// These are the launcher's own keys and are deliberately not bindable. Menu and Back in particular
+// are the way out of a layout that no longer works, so they cannot be rebound away.
+enum class Control : unsigned {
+    Up,
+    Down,
+    Left,
+    Right,
+    A,
+    B,
+    X,
+    Y,
+    Start,
+    LeftTrigger,
+    RightTrigger,
+    Screenshot,
+    Capture,
+    ToggleFps,
+    Menu,
+    Back,
+    Options,
+    Mute,
+#ifdef KOFXI_WINDOWS_UI
+    ToggleOverlay,
+    ToggleFullscreen,
+#endif
+    ToggleNames,  // F7: nombres de los jugadores en red (fase 9.4b)
+    Count
+};
+
+class Window {
+public:
+    Window() = default;
+    ~Window();
+    Window(const Window&) = delete;
+    Window& operator=(const Window&) = delete;
+
+    // How finished frames reach the display. FIFO is vsync and is the only mode Vulkan guarantees
+    // exists, so it is the default and the fallback. The others matter for measurement: under FIFO
+    // the swapchain paces the whole run to the panel, so an unthrottled windowed benchmark reports
+    // the refresh rate rather than what the emulator can do.
+    enum class PresentMode { Fifo, Mailbox, Immediate };
+    // Call before create(). A mode the surface does not offer falls back to FIFO rather than
+    // failing: a benchmark flag should not be able to stop the window opening.
+    void set_present_mode(PresentMode m) noexcept { wanted_present_ = m; }
+
+    // Opens the window and creates the context, surface and swapchain. False on failure with
+    // error() set; a machine with no display is an ordinary failure, not an exception.
+    bool create(const char* title, int width, int height, bool want_validation);
+    void destroy();
+#ifdef KOFXI_WINDOWS_UI
+    void start_fullscreen(bool enabled) noexcept { initial_fullscreen_ = enabled; }
+    bool fullscreen() const noexcept;
+    bool set_fullscreen(bool enabled);
+    // Desde el cambio de modo hasta que la swapchain nueva quedo hecha (o 20 cuadros si no hizo
+    // falta rehacerla). Quien toca audio lo usa para pausar limpio durante esa ventana.
+    // Incluye los cuadros que siguen a la swapchain nueva hasta que el ritmo se normaliza: en Intel,
+    // al entrar a pantalla completa hay una segunda pausa 2 o 3 cuadros despues de rehacerla.
+    bool mode_change_settling() const noexcept { return settle_frames_ > 0 || post_frames_ > 0; }
+#endif
+
+    // Acquires the next image. Returns false when the swapchain needs rebuilding (a resize), in
+    // which case the caller should call recreate_swapchain() and try again.
+    bool begin_frame(std::uint32_t& image_index, VkCommandBuffer& cmd);
+    bool end_frame(std::uint32_t image_index);
+    bool recreate_swapchain();
+
+    // True while the user has not closed the window; pumps the event queue and refreshes the
+    // control state below.
+    bool poll();
+
+    // Held down as of the last poll().
+    bool held(Control c) const noexcept;
+    // Went down since the previous poll(): for controls that act once rather than hold.
+    bool pressed(Control c) const noexcept;
+    // Digitos, punto, dos puntos y retroceso ('\b') tecleados desde el poll() anterior, para los
+    // campos de texto del menu (la IP de NETPLAY). No cambia lo que llega al juego.
+    const std::string& typed() const noexcept { return typed_; }
+    // Copia un texto al portapapeles del sistema (codigo de partida, fase 10.5).
+    void set_clipboard(const std::string& text);
+
+    // Escape closes the window by default. The binding screen turns that off while it is up, so
+    // that backing out of a capture is not also the end of the run; Control::Back still reports
+    // the press either way.
+    void set_escape_quits(bool yes) noexcept { escape_quits_ = yes; }
+
+    // --- the guest pad, through the player's bindings ------------------------------------------
+    //
+    // Control above is the launcher's own fixed keys (screenshot, capture, the menu). PadControl is
+    // what the player binds, and the two are separate so that rebinding the game's buttons can
+    // never take the menu key away and leave no way back.
+
+    // Resolves the portable names in `b` to SDL codes once, here, rather than per frame.
+    void set_bindings(const Bindings& b);
+    const Bindings& bindings() const noexcept { return bindings_; }
+
+    bool pad_held(PadControl c, unsigned player = 0) const noexcept;
+    bool pad_pressed(PadControl c, unsigned player = 0) const noexcept;
+    // 0 to 1. A digital source reads 1 while held, except that a trigger with the ramp enabled
+    // rises over about 150 ms, because a keyboard accelerator that is only ever fully down or
+    // fully up is most of why a driving game needs a pad.
+    float pad_value(PadControl c, unsigned player = 0) const noexcept;
+
+    // "KEYBOARD" first, then one row per connected pad. Rebuilt on hot-plug.
+    const std::vector<std::string>& devices() const noexcept { return devices_; }
+    bool gamepad_connected() const noexcept { return !pads_.empty(); }
+
+    // Rebinding: the next physical input becomes a Binding rather than reaching the game. Escape
+    // cancels. While capturing, pad_held() reports nothing, so the key being bound cannot also be
+    // played.
+    // Keys: solo teclas (pagina KEYBOARD). Pad: solo botones y ejes (pagina GAMEPAD). Escape
+    // cancela y Supr deja la fila sin asignar en ambas.
+    enum class CaptureFilter { Any, Keys, Pad };
+    void begin_capture(CaptureFilter filter = CaptureFilter::Any) noexcept;
+    void cancel_capture() noexcept;
+    bool capturing() const noexcept { return capturing_; }
+    // True once, on the poll that captured something. `cancelled` distinguishes escape from a
+    // binding, because those mean different things to the caller.
+    bool take_capture(Binding& out, bool& cancelled) noexcept;
+
+    // Record a capture after ending the render pass, while image_index is still
+    // acquired and before end_frame() releases it to presentation.
+    bool capture_pixels(VkCommandBuffer cmd, std::uint32_t image_index);
+    // Wait for that capture and copy 8-bit RGB rows, top to bottom. Call after
+    // end_frame() and before the next begin_frame(). No access to a released image.
+    bool read_pixels(std::vector<std::uint8_t>& out, std::uint32_t& width, std::uint32_t& height);
+
+    Context& context() noexcept { return ctx_; }
+    VkRenderPass render_pass() const noexcept { return render_pass_; }
+    VkFramebuffer framebuffer(std::uint32_t i) const noexcept { return framebuffers_[i]; }
+    VkExtent2D extent() const noexcept { return extent_; }
+    const std::string& error() const noexcept { return error_; }
+
+private:
+    bool create_swapchain();
+    void destroy_swapchain(bool keep_handle = false);
+
+    SDL_Window* window_ = nullptr;
+    Context ctx_;
+    VkSurfaceKHR surface_ = VK_NULL_HANDLE;
+    VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
+    VkSwapchainKHR old_swapchain_ = VK_NULL_HANDLE;  // se pasa al driver al rehacerla
+    bool reuse_old_swapchain_ = true;
+    VkFormat format_ = VK_FORMAT_UNDEFINED;
+    VkExtent2D extent_{};
+    std::vector<VkImage> images_;
+    std::vector<VkImageView> views_;
+    std::vector<VkFramebuffer> framebuffers_;
+    VkRenderPass render_pass_ = VK_NULL_HANDLE;
+    AttachmentImage depth_;
+    VkFormat depth_format_ = VK_FORMAT_UNDEFINED;
+    VkCommandPool pool_ = VK_NULL_HANDLE;
+    std::vector<VkCommandBuffer> cmds_;
+    std::vector<VkFence> fences_;
+    std::vector<VkSemaphore> acquired_, rendered_;
+    std::uint32_t frame_ = 0;
+    HostBuffer capture_readback_;
+    VkFence capture_fence_ = VK_NULL_HANDLE;
+    VkExtent2D capture_extent_{};
+    bool capture_ready_ = false;
+    bool suboptimal_acquire_ = false;
+    // SUBOPTIMAL solo obliga a recrear si la superficie cambio de tamano. Algunos drivers (NVIDIA
+    // en laptops hibridas, al volver de minimizar) lo devuelven en cada cuadro con el mismo tamano;
+    // recrear cada vez descartaba la mitad de los cuadros.
+    bool surface_changed() const;
+    std::uint64_t recreates_ = 0, acquire_out_of_date_ = 0, present_out_of_date_ = 0,
+                  suboptimal_kept_ = 0, suboptimal_recreated_ = 0;
+    bool held_[static_cast<unsigned>(Control::Count)]{};
+    bool pressed_[static_cast<unsigned>(Control::Count)]{};
+    std::string typed_;
+    bool running_ = true;
+    std::string error_;
+
+    // One binding resolved to the codes SDL actually compares against.
+    struct Resolved {
+        BindSource source = BindSource::None;
+        int code = 0;
+        int sign = 1;
+    };
+    Bindings bindings_;
+    Resolved key_[kPadControlCount]{};
+    Resolved gpad_[kPadControlCount]{};
+    Resolved key2_[kPadControlCount]{};
+    Resolved gpad2_[kPadControlCount]{};
+    bool pad_held_[kPadControlCount]{};
+    bool pad_pressed_[kPadControlCount]{};
+    float pad_value_[kPadControlCount]{};
+    bool pad2_held_[kPadControlCount]{};
+    bool pad2_pressed_[kPadControlCount]{};
+    float pad2_value_[kPadControlCount]{};
+    // How long each trigger has been held, for the ramp. In poll ticks rather than seconds, scaled
+    // by the measured frame interval, so a fast host does not ramp faster than a slow one.
+    float ramp_[kPadControlCount]{};
+    float ramp2_[kPadControlCount]{};
+    std::uint64_t last_poll_ns_ = 0;
+
+    std::vector<SDL_Gamepad*> pads_;
+    std::vector<std::string> devices_;
+    void refresh_devices();
+    VkPresentModeKHR choose_present_mode() const;
+
+    bool capturing_ = false, captured_ = false, capture_cancelled_ = false;
+    CaptureFilter capture_filter_ = CaptureFilter::Any;
+    // Cambio de modo: cuantas veces, y cuanto duro la pausa desde la llamada a SDL hasta tener la
+    // swapchain nueva. Se informa al cerrar.
+    int settle_frames_ = 0;
+    int post_frames_ = 0, smooth_frames_ = 0;  // fase posterior a la swapchain nueva
+    std::uint64_t last_begin_ns_ = 0;
+    double mode_post_ms_max_ = 0;
+    std::uint64_t mode_post_slow_ = 0;  // cuadros de mas de 25 ms en esa fase
+    std::uint64_t mode_start_ns_ = 0;
+    std::uint64_t mode_changes_ = 0;
+    double mode_sdl_ms_max_ = 0, mode_sdl_ms_sum_ = 0;
+    double mode_swap_ms_max_ = 0, mode_swap_ms_sum_ = 0;
+    double mode_total_ms_max_ = 0, mode_total_ms_sum_ = 0;
+    std::uint64_t mode_swaps_ = 0;
+    bool fullscreen_target_ = false;
+    bool sync_window_ = false;
+    bool escape_quits_ = true;
+#ifdef KOFXI_WINDOWS_UI
+    bool initial_fullscreen_ = false, block_return_ = false;
+    std::array<kofxi::desktop::ArcadeButtons, 2> arcade_buttons_{};
+    bool desktop_button(SDL_Gamepad* g, int code) const;
+    bool desktop_key(const bool* keys, int code) const;
+#endif
+    PresentMode wanted_present_ = PresentMode::Fifo;
+    Binding capture_{};
+};
+
+// Where a player's bindings are kept when nothing else is asked for: the host's own per-user
+// settings directory, so one layout follows them across every title rather than being written
+// beside whichever game happened to be running. Empty when SDL cannot name such a place, which the
+// caller should treat as "do not persist" rather than as a failure.
+std::string default_bindings_path();
+
+}  // namespace dream::render::vk

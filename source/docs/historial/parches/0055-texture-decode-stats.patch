@@ -1,0 +1,171 @@
+--- a/render/src/vk/texture_cache.cpp
++++ b/render/src/vk/texture_cache.cpp
+@@ -4,6 +4,8 @@
+ #include <cstring>
+ #include <chrono>
+ #include <algorithm>
++#include <cstdio>
++#include <cstdlib>
+ 
+ #include "dream/render/tsp.h"
+ 
+@@ -21,6 +23,79 @@
+     }
+ };
+ 
++// Diagnostic only, off unless DREAM_TEXTURE_STATS is set. Counts decode_texture calls and
++// classifies each by whether it reproduced pixels identical to the previous decode of the same
++// key (redundant work), plus the invalidation events that force re-decodes. Counters only.
++struct TextureStats {
++    std::uint64_t decodes = 0, first = 0, redundant = 0, changed = 0;
++    std::uint64_t dirty_refresh = 0, new_key = 0, failed = 0;
++    std::uint64_t full_invalidations = 0, palette_changes = 0;
++    std::uint64_t range_calls = 0, range_dirtied = 0;
++    std::uint64_t vram_tracking_calls = 0, vram_changed_ranges = 0, vram_entries_dirtied = 0;
++};
++TextureStats g_texture_stats;
++bool g_texture_stats_on = false;
++bool g_texture_stats_init = false;
++std::unordered_map<std::uint64_t, std::uint64_t> g_texture_stats_last_hash;
++
++std::uint64_t texture_stats_hash(const std::vector<std::uint32_t>& pixels) {
++    std::uint64_t h = 0xcbf29ce484222325ull;
++    const std::uint8_t* b = reinterpret_cast<const std::uint8_t*>(pixels.data());
++    for (std::size_t i = 0, n = pixels.size() * sizeof(std::uint32_t); i != n; ++i) {
++        h ^= b[i];
++        h *= 0x100000001b3ull;
++    }
++    return h;
++}
++
++void texture_stats_record(std::uint64_t key, const std::vector<std::uint32_t>& pixels,
++                          bool dirty_path) {
++    if (!g_texture_stats_on)
++        return;
++    ++g_texture_stats.decodes;
++    if (dirty_path)
++        ++g_texture_stats.dirty_refresh;
++    else
++        ++g_texture_stats.new_key;
++    const std::uint64_t h = texture_stats_hash(pixels);
++    auto it = g_texture_stats_last_hash.find(key);
++    if (it == g_texture_stats_last_hash.end())
++        ++g_texture_stats.first;
++    else if (it->second == h)
++        ++g_texture_stats.redundant;
++    else
++        ++g_texture_stats.changed;
++    g_texture_stats_last_hash[key] = h;
++}
++
++void texture_stats_init() {
++    if (g_texture_stats_init)
++        return;
++    g_texture_stats_init = true;
++    const char* v = std::getenv("DREAM_TEXTURE_STATS");
++    if (!v || !*v || *v == '0')
++        return;
++    g_texture_stats_on = true;
++    std::atexit([] {
++        const TextureStats& s = g_texture_stats;
++        std::fprintf(stderr,
++                     "texture stats: decodes=%llu first=%llu redundant=%llu changed=%llu\n"
++                     "  by path: dirty_refresh=%llu new_key=%llu; failed=%llu\n"
++                     "  invalidations: full=%llu palette_changes=%llu range_calls=%llu "
++                     "range_dirtied=%llu\n"
++                     "  vram tracking: calls=%llu changed_ranges=%llu entries_dirtied=%llu\n",
++                     (unsigned long long)s.decodes, (unsigned long long)s.first,
++                     (unsigned long long)s.redundant, (unsigned long long)s.changed,
++                     (unsigned long long)s.dirty_refresh, (unsigned long long)s.new_key,
++                     (unsigned long long)s.failed, (unsigned long long)s.full_invalidations,
++                     (unsigned long long)s.palette_changes, (unsigned long long)s.range_calls,
++                     (unsigned long long)s.range_dirtied,
++                     (unsigned long long)s.vram_tracking_calls,
++                     (unsigned long long)s.vram_changed_ranges,
++                     (unsigned long long)s.vram_entries_dirtied);
++    });
++}
++
+ constexpr std::uint32_t kMaxTextures = 2048;
+ 
+ // Repeat and mirror only describe what happens outside the unit square. A polygon that never goes
+@@ -39,6 +114,7 @@
+ }
+ 
+ bool TextureCache::create(Context& ctx, VkDescriptorSetLayout layout) {
++    texture_stats_init();
+     ctx_ = &ctx;
+     layout_ = layout;
+     VkDescriptorPoolSize size{};
+@@ -70,6 +146,8 @@
+ void TextureCache::invalidate() {
+     if (!ctx_ || !ctx_->device())
+         return;
++    if (g_texture_stats_on)
++        ++g_texture_stats.full_invalidations;
+     for (auto& [key, e] : entries_) free_entry(e);
+     entries_.clear();
+ }
+@@ -78,6 +156,8 @@
+     AccumulateMillis timing{vram_tracking_ms};
+     if (!vram_ || !vram_size_)
+         return;
++    if (g_texture_stats_on)
++        ++g_texture_stats.vram_tracking_calls;
+     if (vram_snapshot_.size() != vram_size_) {
+         // set_memory() already invalidated everything when the backing memory changed.
+         vram_snapshot_.assign(vram_, vram_ + vram_size_);
+@@ -96,6 +176,8 @@
+     }
+     if (changed.empty())
+         return;
++    if (g_texture_stats_on)
++        g_texture_stats.vram_changed_ranges += changed.size();
+     std::vector<std::uint64_t> doomed;
+     for (const auto& [key, e] : entries_) {
+         // Retire an entry only when changed bytes overlap the data this decoder reads. The size
+@@ -127,6 +209,8 @@
+         std::memcpy(vram_snapshot_.data() + begin, vram_ + begin, end - begin);
+     if (doomed.empty())
+         return;
++    if (g_texture_stats_on)
++        g_texture_stats.vram_entries_dirtied += doomed.size();
+     // Offscreen::render waits on its fence before returning to the guest, so no
+     // previous frame can still reference these resources when this runs. A
+     // device-wide idle here serialized every frame that rewrote texture memory.
+@@ -181,6 +265,8 @@
+             it = entries_.erase(it);
+         }
+     }
++    if (g_texture_stats_on)
++        ++g_texture_stats.palette_changes;
+     return true;
+ }
+ 
+@@ -212,6 +298,10 @@
+         }
+     }
+     overwritten += static_cast<std::uint32_t>(doomed.size());
++    if (g_texture_stats_on) {
++        ++g_texture_stats.range_calls;
++        g_texture_stats.range_dirtied += doomed.size();
++    }
+     return doomed.size();
+ }
+ 
+@@ -394,6 +484,7 @@
+                 vkUpdateDescriptorSets(ctx_->device(), 1, &write, 0, nullptr);
+                 e.sampler = sampler;
+             }
++            texture_stats_record(key, pixels, true);
+             e.dirty = false;
+             ++decoded;
+             ++reused_uploads;
+@@ -432,6 +523,7 @@
+         entries_.emplace(key, std::move(e));
+         return VK_NULL_HANDLE;
+     }
++    texture_stats_record(key, pixels, false);
+     e.sampler = sampler_for(tsp, tiled);
+ 
+     VkDescriptorSetAllocateInfo dsai{};

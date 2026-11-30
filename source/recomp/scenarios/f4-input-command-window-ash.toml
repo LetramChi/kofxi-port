@@ -1,0 +1,78 @@
+version = 1
+seed = 1
+duration_frames = 400
+boot_timeout_frames = 12000
+
+# Lote de input de combate: ventana de un COMANDO. El jugador 1 pulsa el comando (x, el gato
+# de la ruta grabada) en el frame 20 de cada tramo y luego a a un hueco creciente; el
+# jugador 2 no actua. Cada tramo va separado 70 frames para que empiece en reposo, y la
+# extraccion comprueba la neutralidad de cada uno antes de usarlo.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 20
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 22
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 90
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 96
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 160
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 172
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 230
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 250
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 300
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 330
+frames = 3
+buttons = ["lp"]

@@ -1,0 +1,375 @@
+diff -ruN a/render/include/dream/render/input_menu.h b/render/include/dream/render/input_menu.h
+--- a/render/include/dream/render/input_menu.h	2026-11-05 13:57:59
++++ b/render/include/dream/render/input_menu.h	2026-11-05 14:23:45
+@@ -82,19 +82,20 @@
+ // screen, with its own rows. Kept apart from InputMenu because a binding row is a capture state
+ // machine and these rows are plain choices.
+ struct SystemSettings {
++    unsigned characters[6] = {0, 1, 2, 7, 6, 9}; // P1/P2 slots, ABC, first slot leader
+     unsigned mode = 0;      // 0 arcade, 1 versus, 2 training
+     unsigned scale = 1;     // 1..3, applied on the next launch
+     bool smooth = false;    // magnify with bilinear rather than showing pixels as pixels
+     unsigned present = 0;   // 0 vsync, 1 immediate, 2 mailbox
+     bool show_fps = false;
+-    std::string versus_spec;  // KOFXI_VERSUS_SPEC used when mode is versus
++    std::string versus_spec;  // legacy settings key; diagnostic scenarios use explicit environment
+ };
+ 
+ class SystemMenu {
+ public:
+-    enum class Action { None, Changed, Exit, Close };
++    enum class Action { None, Changed, Exit, Close, Launch };
+ 
+-    void open(const SystemSettings& settings);
++    void open(const SystemSettings& settings, bool launcher = false);
+     void close() { open_ = false; }
+     bool is_open() const noexcept { return open_; }
+ 
+@@ -111,7 +112,9 @@
+ 
+ private:
+     enum Row : int {
+-        kModeRow = 0,
++        kStartRow = 0,
++        kModeRow,
++        kP1A, kP1B, kP1C, kP2A, kP2B, kP2C,
+         kScaleRow,
+         kFilterRow,
+         kPresentRow,
+@@ -124,6 +127,7 @@
+     SystemSettings settings_{};
+     bool open_ = false;
+     bool dirty_ = false;
++    bool launcher_ = false;
+     int row_ = kModeRow;
+ };
+ 
+diff -ruN a/render/src/input_menu.cpp b/render/src/input_menu.cpp
+--- a/render/src/input_menu.cpp	2026-11-05 13:57:59
++++ b/render/src/input_menu.cpp	2026-11-05 14:12:24
+@@ -200,11 +200,12 @@
+ 
+ // --- the system screen ----------------------------------------------------------------------
+ 
+-void SystemMenu::open(const SystemSettings& settings) {
++void SystemMenu::open(const SystemSettings& settings, bool launcher) {
+     settings_ = settings;
+     open_ = true;
+     dirty_ = false;
+-    row_ = kModeRow;
++    launcher_ = launcher;
++    row_ = launcher ? kStartRow : kModeRow;
+ }
+ 
+ void SystemMenu::move(int delta) {
+@@ -222,6 +223,22 @@
+         return static_cast<unsigned>((static_cast<int>(value) + step + static_cast<int>(count)) %
+                                      static_cast<int>(count));
+     };
++    if (row_ >= kP1A && row_ <= kP2C) {
++        const unsigned slot = static_cast<unsigned>(row_ - kP1A);
++        const unsigned base = slot / 3 * 3;
++        auto id = settings_.characters[slot];
++        // Regular AW roster only; locked boss selection requires a separate profile.
++        for (unsigned attempt = 0; attempt < 33; ++attempt) {
++            id = cycle(id, 33);
++            bool duplicate = false;
++            for (unsigned i = base; i < base + 3; ++i)
++                duplicate |= i != slot && settings_.characters[i] == id;
++            if (!duplicate) break;
++        }
++        settings_.characters[slot] = id;
++        dirty_ = true;
++        return Action::Changed;
++    }
+     switch (row_) {
+         case kModeRow:
+             settings_.mode = cycle(settings_.mode, 3);
+@@ -249,6 +266,8 @@
+ SystemMenu::Action SystemMenu::activate() {
+     if (!open_)
+         return Action::None;
++    if (row_ == kStartRow && launcher_)
++        return Action::Launch;
+     if (row_ == kExitRow)
+         return Action::Exit;
+     if (row_ == kCloseRow)
+@@ -281,7 +300,8 @@
+     fill_rect(rgba, pitch, width, height, cx + pad, cy + (banner_h - mark) / 2, mark, mark,
+               kUiWhite);
+     TextStyle banner{kUiWhite, 0, s};
+-    draw_text(rgba, pitch, width, height, cx + pad + mark + pad, cy + pad / 2, "SYSTEM", banner);
++    draw_text(rgba, pitch, width, height, cx + pad + mark + pad, cy + pad / 2,
++              launcher_ ? "KOF XI - LAUNCHER" : "SYSTEM", banner);
+ 
+     const int left = cx + pad;
+     const int right = cx + card_w - pad;
+@@ -303,11 +323,22 @@
+     };
+ 
+     static const char* const kModes[] = {"ARCADE", "VERSUS", "TRAINING"};
++    static const char* const kRoster[] = {
++        "ASH", "OSWALD", "SHEN WOO", "ELISABETH", "DUO LON", "BENIMARU", "TERRY", "KIM",
++        "DUCK KING", "RYO", "YURI", "KING", "B JENET", "GATO", "TIZOC", "RALF", "CLARK",
++        "WHIP", "ATHENA", "KENSOU", "MOMOKO", "VANESSA", "BLUE MARY", "RAMON", "MALIN",
++        "KASUMI", "EIJI", "K PRIME", "KULA", "MAXIMA", "KYO", "IORI", "SHINGO"};
+     static const char* const kPresent[] = {"VSYNC", "IMMEDIATE", "MAILBOX"};
+     const unsigned mode = std::min(settings_.mode, 2u);
+     const unsigned present = std::min(settings_.present, 2u);
+ 
++    row(kStartRow, launcher_ ? "START GAME" : "MODE / TEAMS", launcher_ ? "ENTER" : "NEXT LAUNCH");
+     row(kModeRow, "MODE", "< " + std::string(kModes[mode]) + " >");
++    for (unsigned i = 0; i < 6; ++i) {
++        const auto id = settings_.characters[i];
++        const std::string name = std::string(i < 3 ? "P1 " : "P2 ") + "ABC"[i % 3];
++        row(kP1A + static_cast<int>(i), name, id < 33 ? kRoster[id] : "LOCKED");
++    }
+     row(kScaleRow, "SCALE *", "< " + std::to_string(settings_.scale) + "X >");
+     row(kFilterRow, "FILTER", settings_.smooth ? "< SMOOTH >" : "< SHARP >");
+     row(kPresentRow, "PRESENT", "< " + std::string(kPresent[present]) + " >");
+@@ -322,7 +353,7 @@
+ 
+     const TextStyle hint{kUiGrey, 0, s};
+     draw_text(rgba, pitch, width, height, left, cy + card_h - line,
+-              "ARROWS CHANGE, RETURN ACTIVATES, ESCAPE CLOSES", hint);
++              "ARROWS CHANGE, ENTER STARTS, ESC CLOSES", hint);
+     draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2,
+               "* APPLIED ON THE NEXT LAUNCH", hint);
+ }
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-05 14:01:26
++++ b/runtime/boot/boot_main.cpp	2026-11-05 19:07:25
+@@ -45,6 +45,7 @@
+ 
+ // KOF XI: defined in recomp/devices/register_devices.cpp (patches/0002).
+ void kofxi_register_devices(dream::System& sys);
++void kofxi_start_mode(unsigned mode, const unsigned* six_characters);
+ // KOF XI: defined in recomp/devices/register_devices.cpp (patches/0004); replaces maple.attach(0, pad).
+ void kofxi_attach_input(dream::System& sys, dream::maple::Bus& maple,
+                         std::unique_ptr<dream::maple::Controller> pad);
+@@ -76,15 +77,6 @@
+ // launcher that sets a variable is stating an intent for this run, while the settings file states
+ // one for the next.
+ #ifdef DREAM_WITH_RENDERER
+-void set_env_if_unset(const char* name, const char* value) {
+-#if defined(_WIN32)
+-    if (!std::getenv(name))
+-        _putenv_s(name, value);
+-#else
+-    setenv(name, value, 0);
+-#endif
+-}
+-
+ // The system screen's file. Plain key=value, one per line, next to the bindings: small enough to
+ // read with the same eyes and no parser worth a dependency. Unknown keys are ignored so a newer
+ // build can add one without breaking an older settings file.
+@@ -114,7 +106,21 @@
+             s.show_fps = value == "on";
+         else if (key == "versus_spec")
+             s.versus_spec = value;
++        else if (key.size() == 5 && key.compare(0, 4, "char") == 0 && key[4] >= '0' && key[4] <= '5') {
++            char* end = nullptr;
++            const auto id = std::strtoul(value.c_str(), &end, 10);
++            if (end != value.c_str() && *end == '\0' && id < 33)
++                s.characters[key[4] - '0'] = static_cast<unsigned>(id);
++        }
+     }
++    for (unsigned base : {0u, 3u}) {
++        if (s.characters[base] == s.characters[base + 1] ||
++            s.characters[base] == s.characters[base + 2] ||
++            s.characters[base + 1] == s.characters[base + 2]) {
++            const dream::render::SystemSettings defaults;
++            for (unsigned i = base; i < base + 3; ++i) s.characters[i] = defaults.characters[i];
++        }
++    }
+     return s;
+ }
+ 
+@@ -128,6 +134,7 @@
+     out << "present=" << (s.present == 1 ? "immediate" : s.present == 2 ? "mailbox" : "vsync")
+         << '\n';
+     out << "fps=" << (s.show_fps ? "on" : "off") << '\n';
++    for (unsigned i = 0; i < 6; ++i) out << "char" << i << '=' << s.characters[i] << '\n';
+     if (!s.versus_spec.empty())
+         out << "versus_spec=" << s.versus_spec << '\n';
+     return static_cast<bool>(out);
+@@ -612,8 +619,12 @@
+                 const auto action = system.activate();
+                 if (action == dream::render::SystemMenu::Action::Exit)
+                     exit_from_system();
+-                else if (action == dream::render::SystemMenu::Action::Close)
++                else if (action == dream::render::SystemMenu::Action::Launch) {
++                    settings = system.settings();
++                    settings_dirty = true;
+                     close_system();
++                } else if (action == dream::render::SystemMenu::Action::Close)
++                    close_system();
+             }
+             apply_system();
+             return;
+@@ -1383,7 +1394,9 @@
+         "  --bindings FILE        controller bindings; the default is one file per user, shared\n"
+         "                         by every title. F1 (or a pad's select button) opens the screen\n"
+         "                         that edits them, and writes them back here.\n"
+-        "  --settings FILE        the system screen's choices (mode, scale, filter, present, fps);\n"
++        "  --mode MODE            arcade, versus, training; built-in teams, no external spec\n"
++        "  --launch-menu          choose mode and teams before the guest starts (--window)\n"
++        "  --settings FILE        the system screen's choices (mode, teams, scale, filter, fps);\n"
+         "                         the default is settings.txt next to the bindings. F2 opens it.\n"
+         "  --vmu FILE             a 128 KB memory-card image; writes are saved back to it.\n"
+         "  --flash FILE           a 128 KB console flash image; without it one is synthesised\n"
+@@ -1446,6 +1459,9 @@
+ }
+ 
+ int main(int argc, char** argv) {
++    unsigned launch_mode = 0;
++    unsigned launch_characters[6] = {0, 1, 2, 7, 6, 9};
++    bool mode_set = false, launch_menu = false;
+     std::string config, report, sample_file, dump;
+     bool stop_on_ta = false;
+     // No limit unless one is asked for. A run that stops on its own after a number of frames
+@@ -1582,6 +1598,16 @@
+                 return 2;
+             }
+ #endif
++        } else if (!std::strcmp(argv[i], "--mode") && i + 1 < argc) {
++            const std::string mode = argv[++i];
++            if (mode != "arcade" && mode != "versus" && mode != "training") {
++                std::fprintf(stderr, "--mode must be arcade, versus or training\n");
++                return 2;
++            }
++            launch_mode = mode == "versus" ? 1u : mode == "training" ? 2u : 0u;
++            mode_set = true;
++        } else if (!std::strcmp(argv[i], "--launch-menu")) {
++            launch_menu = true;
+         } else if (!std::strcmp(argv[i], "--settings") && i + 1 < argc) {
+             settings_file = argv[++i];
+             settings_file_set = true;
+@@ -1660,17 +1686,9 @@
+     if (!settings_file_set)
+         settings_file = default_settings_path();
+     dream::render::SystemSettings boot_settings = load_settings(settings_file);
+-    // The mode decides what the run is before the guest starts: the versus driver reads its spec
+-    // from the environment while the devices are registered, and the training profile pins both
+-    // health bars through the arcade health control that already exists.
+-    if (boot_settings.mode == 1) {
+-        if (boot_settings.versus_spec.empty())
+-            std::fprintf(stderr, "settings: versus mode without versus_spec; staying in arcade\n");
+-        else
+-            set_env_if_unset("KOFXI_VERSUS_SPEC", boot_settings.versus_spec.c_str());
+-    } else if (boot_settings.mode == 2) {
+-        set_env_if_unset("KOFXI_POINT_HEALTH", "1:0:65535:pin;2:0:65535:pin");
+-    }
++    if (mode_set) boot_settings.mode = launch_mode;
++    else launch_mode = boot_settings.mode;
++    std::copy(boot_settings.characters, boot_settings.characters + 6, launch_characters);
+     // An explicit flag wins over the file: the file is for a player, the flag for a measurement.
+     if (!scale_set)
+         scale = boot_settings.scale;
+@@ -1682,7 +1700,21 @@
+     (void)settings_file;
+     (void)settings_file_set;
+     (void)scale_set;
++    if (launch_menu) {
++        std::fprintf(stderr, "--launch-menu requires a renderer build and --window\n");
++        return 2;
++    }
+ #endif
++    if (launch_menu && !window_mode) {
++        std::fprintf(stderr, "--launch-menu requires --window\n");
++        return 2;
++    }
++    const bool diagnostic_mode = std::getenv("KOFXI_VERSUS_SPEC") ||
++        std::getenv("KOFXI_ARCADE_CAPTURE_DIR") || std::getenv("KOFXI_ARCADE_REPLAY_INPUTS");
++    if (diagnostic_mode && (mode_set || launch_menu)) {
++        std::fprintf(stderr, "--mode/--launch-menu cannot override a diagnostic scenario\n");
++        return 2;
++    }
+     if (config.empty()) {
+         std::fprintf(stderr, "--config is required\n");
+         return 2;
+@@ -1998,6 +2030,67 @@
+         live->bindings_path =
+             bindings_file_set ? bindings_file : dream::render::vk::default_bindings_path();
+         live->load_bindings();
++        // Stop before the first guest instruction. A launcher is not a savestate and does not
++        // write a guessed scene PC. Timed diagnostic runs never open it implicitly.
++        if (launch_menu || (!mode_set && !diagnostic_mode && !max_frames && !max_seconds)) {
++            live->pixels.assign(640 * 480, 0xFF202020u);
++            live->shown.width = 640;
++            live->shown.height = 480;
++            live->have_frame = true;
++            live->system.open(live->settings, true);
++            live->window.set_escape_quits(false);
++            // Test hook: a scripted walk over the launcher, so the menu can be exercised without a
++            // physical keyboard. Syntax: "down@1,right@2,enter@4", one step per presented frame.
++            struct MenuStep { unsigned at; std::string action; };
++            std::vector<MenuStep> menu_script;
++            if (const char* script = std::getenv("KOFXI_MENU_SCRIPT")) {
++                std::string rest = script;
++                while (!rest.empty()) {
++                    const auto comma = rest.find(',');
++                    const std::string one = rest.substr(0, comma);
++                    rest = comma == std::string::npos ? std::string() : rest.substr(comma + 1);
++                    const auto at = one.find('@');
++                    if (at == std::string::npos)
++                        continue;
++                    const std::string action = one.substr(0, at);
++                    const auto step = static_cast<unsigned>(
++                        std::strtoul(one.c_str() + at + 1, nullptr, 0));
++                    menu_script.push_back({step, action});
++                }
++            }
++            try {
++                unsigned step = 0;
++                while (live->system.is_open()) {
++                    for (const auto& entry : menu_script) {
++                        if (entry.at != step)
++                            continue;
++                        const std::string& action = entry.action;
++                        if (action == "up") live->system.move(-1);
++                        else if (action == "down") live->system.move(1);
++                        else if (action == "left") live->system.adjust(-1);
++                        else if (action == "right") live->system.adjust(1);
++                        else if (action == "enter" || action == "start") {
++                            const auto result = live->system.activate();
++                            if (result == dream::render::SystemMenu::Action::Launch) {
++                                live->settings = live->system.settings();
++                                live->settings_dirty = true;
++                                live->save_settings_if_dirty();
++                                live->system.close();
++                            } else if (result == dream::render::SystemMenu::Action::Close) {
++                                live->system.close();
++                            } else if (result == dream::render::SystemMenu::Action::Exit) {
++                                return 0;
++                            }
++                        }
++                    }
++                    if (!live->present(0, 0)) return 0;
++                    std::this_thread::sleep_for(std::chrono::milliseconds(8));
++                    ++step;
++                }
++            } catch (const StopRun&) { return 0; }
++            launch_mode = live->settings.mode;
++            std::copy(live->settings.characters, live->settings.characters + 6, launch_characters);
++        }
+         std::printf("F1 (or a pad's select button) opens the controller bindings\n");
+         auto previous_render = std::move(pvr.on_render);
+         pvr.on_render = [&live, previous_render](const std::vector<std::uint32_t>& stream) {
+@@ -2065,6 +2158,16 @@
+     }
+ #endif
+     // Real-time clock: the host date at start, then one tick per guest second.
++    if (!diagnostic_mode) {
++        // Say which flow is about to run even when it comes from the saved settings: a plain
++        // launch inheriting versus from a previous session otherwise looks like a boot failure.
++        std::printf("launch: effective mode %s (%s)\n",
++                    launch_mode == 1 ? "versus" : launch_mode == 2 ? "training" : "arcade",
++                    mode_set ? "flag" : "settings");
++        std::fflush(stdout);
++    }
++    if (!diagnostic_mode && (mode_set || launch_mode != 0 || launch_menu))
++        kofxi_start_mode(launch_mode, launch_characters);
+     // AICA control block with the ARM7 that runs the title's sound driver from sound RAM
+     // (WP2.5; no sound generation yet).
+     dream::aica::Aica aica(sys.sched, sys.holly, sys.memory);

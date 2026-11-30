@@ -1,0 +1,217 @@
+#include <doctest.h>
+#include "dream/render/input_menu.h"
+#include <cstdlib>
+#include <fstream>
+#include <vector>
+
+TEST_CASE("the home menu offers Resume, System, Controllers, Cheats, Netplay, Reset and Exit in order") {
+    using namespace dream::render;
+    SystemMenu menu;
+    menu.open(SystemSettings{});
+    CHECK(menu.activate() == SystemMenu::Action::Close);  // RESUME GAME
+    menu.open(SystemSettings{});
+    menu.move(1);
+    CHECK(menu.activate() == SystemMenu::Action::None);  // SYSTEM
+    CHECK(menu.back() == SystemMenu::Action::None);      // vuelve a SYSTEM
+    menu.move(1);
+    CHECK(menu.activate() == SystemMenu::Action::Controllers);
+    menu.move(1);
+    CHECK(menu.activate() == SystemMenu::Action::None);  // CHEATS: primero las reglas del juego
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.settings().unlock_bosses);
+    menu.move(1);
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.settings().same_chars);
+    menu.move(3);  // P1 LIFE, tras STAGE y VS LIMIT
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.settings().cheat_health[0]);
+    menu.move(8);
+    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
+    CHECK(menu.settings().cheat_round_time == 10);
+    menu.move(1);
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.settings().cheat_time_stop);
+    CHECK(menu.settings().cheat_round_time == 0);
+    CHECK(menu.back() == SystemMenu::Action::None);      // vuelve a CHEATS
+    CHECK(menu.back() == SystemMenu::Action::Close);
+}
+
+TEST_CASE("reset and exit both require confirmation; the startup menu can launch") {
+    using namespace dream::render;
+    SystemMenu menu;
+    menu.open(SystemSettings{});
+    menu.move(5);  // RESET GAME (NETPLAY va antes)
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    CHECK(menu.activate() == SystemMenu::Action::Reset);
+    menu.move(1);  // EXIT GAME
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    CHECK(menu.activate() == SystemMenu::Action::Exit);
+    menu.activate();          // arma EXIT
+    menu.move(-1);            // moverse desarma
+    menu.move(1);
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    menu.move(2);  // da la vuelta a RESUME y baja a SYSTEM
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    CHECK(menu.back() == SystemMenu::Action::None);
+    CHECK(menu.back() == SystemMenu::Action::Close);
+    menu.open(SystemSettings{}, true);
+    menu.move(1);
+    menu.activate();  // SYSTEM
+    CHECK(menu.activate() == SystemMenu::Action::Launch);
+}
+
+TEST_CASE("the GPU choice cycles auto, integrated and dedicated") {
+    using namespace dream::render;
+    SystemMenu menu;
+    menu.open(SystemSettings{});
+    menu.move(1);
+    menu.activate();  // SYSTEM
+#ifdef KOFXI_WINDOWS_UI
+    menu.move(5);
+#else
+    menu.move(4);
+#endif
+    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
+    CHECK(menu.settings().gpu == 1);
+    menu.adjust(1);
+    CHECK(menu.settings().gpu == 2);
+    menu.adjust(1);
+    CHECK(menu.settings().gpu == 0);
+}
+
+#ifdef KOFXI_WINDOWS_UI
+TEST_CASE("display controls request one toggle without rewriting game settings") {
+    using namespace dream::render;
+    SystemMenu menu;
+    menu.open(SystemSettings{});
+    menu.move(1);
+    menu.activate();  // SYSTEM: DISPLAY MODE es la primera fila
+    CHECK(menu.adjust(1) == SystemMenu::Action::ToggleFullscreen);
+    CHECK(menu.adjust(-1) == SystemMenu::Action::ToggleFullscreen);
+    CHECK(menu.activate() == SystemMenu::Action::ToggleFullscreen);
+    CHECK_FALSE(menu.dirty());
+}
+#endif
+
+TEST_CASE("launcher draws into a bounded frame") {
+    using namespace dream::render;
+    constexpr unsigned width = 640, height = 480;
+    std::vector<std::uint32_t> pixels(width * height + 2, 0x12345678u);
+    SystemMenu menu;
+    menu.open(SystemSettings{}, true);
+    menu.draw(pixels.data() + 1, width, width, height);
+    CHECK(pixels.front() == 0x12345678u);
+    CHECK(pixels.back() == 0x12345678u);
+    if (const auto* path = std::getenv("KOFXI_MENU_TEST_IMAGE")) {
+        std::ofstream out(path, std::ios::binary);
+        out << "P6\n640 480\n255\n";
+        for (unsigned i = 1; i <= width * height; ++i) {
+            const char rgb[] = {static_cast<char>(pixels[i]), static_cast<char>(pixels[i] >> 8),
+                                static_cast<char>(pixels[i] >> 16)};
+            out.write(rgb, 3);
+        }
+        REQUIRE(out.good());
+    }
+}
+
+TEST_CASE("netplay page: host waits, join needs an address, connecting can be cancelled") {
+    using namespace dream::render;
+    SystemMenu menu;
+    menu.open(SystemSettings{});
+    menu.move(4);  // NETPLAY
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    // Anfitrion: MODE, INPUT DELAY, MAX ROLLBACK, WAIT FOR PLAYER 2, BACK.
+    menu.move(1);
+    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
+    CHECK(menu.settings().net_delay == 3);
+    menu.move(1);
+    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
+    CHECK(menu.settings().net_window == 7);
+    menu.move(1);
+    CHECK(menu.activate() == SystemMenu::Action::NetStart);
+    // Invitado: sin IP no conecta; la IP se teclea en su fila.
+    menu.move(-3);
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK_FALSE(menu.settings().net_host);
+    menu.move(1);  // HOST IP
+    menu.type_text("192.168.1.55\b");
+    CHECK(menu.settings().net_address == "192.168.1.5");
+    menu.move(2);  // CONNECT
+    CHECK(menu.activate() == SystemMenu::Action::NetStart);
+    NetMenuStatus st;
+    st.state = 1;
+    menu.set_net_status(st);
+    menu.move(-10);
+    CHECK(menu.activate() == SystemMenu::Action::NetCancel);  // CANCEL es la primera fila
+    CHECK(menu.back() == SystemMenu::Action::None);
+    CHECK(menu.back() == SystemMenu::Action::Close);
+}
+
+TEST_CASE("during a netplay session the home menu hides cheats and reset; leaving asks twice") {
+    using namespace dream::render;
+    SystemMenu menu;
+    NetMenuStatus st;
+    st.state = 2;
+    menu.set_net_status(st);
+    menu.open(SystemSettings{});
+    menu.move(1);  // NETPLAY
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    CHECK(menu.activate() == SystemMenu::Action::None);  // LEAVE: primera pulsacion arma
+    CHECK(menu.activate() == SystemMenu::Action::NetLeave);
+    CHECK(menu.back() == SystemMenu::Action::None);
+    menu.move(3);  // RESUME, NETPLAY, SYSTEM, CONTROLLERS, EXIT: de NETPLAY a EXIT
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    CHECK(menu.activate() == SystemMenu::Action::Exit);
+}
+
+TEST_CASE("netplay page draws into a bounded frame") {
+    using namespace dream::render;
+    constexpr unsigned width = 640, height = 480;
+    std::vector<std::uint32_t> pixels(width * height + 2, 0x12345678u);
+    SystemMenu menu;
+    SystemSettings s;
+    s.net_host = false;
+    s.net_address = "192.168.100.10";
+    menu.open(s);
+    menu.move(4);
+    menu.activate();
+    NetMenuStatus st;
+    st.line1 = "COULD NOT CONNECT:";
+    st.line2 = "EL ANFITRION NO RESPONDE EN 192.168.100.10:7000";
+    menu.set_net_status(st);
+    menu.draw(pixels.data() + 1, width, width, height);
+    CHECK(pixels.front() == 0x12345678u);
+    CHECK(pixels.back() == 0x12345678u);
+    if (const auto* path = std::getenv("KOFXI_NETPLAY_TEST_IMAGE")) {
+        std::ofstream out(path, std::ios::binary);
+        out << "P6\n640 480\n255\n";
+        for (unsigned i = 1; i <= width * height; ++i) {
+            const char rgb[] = {static_cast<char>(pixels[i]), static_cast<char>(pixels[i] >> 8),
+                                static_cast<char>(pixels[i] >> 16)};
+            out.write(rgb, 3);
+        }
+    }
+}
+
+TEST_CASE("host ip can be entered with arrows only") {
+    using namespace dream::render;
+    SystemMenu menu;
+    SystemSettings s;
+    s.net_host = false;
+    menu.open(s);
+    menu.move(4);
+    menu.activate();  // NETPLAY
+    menu.move(1);     // HOST IP
+    CHECK(menu.activate() == SystemMenu::Action::None);  // entra a editar: 192.168.1.1
+    CHECK(menu.settings().net_address == "192.168.1.1");
+    menu.adjust(1);   // agrega un caracter (copia el anterior)
+    menu.move(-1);    // sube: 1 -> 2
+    CHECK(menu.settings().net_address == "192.168.1.12");
+    menu.move(2);     // baja dos: 2 -> 0
+    menu.adjust(-1);
+    menu.move(1);     // 1 -> 0 (baja)
+    CHECK(menu.settings().net_address == "192.168.1.00");
+    menu.move(1);     // 0 -> espacio (borrar)
+    CHECK(menu.activate() == SystemMenu::Action::Changed);  // ENTER termina y limpia
+    CHECK(menu.settings().net_address == "192.168.1.0");
+}

@@ -1,0 +1,112 @@
+diff -ruN a/render/include/dream/render/vk/offscreen.h b/render/include/dream/render/vk/offscreen.h
+--- a/render/include/dream/render/vk/offscreen.h	2026-11-29 10:43:41.608869355 -0300
++++ b/render/include/dream/render/vk/offscreen.h	2026-11-29 10:43:57.694151952 -0300
+@@ -43,7 +43,10 @@
+     std::uint32_t width() const noexcept { return extent_.width; }
+     std::uint32_t height() const noexcept { return extent_.height; }
+ 
+-    // Draws one decoded frame and waits for it to finish. Afterwards pixels() holds the result.
++    // Draws one decoded frame. Fase 9.6: ya no espera a que la GPU termine; la espera se hace en
++    // pixels() (cuando la CPU necesita los pixeles) o al empezar el siguiente render (antes de tocar
++    // buffers que la GPU podria estar usando). Asi la GPU dibuja mientras la CPU sigue emulando.
++    // pixel_buffer() se usa en la misma cola de la GPU, ordenada por la barrera final del render.
+     bool render(Renderer& renderer, const Frame& frame, const FrameGeometry& geometry);
+ 
+     // The last rendered frame as RGBA8888, width() * height() pixels, row 0 at the top. Null
+@@ -55,7 +58,9 @@
+ 
+     const std::string& error() const noexcept { return error_; }
+     std::uint64_t frames = 0;
+-    double prepare_ms = 0.0, wait_ms = 0.0;  // cumulative time spent preparing and waiting
++    mutable double prepare_ms = 0.0, wait_ms = 0.0;  // cumulative time spent preparing and waiting
++    // Espera el render pendiente (si hay). Devuelve false si la GPU no termino en un segundo.
++    bool finish() const noexcept;
+ 
+ private:
+     Context* ctx_ = nullptr;
+@@ -74,7 +79,8 @@
+     VkFence fence_ = VK_NULL_HANDLE;
+     HostBuffer readback_;
+     bool have_pixels_ = false;
+-    std::string error_;
++    mutable bool pending_ = false;
++    mutable std::string error_;
+ };
+ 
+ }  // namespace dream::render::vk
+diff -ruN a/render/src/vk/offscreen.cpp b/render/src/vk/offscreen.cpp
+--- a/render/src/vk/offscreen.cpp	2026-11-29 10:43:41.607606362 -0300
++++ b/render/src/vk/offscreen.cpp	2026-11-29 10:43:57.694376729 -0300
+@@ -230,6 +230,7 @@
+ }
+ 
+ void Offscreen::destroy() {
++    finish();
+     if (ctx_ && ctx_->device()) {
+         VkDevice dev = ctx_->device();
+         if (fence_)
+@@ -265,9 +266,34 @@
+     ctx_ = nullptr;
+ }
+ 
++bool Offscreen::finish() const noexcept {
++    if (!pending_ || !ctx_)
++        return true;
++    pending_ = false;
++    // One second is far longer than any frame takes; waiting for ever would turn a lost device
++    // into a hung launcher with nothing on screen to say so.
++    const auto wait_started = std::chrono::steady_clock::now();
++    const VkResult wait_result =
++        vkWaitForFences(ctx_->device(), 1, &fence_, VK_TRUE, 1'000'000'000ull);
++    wait_ms += std::chrono::duration<double, std::milli>(
++                   std::chrono::steady_clock::now() - wait_started)
++                   .count();
++    if (wait_result != VK_SUCCESS) {
++        error_ = "the GPU did not finish the frame within a second";
++        return false;
++    }
++    record_frame_digest(static_cast<const std::uint32_t*>(readback_.mapped()), frames, extent_.width,
++                        extent_.height);
++    return true;
++}
++
+ bool Offscreen::render(Renderer& renderer, const Frame& frame, const FrameGeometry& geometry) {
+     if (!ctx_ || !cmd_)
+         return false;
++    // El render anterior tiene que haber terminado antes de reutilizar el comando y de que prepare()
++    // escriba texturas y geometria que la GPU podria estar leyendo.
++    if (!finish())
++        return false;
+     vkResetCommandBuffer(cmd_, 0);
+     VkCommandBufferBeginInfo bi{};
+     bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+@@ -455,27 +481,16 @@
+         error_ = "vkQueueSubmit failed";
+         return false;
+     }
+-    // One second is far longer than any frame takes; waiting for ever would turn a lost device
+-    // into a hung launcher with nothing on screen to say so.
+-    const auto wait_started = std::chrono::steady_clock::now();
+-    const VkResult wait_result =
+-        vkWaitForFences(ctx_->device(), 1, &fence_, VK_TRUE, 1'000'000'000ull);
+-    wait_ms += std::chrono::duration<double, std::milli>(
+-                   std::chrono::steady_clock::now() - wait_started)
+-                   .count();
+-    if (wait_result != VK_SUCCESS) {
+-        error_ = "the GPU did not finish the frame within a second";
+-        return false;
+-    }
++    pending_ = true;
+     have_pixels_ = true;
+     ++frames;
+-    record_frame_digest(pixels(), frames, extent_.width, extent_.height);
+     return true;
+ }
+ 
+ const std::uint32_t* Offscreen::pixels() const noexcept {
+     if (!have_pixels_)
+         return nullptr;
++    finish();  // la CPU va a leer (o dibujar encima de) los pixeles: esperar a la GPU
+     return static_cast<const std::uint32_t*>(readback_.mapped());
+ }
+ 

@@ -1,0 +1,139 @@
+version = 1
+seed = 1
+duration_frames = 1850
+boot_timeout_frames = 12000
+
+# Frontera de la ventana de Kyo: mismo cuarto de circulo (abajo, abajo+derecha, derecha+A) con
+# separaciones 9, 10, 11, 12, 14, 16 y un control sin movimiento. Especial = accion 198, control = 89.
+# Comparar con los 10 frames medidos para Iori: si coincide, la ventana es del comando y no del
+# personaje. Intentos separados 250 frames (el movimiento de uno se filtra al siguiente si van juntos).
+[p1]
+team = ["kyo", "iori", "terry"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+# control: sin movimiento
+[[actions]]
+player = 1
+at = 40
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 9
+[[actions]]
+player = 1
+at = 290
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 292
+frames = 2
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 303
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 10
+[[actions]]
+player = 1
+at = 540
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 542
+frames = 2
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 554
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 11
+[[actions]]
+player = 1
+at = 790
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 792
+frames = 2
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 805
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 12
+[[actions]]
+player = 1
+at = 1040
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 1042
+frames = 2
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 1056
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 14
+[[actions]]
+player = 1
+at = 1290
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 1292
+frames = 2
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 1308
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 16
+[[actions]]
+player = 1
+at = 1540
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 1542
+frames = 2
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 1560
+frames = 3
+buttons = ["right", "lp"]

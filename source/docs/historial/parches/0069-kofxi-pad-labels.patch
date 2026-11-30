@@ -1,0 +1,28 @@
+Etiquetas F1 de KOF XI: los controles muestran la funcion del juego, no la letra Dreamcast.
+
+--- a/render/src/input.cpp
++++ b/render/src/input.cpp
+@@ -15,10 +15,10 @@
+ 
+ // The file keys are a promise: change one and everybody's binding for it silently reverts.
+ constexpr Entry kEntries[] = {
+-    {PadControl::A, "a", "A"},
+-    {PadControl::B, "b", "B"},
+-    {PadControl::X, "x", "X"},
+-    {PadControl::Y, "y", "Y"},
++    {PadControl::A, "a", "LP (A)"},
++    {PadControl::B, "b", "HP (C)"},
++    {PadControl::X, "x", "LK (B)"},
++    {PadControl::Y, "y", "HK (D)"},
+     {PadControl::Start, "start", "START"},
+     {PadControl::Up, "dpad_up", "D-PAD UP"},
+     {PadControl::Down, "dpad_down", "D-PAD DOWN"},
+@@ -30,7 +30,7 @@
+     {PadControl::StickDown, "stick_down", "STICK DOWN"},
+     {PadControl::StickLeft, "stick_left", "STICK LEFT"},
+     {PadControl::StickRight, "stick_right", "STICK RIGHT"},
+-    {PadControl::C, "c", "C"},
++    {PadControl::C, "c", "BLOWBACK (E)"},
+     {PadControl::Coin, "coin", "COIN"},
+     {PadControl::Service, "service", "SERVICE"},
+     {PadControl::Test, "test", "TEST"},

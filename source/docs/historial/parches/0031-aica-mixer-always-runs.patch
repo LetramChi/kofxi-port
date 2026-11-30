@@ -1,0 +1,59 @@
+Keep the AICA mixer running in headless runs.
+
+The no-audio performance patch (0021) stopped the mixer when the host does
+not want the sound: `render_audio` gated `mixer.sample()`.  The mixer is
+not host-side decoration: it runs the DSP and writes the mixed output back
+into the ARAM that the ARM7 program reads.  Skipping it changes the sound
+hardware state the guest sees, and with it the timing of the machine.
+
+Measured on Ash's close LP (action 88) against Kim in the recomp: with the
+mixer skipped the hit lands one fight frame later and the defender loses
+4 health; with the mixer running it lands as before and the defender
+loses 3.  The stun (5) and the block (3) are the same either way.  The
+host output (sink, WAV and the PC histogram) stays optional, and a
+300-frame headless run costs the same as before (about 69 s), so this
+does not give back the speed the patch was after.
+
+diff --git a/runtime/src/aica/aica.cpp b/runtime/src/aica/aica.cpp
+--- a/runtime/src/aica/aica.cpp
++++ b/runtime/src/aica/aica.cpp
+@@ -236,10 +236,12 @@
+     step_timers();
+     set16(kScipd, reg16(kScipd) | kIntSampleDone);
+     set16(kMcipd, reg16(kMcipd) | kIntSampleDone);
+-    if (render_audio)
+-        mixer.sample(last_left, last_right);
+-    else
+-        last_left = last_right = 0;
++    // The mixer is the device: it runs the DSP and writes the mixed output back into the
++    // ARAM, which the ARM7 program reads.  Skipping it changes the sound hardware state the
++    // guest sees, and with it the timing of the whole machine: a headless run then lands the
++    // same hit one frame later and with a different damage.  Only the host output (sink, WAV
++    // and the PC histogram) is optional.
++    mixer.sample(last_left, last_right);
+     if (on_sample)
+         on_sample(last_left, last_right);
+     update_arm_interrupts();
+diff --git a/runtime/include/dream/runtime/aica/aica.h b/runtime/include/dream/runtime/aica/aica.h
+--- a/runtime/include/dream/runtime/aica/aica.h
++++ b/runtime/include/dream/runtime/aica/aica.h
+@@ -50,8 +50,6 @@
+     // is raised, both interrupt controllers are re-evaluated and the mixer produces one stereo
+     // sample, handed to `on_sample` when set. Scheduled on the virtual clock; callable by tests.
+     void sample_tick();
+-    // Whether the host mixer generates samples for playback or WAV capture.
+-    bool render_audio = true;
+     std::function<void(std::int16_t left, std::int16_t right)> on_sample;
+     std::int16_t last_left = 0, last_right = 0;
+ 
+diff --git a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -1738,7 +1738,6 @@
+ #else
+     const bool want_audio = false;
+ #endif
+-    aica.render_audio = want_audio || !wav.empty();
+     // ARM7 program-counter profiling is opt-in: updating a hash table on every 44.1 kHz tick
+     // adds measurable host work to every normal run.
+     std::unordered_map<std::uint32_t, std::uint64_t> arm_pcs;

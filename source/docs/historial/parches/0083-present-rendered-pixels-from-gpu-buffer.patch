@@ -1,0 +1,108 @@
+--- a/render/include/dream/render/vk/offscreen.h
++++ b/render/include/dream/render/vk/offscreen.h
+@@ -49,6 +49,9 @@
+     // The last rendered frame as RGBA8888, width() * height() pixels, row 0 at the top. Null
+     // before the first successful render().
+     const std::uint32_t* pixels() const noexcept;
++    VkBuffer pixel_buffer() const noexcept {
++        return have_pixels_ ? readback_.handle() : VK_NULL_HANDLE;
++    }
+ 
+     const std::string& error() const noexcept { return error_; }
+     std::uint64_t frames = 0;
+--- a/render/src/vk/offscreen.cpp
++++ b/render/src/vk/offscreen.cpp
+@@ -157,7 +157,7 @@
+         return false;
+     }
+     if (!readback_.ensure(ctx, static_cast<VkDeviceSize>(width) * height * 4,
+-                          VK_BUFFER_USAGE_TRANSFER_DST_BIT)) {
++                          VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) {
+         error_ = "could not allocate the readback buffer";
+         return false;
+     }
+@@ -420,6 +420,10 @@
+ 
+     // The render pass left the colour image as a transfer source, so the copy needs no barrier of
+     // its own; the subpass dependency above orders it.
++    // The presenter may still be reading the previous frame from this buffer on the same
++    // graphics queue. Order that transfer read before overwriting it with the next frame.
++    vkCmdPipelineBarrier(cmd_, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
++                         0, 0, nullptr, 0, nullptr, 0, nullptr);
+     VkBufferImageCopy copy{};
+     copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+     copy.imageExtent = {extent_.width, extent_.height, 1};
+@@ -428,13 +432,14 @@
+     VkBufferMemoryBarrier to_host{};
+     to_host.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+     to_host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+-    to_host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
++    to_host.dstAccessMask = VK_ACCESS_HOST_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT;
+     to_host.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+     to_host.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+     to_host.buffer = readback_.handle();
+     to_host.offset = 0;
+     to_host.size = VK_WHOLE_SIZE;
+-    vkCmdPipelineBarrier(cmd_, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0,
++    vkCmdPipelineBarrier(cmd_, VK_PIPELINE_STAGE_TRANSFER_BIT,
++                         VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                          0, nullptr, 1, &to_host, 0, nullptr);
+     if (vkEndCommandBuffer(cmd_) != VK_SUCCESS) {
+         error_ = "vkEndCommandBuffer failed";
+--- a/render/include/dream/render/vk/present.h
++++ b/render/include/dream/render/vk/present.h
+@@ -44,6 +44,9 @@
+                 std::uint32_t height,
+                 const std::function<void(std::uint32_t* pixels, std::uint32_t width,
+                                          std::uint32_t height)>& decorate = {});
++    // Use an already filled GPU transfer-source buffer when no CPU-drawn controls are visible.
++    bool upload_buffer(VkCommandBuffer cmd, VkBuffer buffer, std::uint32_t width,
++                       std::uint32_t height);
+     // Draws the uploaded image, fitted to `target`. Call inside the window's render pass. False
+     // when nothing has been uploaded yet, which leaves the cleared background showing.
+     bool draw(VkCommandBuffer cmd, VkExtent2D target);
+--- a/render/src/vk/present.cpp
++++ b/render/src/vk/present.cpp
+@@ -350,8 +350,6 @@
+     const std::function<void(std::uint32_t*, std::uint32_t, std::uint32_t)>& decorate) {
+     if (!ctx_ || !rgba || width == 0 || height == 0)
+         return false;
+-    if (!ensure_image(width, height))
+-        return false;
+     const VkDeviceSize bytes = static_cast<VkDeviceSize>(width) * height * 4;
+     if (!staging_.ensure(*ctx_, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) {
+         error_ = "could not allocate the presenter's staging buffer";
+@@ -361,6 +359,13 @@
+     if (decorate)
+         decorate(static_cast<std::uint32_t*>(staging_.mapped()), width, height);
+ 
++    return upload_buffer(cmd, staging_.handle(), width, height);
++}
++
++bool Presenter::upload_buffer(VkCommandBuffer cmd, VkBuffer buffer, std::uint32_t width,
++                              std::uint32_t height) {
++    if (!ctx_ || !buffer || width == 0 || height == 0 || !ensure_image(width, height))
++        return false;
+     // The image was either just created (undefined) or read by the fragment shader last frame.
+     // Either way it becomes a transfer destination, and the copy waits for that read to finish.
+     VkImageMemoryBarrier to_dst{};
+@@ -381,7 +386,7 @@
+     VkBufferImageCopy copy{};
+     copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+     copy.imageExtent = {width, height, 1};
+-    vkCmdCopyBufferToImage(cmd, staging_.handle(), image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
++    vkCmdCopyBufferToImage(cmd, buffer, image_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                            &copy);
+ 
+     VkImageMemoryBarrier to_read = to_dst;
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -819,6 +819,8 @@
+                                      else if (system.is_open())
+                                          system.draw(px, w, w, h);
+                                  });
++            else if (shown_from_renderer)
++                presenter.upload_buffer(cmd, offscreen.pixel_buffer(), shown.width, shown.height);
+             else
+                 presenter.upload(cmd, source, shown.width, shown.height);
+         }

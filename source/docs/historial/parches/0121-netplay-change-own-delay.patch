@@ -1,0 +1,125 @@
+diff -ruN a/render/include/dream/render/input_menu.h b/render/include/dream/render/input_menu.h
+--- a/render/include/dream/render/input_menu.h	2026-11-29 23:52:16.722596650 -0300
++++ b/render/include/dream/render/input_menu.h	2026-11-29 23:52:41.076803965 -0300
+@@ -161,6 +161,7 @@
+ // Lo que el menu muestra de la red; lo llena el anfitrion de la ventana (boot_main).
+ struct NetMenuStatus {
+     int state = 0;           // 0 sin red, 1 conectando, 2 en partida
++    int delay = -1;          // en partida: retraso del control propio (fase 10.3), se cambia desde el menu
+     std::string line1, line2, line3;
+     std::vector<NetFoundHost> found;  // hasta 4
+ };
+@@ -168,7 +169,9 @@
+ class SystemMenu {
+ public:
+     enum class Action { None, Changed, Exit, Close, Launch, Reset, Controllers, ToggleFullscreen,
+-                        NetStart, NetCancel, NetLeave };
++                        NetStart, NetCancel, NetLeave, NetDelay };
++    // En partida: retraso pedido para el control propio (Action::NetDelay).
++    int net_session_delay() const noexcept { return net_.delay; }
+ 
+     void open(const SystemSettings& settings, bool launcher = false);
+     void set_net_status(const NetMenuStatus& s) {
+@@ -281,6 +284,10 @@
+ 
+     // Las filas visibles dependen de la página; row_ es el índice dentro de esa lista.
+     std::vector<int> visible_rows() const;
++    int current_row() const {
++        const auto r = visible_rows();
++        return row_ >= 0 && row_ < static_cast<int>(r.size()) ? r[static_cast<std::size_t>(row_)] : -1;
++    }
+     // Una opcion que se acaba de activar desactiva la que se anula con ella: TIME STOP / ROUND TIME.
+     void enforce_exclusions(int changed_row);
+     // Vida por lado: 0 normal, 1 infinita, 2 un golpe (excluyentes: un lado no puede tener dos).
+diff -ruN a/render/src/input_menu.cpp b/render/src/input_menu.cpp
+--- a/render/src/input_menu.cpp	2026-11-29 23:52:16.731483428 -0300
++++ b/render/src/input_menu.cpp	2026-11-29 23:52:28.598830803 -0300
+@@ -250,7 +250,7 @@
+         // TEST CONTROLLER tambien mientras se espera al rival y durante la partida (fase 9.4). OVERLAY
+         // en todo momento (fase 9.4b).
+         if (net_.state == 1) return {kNetOverlayRow, kNetPadTestRow, kNetStartRow, kCloseRow};
+-        if (net_.state == 2) return {kNetOverlayRow, kNetPadTestRow, kNetLeaveRow, kCloseRow};
++        if (net_.state == 2) return {kNetDelayRow, kNetOverlayRow, kNetPadTestRow, kNetLeaveRow, kCloseRow};
+         std::vector<int> rows{kNetNameRow, kNetModeRow};
+         if (settings_.net_host) {
+             rows.push_back(kNetDelayRow);
+@@ -441,6 +441,13 @@
+             row_ = 0;
+             break;
+         case kNetDelayRow: {
++            if (net_.state == 2) {
++                // En partida (fase 10.3): el retraso del control propio, 0-6. El rival no cambia.
++                const int d = std::clamp(net_.delay + step, 0, 6);
++                if (net_.delay < 0 || d == net_.delay) return Action::None;
++                net_.delay = d;
++                return Action::NetDelay;
++            }
+             // AUTO, 0, 1, ... 6
+             const int idx = settings_.net_delay == kNetDelayAuto ? 0 : static_cast<int>(settings_.net_delay) + 1;
+             const int next = std::clamp(idx + step, 0, 7);
+@@ -889,6 +896,7 @@
+             row(kNetPadTestRow, "TEST CONTROLLER", ">");
+             row(kNetStartRow, "CANCEL", "ENTER");
+         } else {
++            row(kNetDelayRow, "YOUR INPUT DELAY", net_.delay < 0 ? std::string("-") : "< " + std::to_string(net_.delay) + " >");
+             row(kNetOverlayRow, "OVERLAY", ">");
+             row(kNetPadTestRow, "TEST CONTROLLER", ">");
+             row(kNetLeaveRow, "LEAVE NETPLAY", armed_ == kNetLeaveRow ? "PRESS AGAIN TO CONFIRM" : "RESTARTS OFFLINE");
+@@ -1011,6 +1019,8 @@
+               : ip_edit_ ? "UP DOWN CHANGE, LEFT RIGHT MOVE"
+               : name_edit_ ? "UP DOWN LETTER, LEFT RIGHT MOVE, ENTER DONE"
+               : on_text_row() && row_ == 0 ? "NAME: TYPE IT, OR ENTER TO EDIT WITH THE PAD"
++              : page_ == kNetplayPage && net_.state == 2 && current_row() == kNetDelayRow
++                  ? "ONLY YOUR SIDE. BEST BETWEEN ROUNDS"
+               : page_ == kNetplayPage && !settings_.net_host && net_.state == 0 ? "HOST IP OR CODE: TYPE IT OR PRESS ENTER"
+                                                                                  : "ARROWS CHANGE, ESC GOES BACK", hint);
+     if (page_ == kSystemPage)
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-30 00:00:13.806854288 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-30 00:00:13.815649312 -0300
+@@ -1422,10 +1422,17 @@
+                 system.move(-1);
+             if (window.pressed(Control::Down))
+                 system.move(1);
++            // Retraso propio en plena partida (fase 10.3): se aplica en el cuadro siguiente.
++            auto adjust_system = [&](int step) {
++                const auto a = system.adjust(step);
++                apply_display_action(a);
++                if (a == dream::render::SystemMenu::Action::NetDelay && system.net_session_delay() >= 0)
++                    kofxi_net_set_local_delay(static_cast<unsigned>(system.net_session_delay()));
++            };
+             if (window.pressed(Control::Left))
+-                apply_display_action(system.adjust(-1));
++                adjust_system(-1);
+             if (window.pressed(Control::Right))
+-                apply_display_action(system.adjust(1));
++                adjust_system(1);
+             // En la fila NAME las letras se escriben: la Z (boton A del menu) o el espacio no deben
+             // ademas activar la fila.
+             const bool typing = system.on_text_row() && !window.typed().empty();
+@@ -1663,8 +1670,9 @@
+                 st.line1 = "P" + std::to_string(ns.player) + " " + me + "  VS  P" + std::to_string(3 - ns.player) + " " +
+                            them + " (" + shown_peer(ns.peer) + ")";
+             }
+-            st.line2 = "PING " + std::to_string(ns.ping) + " MS  DELAY " + std::to_string(ns.delay) +
+-                       "  ROLLBACK " + std::to_string(ns.window);
++            st.delay = static_cast<int>(ns.delay);
++            st.line2 = "PING " + std::to_string(ns.ping) + " MS  DELAY YOU " + std::to_string(ns.delay) + " / RIVAL " +
++                       std::to_string(ns.rival_delay) + "  ROLLBACK " + std::to_string(ns.window);
+             st.line3 = ns.desync              ? "DESYNC DETECTED"
+                        : ns.remote_gone         ? net_gone_text(ns.remote_reason, ns.peer_name)
+                        : ns.unstable            ? "CONNECTION UNSTABLE, RECONNECTING " +
+@@ -1973,8 +1981,11 @@
+             short_status = net_gone_text(ns.remote_reason);
+         } else if (show_fps) {
+             char line[64];
+-            std::snprintf(line, sizeof line, "%uMS D%u RB%u%s", ns.ping, ns.delay, ns.last_rollback,
+-                          ns.waiting ? " WAIT" : "");
++            // Con retrasos distintos (fase 10.3: cada uno cambia el suyo) se ven los dos: D2/3 = el propio/el del rival.
++            char dl[16];
++            if (ns.rival_delay != ns.delay) std::snprintf(dl, sizeof dl, "D%u/%u", ns.delay, ns.rival_delay);
++            else std::snprintf(dl, sizeof dl, "D%u", ns.delay);
++            std::snprintf(line, sizeof line, "%uMS %s RB%u%s", ns.ping, dl, ns.last_rollback, ns.waiting ? " WAIT" : "");
+             status = short_status = line;
+             stats = true;
+         }

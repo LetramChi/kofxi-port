@@ -1,0 +1,57 @@
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-26 18:42:18.773544203 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-26 21:17:09.576848428 -0300
+@@ -7,6 +7,7 @@
+ //
+ // Exit code 0 when the run reached the requested stop (the first TA FIFO write with --stop-on-ta,
+ // otherwise the frame or time limit), 1 on a fault, 2 on a setup error.
++#include <functional>
+ #include <algorithm>
+ #include <chrono>
+ #include <cstdio>
+@@ -66,6 +67,10 @@
+ void kofxi_watch_report();
+ // true mientras el rollback re-simula cuadros ya jugados: no se dibuja, no suena y no se espera.
+ bool kofxi_rollback_resimulating();
++// Juego en red (kofxi_net.cpp): que hacer mientras se espera al rival, y cuanto alargar el ritmo.
++void kofxi_net_set_host_wait(std::function<void()> fn);
++long long kofxi_net_take_pace_debt_ns();
++bool kofxi_net_fast_forward();
+ // Opt-in direct fight entry, run at the vblank boundary (register_devices.cpp).
+ void kofxi_direct_entry_vblank(dream::System& sys);
+ // State hashes are sampled synchronously at the VBlank-out boundary.
+@@ -2665,6 +2670,12 @@
+         // cambiar ese campo en la base 9, leia un valor enorme y dejaba de esperar entre cuadros
+         // (2.7x en una pantalla de 165 Hz).
+         auto paused_for = std::chrono::steady_clock::duration::zero();
++        // Mientras la red espera (conectando o al rival), la ventana sigue presentando y atendiendo
++        // eventos; cerrarla termina la corrida como siempre.
++        kofxi_net_set_host_wait([&live, &sys]() {
++            if (!live->present(sys.spg.frames(), sys.ctx.cycles))
++                throw StopRun{"the window was closed"};
++        });
+         auto previous_vblank = std::move(sys.spg.on_vblank_out);
+         sys.spg.on_vblank_out = [&, previous_vblank, started, paused_for]() mutable {
+             // Re-simulacion del rollback: solo lo que afecta al juego (guion de botones, trucos,
+@@ -2673,6 +2684,9 @@
+                 if (previous_vblank) previous_vblank();
+                 return;
+             }
++            // Red: si vamos adelantados al rival, GekkoNet pide cuadros algo mas largos.
++            if (const long long debt = kofxi_net_take_pace_debt_ns(); debt > 0)
++                paused_for += std::chrono::nanoseconds(debt);
+             // Wait before polling SDL, so the next guest frame receives fresh input.
+             if (!unthrottled) {
+                 const auto guest =
+@@ -2681,6 +2695,11 @@
+                     started + paused_for +
+                     std::chrono::duration_cast<std::chrono::steady_clock::duration>(guest);
+                 const auto now = std::chrono::steady_clock::now();
++                // Red: el arranque hasta la seleccion va a toda velocidad; el ritmo se rehace en cada
++                // cuadro para que, al terminar, no quede adelantado y se ponga a esperar.
++                if (kofxi_net_fast_forward()) {
++                    paused_for += now - target;
++                } else
+                 // A long host stall (first shader creation, a debugger, a blocking read) leaves the
+                 // guest behind its own clock. Sleeping cannot fix that, and running flat out to
+                 // catch up produces frames and audio samples in a burst the device cannot consume:

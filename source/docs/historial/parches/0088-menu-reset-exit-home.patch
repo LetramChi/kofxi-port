@@ -1,0 +1,301 @@
+diff --git a/render/include/dream/render/input_menu.h b/render/include/dream/render/input_menu.h
+--- a/render/include/dream/render/input_menu.h
++++ b/render/include/dream/render/input_menu.h
+@@ -95,8 +95,13 @@
+     // touching guest code or state.
+     bool bilinear = true;
+     unsigned present = 0;   // 0 vsync, 1 immediate, 2 mailbox
++    unsigned gpu = 0;       // 0 auto, 1 integrada, 2 dedicada; se aplica al proximo inicio
+     unsigned master_volume = 10;  // volumen general del host, 0 (mudo) a 10; curva cuadratica
+     bool show_fps = false;
++    // Marco PNG (overlay) en pantalla completa. overlay_set: el ajuste se guardo alguna vez desde el
++    // menu y manda sobre mostrar_overlay del perfil.
++    bool overlay = true;
++    bool overlay_set = false;
+     // Desbloquea todos los luchadores (time release + jefes), como el port AllFighters de Darksoft.
+     // Se aplica en el runtime del juego; off por defecto.
+     bool unlock_bosses = false;
+@@ -146,6 +151,9 @@
+     enum Row : int {
+         kStartRow = 0,
+         kControllersRow, kSystemRow, kCheatsRow,
++        kResumeRow,
++        kOverlayRow,
++        kGpuRow,
+         kUnlockBossesRow,
+         kSameCharsRow,
+         kStageRow,
+@@ -188,7 +196,7 @@
+     bool launcher_ = false;
+     bool fullscreen_ = false;
+     int row_ = 0;
+-    bool reset_armed_ = false;  // RESET GAME pide una segunda pulsacion para confirmar
++    int armed_ = -1;  // RESET GAME y EXIT GAME piden una segunda pulsacion: la fila armada
+ };
+ 
+ }  // namespace dream::render
+diff --git a/render/src/input_menu.cpp b/render/src/input_menu.cpp
+--- a/render/src/input_menu.cpp
++++ b/render/src/input_menu.cpp
+@@ -23,6 +23,27 @@
+                         : (device_ == 0 ? bindings_.keyboard2 : bindings_.gamepad2);
+ }
+ 
++namespace {
++// Orden de los botones en CONTROLLERS: START y COIN, los cinco botones de la placa A..E, las
++// direcciones y el resto. Es solo el orden en pantalla: el archivo guarda cada control por su
++// nombre, asi que las configuraciones guardadas no cambian. Los controles ocultos (gatillos y
++// stick) van al final y pad_control_menu_visible los salta.
++constexpr PadControl kMenuOrder[] = {
++    PadControl::Start, PadControl::Coin,
++    PadControl::A,     PadControl::X,    PadControl::B,    PadControl::Y,     PadControl::C,
++    PadControl::Up,    PadControl::Down, PadControl::Left, PadControl::Right,
++    PadControl::Service, PadControl::Test,
++    PadControl::LeftTrigger, PadControl::RightTrigger, PadControl::StickUp, PadControl::StickDown,
++    PadControl::StickLeft, PadControl::StickRight,
++};
++static_assert(sizeof kMenuOrder / sizeof kMenuOrder[0] == kPadControlCount,
++              "every PadControl needs a place in the CONTROLLERS order");
++// Una linea separa los grupos: despues de COIN, de E y de RIGHT.
++bool ends_group(PadControl c) {
++    return c == PadControl::Coin || c == PadControl::C || c == PadControl::Right;
++}
++}  // namespace
++
+ const DeviceBindings& InputMenu::editing() const {
+     return player_ == 0 ? (device_ == 0 ? bindings_.keyboard : bindings_.gamepad)
+                         : (device_ == 0 ? bindings_.keyboard2 : bindings_.gamepad2);
+@@ -32,8 +53,7 @@
+     if (row < kFirstBinding || row >= reset_row())
+         return false;
+     int n = row - kFirstBinding;
+-    for (unsigned i = 0; i < kPadControlCount; ++i) {
+-        const auto c = static_cast<PadControl>(i);
++    for (const PadControl c : kMenuOrder) {
+         if (!pad_control_menu_visible(c)) continue;
+         if (n-- == 0) {
+             out = c;
+@@ -136,7 +156,7 @@
+ 
+     const int card_w = std::min(w - pad * 2, static_cast<int>(s) * 250);
+     const int rows = row_count();
+-    const int card_h = std::min(h - pad * 2, line * (rows + 5) + pad * 2);
++    const int card_h = std::min(h - pad * 2, line * (rows + 5) + pad * 2 + static_cast<int>(s) * 6);
+     const int cx = (w - card_w) / 2, cy = (h - card_h) / 2;
+     fill_rect(rgba, pitch, width, height, cx, cy, card_w, card_h, kUiWhite);
+ 
+@@ -188,12 +208,15 @@
+     y += static_cast<int>(s) * 3;
+ 
+     int binding_row = kFirstBinding;
+-    for (unsigned i = 0; i < kPadControlCount; ++i) {
+-        const auto c = static_cast<PadControl>(i);
++    for (const PadControl c : kMenuOrder) {
+         if (!pad_control_menu_visible(c)) continue;
+         const bool waiting = awaiting_ && binding_row == row_;
+         row(binding_row, pad_control_label(c), waiting ? "PRESS ANY INPUT" : editing()[c].label());
+         ++binding_row;
++        if (ends_group(c)) {
++            fill_rect(rgba, pitch, width, height, left, y, right - left, 1, kUiGrey);
++            y += static_cast<int>(s) * 2;
++        }
+     }
+ 
+     y += static_cast<int>(s) * 2;
+@@ -211,19 +234,26 @@
+ // --- the system screen ----------------------------------------------------------------------
+ 
+ std::vector<int> SystemMenu::visible_rows() const {
++    // Menu principal: RESUME (cursor inicial: Enter vuelve al juego), las tres secciones y,
++    // bajo una linea, RESET y EXIT.
+     if (page_ == kHomePage)
+-        return {kControllersRow, kSystemRow, kCheatsRow};
++        return {kResumeRow, kSystemRow, kControllersRow, kCheatsRow, kResetRow, kExitRow};
+     if (page_ == kCheatsPage)
+-        return {kCheatP1Life, kCheatP2Life, kCheatP1Super, kCheatP2Super, kCheatP1Tag,
++        // Arriba las reglas del juego; bajo una linea, los trucos de pelea.
++        return {kUnlockBossesRow, kSameCharsRow, kStageRow, kVsLimitRow,
++                kCheatP1Life, kCheatP2Life, kCheatP1Super, kCheatP2Super, kCheatP1Tag,
+                 kCheatP2Tag, kCheatLdmAny, kCheatCpuStop, kCheatRoundTime, kCheatTimeStop,
+                 kCheatJudge, kCloseRow};
+-    std::vector<int> rows{kUnlockBossesRow, kSameCharsRow, kStageRow, kVsLimitRow,
++    std::vector<int> rows{
+ #ifdef KOFXI_WINDOWS_UI
+                           kDisplayModeRow,
+ #endif
+                           kScaleRow,
+-                          kFilterRow, kTspFilterRow, kPresentRow, kFpsRow, kVolumeRow,
+-                          kResetRow, kExitRow, kCloseRow};
++                          kFilterRow, kTspFilterRow, kPresentRow, kGpuRow,
++#ifdef KOFXI_WINDOWS_UI
++                          kOverlayRow,
++#endif
++                          kFpsRow, kVolumeRow, kCloseRow};
+     if (launcher_) rows.insert(rows.begin(), kStartRow);
+     return rows;
+ }
+@@ -258,13 +288,13 @@
+     launcher_ = launcher;
+     page_ = kHomePage;
+     row_ = 0;
+-    reset_armed_ = false;
++    armed_ = -1;
+ }
+ 
+ void SystemMenu::move(int delta) {
+     if (!open_ || delta == 0)
+         return;
+-    reset_armed_ = false;
++    armed_ = -1;
+     const auto rows = visible_rows();
+     const int n = static_cast<int>(rows.size());
+     if (n == 0)
+@@ -301,6 +331,13 @@
+         case kPresentRow:
+             settings_.present = cycle(settings_.present, 3);
+             break;
++        case kGpuRow:
++            settings_.gpu = cycle(settings_.gpu, 3);
++            break;
++        case kOverlayRow:
++            settings_.overlay = !settings_.overlay;
++            settings_.overlay_set = true;
++            break;
+         case kFpsRow:
+             settings_.show_fps = !settings_.show_fps;
+             break;
+@@ -377,10 +414,10 @@
+     const int id = rows[static_cast<std::size_t>(row_)];
+     if (id == kStartRow && launcher_)
+         return Action::Launch;
+-    if (id == kExitRow)
+-        return Action::Exit;
+     if (id == kCloseRow)
+         return back();
++    if (id == kResumeRow)
++        return Action::Close;
+     if (id == kDisplayModeRow) return Action::ToggleFullscreen;
+     if (id == kControllersRow)
+         return Action::Controllers;
+@@ -389,15 +426,15 @@
+         row_ = 0;
+         return Action::None;
+     }
+-    if (id == kResetRow) {
+-        if (!reset_armed_) {
+-            reset_armed_ = true;  // primera pulsacion: pide confirmar
++    if (id == kResetRow || id == kExitRow) {
++        if (armed_ != id) {
++            armed_ = id;  // primera pulsacion: pide confirmar
+             return Action::None;
+         }
+-        reset_armed_ = false;
+-        return Action::Reset;
++        armed_ = -1;
++        return id == kResetRow ? Action::Reset : Action::Exit;
+     }
+-    reset_armed_ = false;
++    armed_ = -1;
+     switch (id) {
+         case kUnlockBossesRow: settings_.unlock_bosses = !settings_.unlock_bosses; break;
+         case kSameCharsRow: settings_.same_chars = !settings_.same_chars; break;
+@@ -431,9 +468,10 @@
+ SystemMenu::Action SystemMenu::back() {
+     if (!open_) return Action::None;
+     if (page_ == kHomePage) return Action::Close;
+-    row_ = page_ == kSystemPage ? 1 : 2;
++    // Vuelve a la seccion de la que salio: SYSTEM 1, CHEATS 3 (RESUME es la 0).
++    row_ = page_ == kSystemPage ? 1 : 3;
+     page_ = kHomePage;
+-    reset_armed_ = false;
++    armed_ = -1;
+     return Action::None;
+ }
+ 
+@@ -487,10 +525,33 @@
+     const unsigned present = std::min(settings_.present, 2u);
+ 
+     if (page_ == kHomePage) {
+-        row(kControllersRow, "CONTROLLERS", ">");
++        row(kResumeRow, "RESUME GAME", "");
+         row(kSystemRow, "SYSTEM", ">");
++        row(kControllersRow, "CONTROLLERS", ">");
+         row(kCheatsRow, "CHEATS", ">");
++
++        y += static_cast<int>(s) * 2;
++        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
++        y += static_cast<int>(s) * 3;
++
++        row(kResetRow, "RESET GAME", armed_ == kResetRow ? "PRESS AGAIN TO CONFIRM" : "RESTARTS THE ROM");
++        row(kExitRow, "EXIT GAME", armed_ == kExitRow ? "PRESS AGAIN TO CONFIRM" : "CLOSES THE GAME");
+     } else if (page_ == kCheatsPage) {
++        row(kUnlockBossesRow, "ALL BOSSES", settings_.unlock_bosses ? "< ON >" : "< OFF >");
++        row(kSameCharsRow, "SAME CHARS", settings_.same_chars ? "< ON >" : "< OFF >");
++        {
++            static const char* const kStages[] = {"00 CAMBODIA", "01 JAPAN", "02 AMERICA", "03 RUSSIAN",
++                                                  "04 SOUTH", "05 ITALY", "06 SPAIN", "07 BOSS1", "08 BOSS2"};
++            const unsigned st = std::min(settings_.cheat_stage, 9u);
++            row(kStageRow, "STAGE", st == 0 ? std::string("< AUTO >") : "< " + std::string(kStages[st - 1]) + " >");
++        }
++        {
++            static const char* const kLimits[] = {"< AUTO >", "< NONE >", "< 10 WINS >", "< 20 WINS >", "< 30 WINS >", "< EVENT (1) >"};
++            row(kVsLimitRow, "VS LIMIT", kLimits[std::min(settings_.cheat_vs_limit, 5u)]);
++        }
++        y += static_cast<int>(s) * 2;
++        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
++        y += static_cast<int>(s) * 3;
+         static const char* const kLife[] = {"< NORMAL >", "< INFINITE >", "< 1 HIT >"};
+         row(kCheatP1Life, "P1 LIFE", kLife[life_state(0)]);
+         row(kCheatP2Life, "P2 LIFE", kLife[life_state(1)]);
+@@ -514,25 +575,20 @@
+         row(kCloseRow, "BACK", "");
+     } else {
+         if (launcher_) row(kStartRow, "START GAME", "ENTER");
+-        row(kUnlockBossesRow, "ALL BOSSES", settings_.unlock_bosses ? "< ON >" : "< OFF >");
+-        row(kSameCharsRow, "SAME CHARS", settings_.same_chars ? "< ON >" : "< OFF >");
+-        {
+-            static const char* const kStages[] = {"00 CAMBODIA", "01 JAPAN", "02 AMERICA", "03 RUSSIAN",
+-                                                  "04 SOUTH", "05 ITALY", "06 SPAIN", "07 BOSS1", "08 BOSS2"};
+-            const unsigned st = std::min(settings_.cheat_stage, 9u);
+-            row(kStageRow, "STAGE", st == 0 ? std::string("< AUTO >") : "< " + std::string(kStages[st - 1]) + " >");
+-        }
+-        {
+-            static const char* const kLimits[] = {"< AUTO >", "< NONE >", "< 10 WINS >", "< 20 WINS >", "< 30 WINS >", "< EVENT (1) >"};
+-            row(kVsLimitRow, "VS LIMIT", kLimits[std::min(settings_.cheat_vs_limit, 5u)]);
+-        }
+ #ifdef KOFXI_WINDOWS_UI
+         row(kDisplayModeRow, "DISPLAY MODE", fullscreen_ ? "< FULLSCREEN >" : "< WINDOWED >");
+ #endif
+-        row(kScaleRow, "SCALE *", "< " + std::to_string(settings_.scale) + "X >");
++        row(kScaleRow, "SCALE", "< " + std::to_string(settings_.scale) + "X >");
+         row(kFilterRow, "FILTER", settings_.smooth ? "< SMOOTH >" : "< SHARP >");
+         row(kTspFilterRow, "TEXTURES", settings_.bilinear ? "< BILINEAR >" : "< POINT >");
+         row(kPresentRow, "PRESENT", "< " + std::string(kPresent[present]) + " >");
++        {
++            static const char* const kGpu[] = {"< AUTO >", "< INTEGRATED >", "< DEDICATED >"};
++            row(kGpuRow, "GPU", kGpu[std::min(settings_.gpu, 2u)]);
++        }
++#ifdef KOFXI_WINDOWS_UI
++        row(kOverlayRow, "OVERLAY", settings_.overlay ? "< ON >" : "< OFF >");
++#endif
+         row(kFpsRow, "FPS COUNTER", settings_.show_fps ? "< ON >" : "< OFF >");
+         row(kVolumeRow, "MASTER VOLUME",
+             settings_.master_volume == 0 ? std::string("< MUTE >")
+@@ -542,8 +598,6 @@
+         fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
+         y += static_cast<int>(s) * 3;
+ 
+-        row(kResetRow, "RESET GAME", reset_armed_ ? "PRESS AGAIN TO CONFIRM" : "RESTARTS THE ROM");
+-        row(kExitRow, "EXIT GAME", "");
+         row(kCloseRow, "BACK", "");
+     }
+ 
+@@ -552,7 +606,7 @@
+               page_ == kHomePage ? "ENTER SELECTS, ESC RESUMES" : "ARROWS CHANGE, ESC GOES BACK", hint);
+     if (page_ == kSystemPage)
+         draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2,
+-                  "* SCALE APPLIES ON NEXT LAUNCH", hint);
++                  "SCALE AND GPU APPLY ON NEXT LAUNCH", hint);
+ }
+ 
+ }  // namespace dream::render

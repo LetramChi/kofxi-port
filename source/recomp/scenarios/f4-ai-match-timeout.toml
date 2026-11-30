@@ -1,0 +1,43 @@
+version = 1
+seed = 1
+duration_frames = 2400
+boot_timeout_frames = 12000
+
+# Lote de IA y partida / F5: el final del combate por tiempo, dos veces.
+#
+# Medido antes: el disparador del fin de ronda por tiempo es el flag 0x00040000 de 0x8C35BF24, que
+# el juego pone al desbordar el reloj real 0x8C27CB78, y la transicion tarda unos 300 frames
+# (flag en el 137, escena nueva en el 433). Aqui se agota el reloj dos veces: la primera ronda debe
+# cerrarse y la segunda cerrar el combate, que es donde debe aparecer el resultado (victoria o
+# derrota) y la vuelta a menus.
+#
+# Observables por frame: `clock_real`, `timeover` y `scene` (el long de 0x27CB64, el mismo que
+# registra la sonda de arcade, donde 50463491 es combate y 50529030 fue la transicion de ronda).
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+# primera ronda: el reloj a cero en el 60 (sin hold, una sola escritura)
+[[clock]]
+at = 60
+value = 0
+
+# segunda ronda: ya arrancada la siguiente ronda, se agota otra vez
+[[clock]]
+at = 800
+value = 0
+
+# tercera por si el combate pide tres rondas
+[[clock]]
+at = 1600
+value = 0
+
+[[captures]]
+at = 500
+label = "ronda-1-cerrada"

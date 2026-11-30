@@ -1,0 +1,46 @@
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-28 17:02:06.177040203 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-28 17:02:06.211765409 -0300
+@@ -1493,12 +1493,14 @@
+             std::snprintf(line, sizeof line, "NETPLAY  DESYNC DETECTED (FRAME %llu)", ns.desync_frame);
+         else if (ns.remote_gone)
+             std::snprintf(line, sizeof line, "NETPLAY  %s", net_gone_text(ns.remote_reason));
++        else if (!show_fps)
++            return;  // F10 oculta esta linea junto con el contador; los avisos de arriba se ven siempre
+         else
+-            std::snprintf(line, sizeof line, "P%d  PING %u MS  DELAY %u  RB %u%s", ns.player, ns.ping, ns.delay,
+-                          ns.last_rollback, ns.waiting ? "  WAITING" : "");
++            std::snprintf(line, sizeof line, "P%d %uMS D%u RB%u%s", ns.player, ns.ping, ns.delay,
++                          ns.last_rollback, ns.waiting ? " WAIT" : "");
+         dream::render::TextStyle style;
+-        style.scale = std::max(2u, 2u * (w / kGuestWidth));
+-        const int margin = static_cast<int>(4 * style.scale);
++        style.scale = hud_scale(w);
++        const int margin = static_cast<int>(2 * style.scale);
+         const int tw = static_cast<int>(dream::render::text_width(line, style.scale));
+         const int y = static_cast<int>(h) - margin - static_cast<int>(dream::render::text_height(style.scale));
+         dream::render::draw_text(px, w, w, h, static_cast<int>(w) - tw - margin, y, line, style);
+@@ -1621,15 +1623,18 @@
+     // stays the same size relative to the picture however the window is resized.
+     void draw_counter(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
+         char line[64];
+-        std::snprintf(line, sizeof line, "%.1f FPS  %.2fX", fps_shown, speed_shown);
++        std::snprintf(line, sizeof line, "%.0f FPS %.2fX", fps_shown, speed_shown);
+         dream::render::TextStyle style;
+-        // One text pixel per two guest pixels at --scale 1, and the same apparent size at every
+-        // scale above it, so the counter neither disappears nor swamps the picture.
+-        style.scale = std::max(2u, 2u * (w / kGuestWidth));
+-        const int margin = static_cast<int>(4 * style.scale);
++        style.scale = hud_scale(w);
++        const int margin = static_cast<int>(2 * style.scale);
+         dream::render::draw_text(px, w, w, h, margin, margin, line, style);
+     }
+ 
++    // Tamano del contador y de la linea de red: un pixel de texto por pixel del juego (antes eran
++    // dos y tapaban la barra de vida y el indicador de poder). La ventana escala el cuadro, asi que
++    // en pantalla completa sigue leyendose bien.
++    static unsigned hud_scale(std::uint32_t w) { return std::max(1u, w / kGuestWidth); }
++
+     // Menú mínimo de revancha: una línea con las opciones, dibujada por el host sobre el frame.
+     // No ocupa RAM del guest ni espacio del ejecutable; solo existe en la build con ventana.
+ 

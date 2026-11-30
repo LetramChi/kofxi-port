@@ -1,0 +1,74 @@
+--- a/render/include/dream/render/vk/texture_cache.h
++++ b/render/include/dream/render/vk/texture_cache.h
+@@ -40,6 +40,7 @@
+     // All CPU, DMA and SQ writers are covered by comparing the physical VRAM bytes.
+     void invalidate_changed_vram();
+     std::uint32_t guest_updates = 0;
++    double vram_tracking_ms = 0.0, texture_get_ms = 0.0;
+     // Re-reads palette memory and drops everything only if it actually changed. A title rewrites
+     // the palette registers far more often than it changes what is in them, and dropping the cache
+     // every frame would decode every texture every frame. Returns true when it invalidated.
+--- a/render/src/vk/texture_cache.cpp
++++ b/render/src/vk/texture_cache.cpp
+@@ -2,6 +2,7 @@
+ #include "dream/render/vk/texture_cache.h"
+ 
+ #include <cstring>
++#include <chrono>
+ #include <algorithm>
+ 
+ #include "dream/render/tsp.h"
+@@ -10,6 +11,16 @@
+ 
+ namespace {
+ 
++struct AccumulateMillis {
++    double& total;
++    std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
++    ~AccumulateMillis() {
++        total += std::chrono::duration<double, std::milli>(
++                     std::chrono::steady_clock::now() - started)
++                     .count();
++    }
++};
++
+ constexpr std::uint32_t kMaxTextures = 2048;
+ 
+ // Repeat and mirror only describe what happens outside the unit square. A polygon that never goes
+@@ -64,6 +75,7 @@
+ }
+ 
+ void TextureCache::invalidate_changed_vram() {
++    AccumulateMillis timing{vram_tracking_ms};
+     if (!vram_ || !vram_size_)
+         return;
+     if (vram_snapshot_.size() != vram_size_) {
+@@ -267,6 +279,7 @@
+ 
+ VkDescriptorSet TextureCache::get(VkCommandBuffer cmd, std::uint32_t tcw, std::uint32_t tsp,
+                                   bool tiled) {
++    AccumulateMillis timing{texture_get_ms};
+     if (!vram_ || !ctx_)
+         return VK_NULL_HANDLE;
+     // The size lives in the TSP word, the rest in the TCW; together they identify the texture, and
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -2068,6 +2068,18 @@
+         std::printf("window timing: render %.2f ms (prepare %.2f, GPU wait %.2f), "
+                     "present %.2f ms per call\n",
+                     render_ms, prepare_ms, gpu_wait_ms, present_ms);
++        const double cache_get_ms = live->offscreen.frames
++                                        ? live->renderer.textures().texture_get_ms /
++                                              static_cast<double>(live->offscreen.frames)
++                                        : 0.0;
++        const double vram_track_ms = live->offscreen.frames
++                                         ? live->renderer.textures().vram_tracking_ms /
++                                               static_cast<double>(live->offscreen.frames)
++                                         : 0.0;
++        std::printf("texture timing: get/decode %.2f ms, VRAM scan/invalidate %.2f ms "
++                    "per frame; %u refreshes\n",
++                    cache_get_ms, vram_track_ms,
++                    live->renderer.textures().guest_updates);
+         if (live->have_frame)
+             std::printf("window: last shown %s\n", live->shown.describe().c_str());
+         // Vulkan objects are destroyed now rather than at scope exit, while everything they were

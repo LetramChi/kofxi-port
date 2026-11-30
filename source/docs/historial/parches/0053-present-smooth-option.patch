@@ -1,0 +1,30 @@
+Expose the presenter's existing linear magnification filter as an opt-in flag.
+Keep nearest sampling as the default; this only affects final window scaling.
+
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -128,1 +128,1 @@
+-    bool start(unsigned scale, bool validation, const std::string& title) {
++    bool start(unsigned scale, bool validation, bool smooth_present, const std::string& title) {
+@@ -178,1 +178,2 @@
++        presenter.smooth = smooth_present;
+         if (!presenter.create(window.context(), window.render_pass())) {
+@@ -1126,3 +1126,4 @@
+         "  --scale N              draw at N times the guest's 640x480 (1 to 4, default 1)\n"
++        "  --smooth-present       linear filtering when magnifying the final window image\n"
+         "  --fps                  start with the on-screen frame-rate counter showing\n"
+         "  --present-mode M       vsync (default), mailbox or immediate. The default paces the\n"
+@@ -1245,1 +1245,2 @@
+-    bool window_mode = false, validation = false, unthrottled = false, writeback = false;
++    bool window_mode = false, validation = false, unthrottled = false, writeback = false;
++    bool smooth_present = false;
+@@ -1344,1 +1344,3 @@
+-        else if (!std::strcmp(argv[i], "--window"))
++        else if (!std::strcmp(argv[i], "--smooth-present"))
++            smooth_present = true;
++        else if (!std::strcmp(argv[i], "--window"))
+@@ -1696,3 +1696,3 @@
+         if (!live->start(
+-                scale, validation,
++                scale, validation, smooth_present,
+                 cfg.title.empty() ? std::string("Dream Recomp") : cfg.title + " - Dream Recomp")) {

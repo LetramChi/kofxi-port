@@ -1,0 +1,248 @@
+diff -ruN a/render/include/dream/render/input_menu.h b/render/include/dream/render/input_menu.h
+--- a/render/include/dream/render/input_menu.h	2026-11-28 23:45:31.217218414 -0300
++++ b/render/include/dream/render/input_menu.h	2026-11-28 23:46:13.998745995 -0300
+@@ -100,6 +100,9 @@
+     unsigned gpu = 0;       // 0 auto, 1 integrada, 2 dedicada; se aplica al proximo inicio
+     unsigned master_volume = 10;  // volumen general del host, 0 (mudo) a 10; curva cuadratica
+     bool show_fps = false;
++    // Orden de cuadro de baja latencia (fase 9.5): el cuadro se presenta apenas el juego lo termina y la
++    // espera del ritmo va antes de leer los controles. false: el orden clasico (esperar, presentar, leer).
++    bool low_latency = true;
+     // Marco PNG (overlay) en pantalla completa. overlay_set: el ajuste se guardo alguna vez desde el
+     // menu y manda sobre mostrar_overlay del perfil.
+     bool overlay = true;
+@@ -233,6 +236,7 @@
+         kFilterRow,
+         kTspFilterRow,
+         kPresentRow,
++        kLatencyRow,
+         kFpsRow,
+         kVolumeRow,
+         kExitRow,
+diff -ruN a/render/src/input_menu.cpp b/render/src/input_menu.cpp
+--- a/render/src/input_menu.cpp	2026-11-28 23:45:31.215640714 -0300
++++ b/render/src/input_menu.cpp	2026-11-28 23:46:14.000247108 -0300
+@@ -279,7 +279,7 @@
+                           kDisplayModeRow,
+ #endif
+                           kScaleRow,
+-                          kFilterRow, kTspFilterRow, kPresentRow, kGpuRow,
++                          kFilterRow, kTspFilterRow, kPresentRow, kLatencyRow, kGpuRow,
+ #ifdef KOFXI_WINDOWS_UI
+                           kOverlayRow,
+ #endif
+@@ -465,6 +465,9 @@
+         case kTspFilterRow:
+             settings_.bilinear = !settings_.bilinear;
+             break;
++        case kLatencyRow:
++            settings_.low_latency = !settings_.low_latency;
++            break;
+         case kPresentRow:
+             settings_.present = cycle(settings_.present, 3);
+             break;
+@@ -962,6 +965,7 @@
+         row(kFilterRow, "FILTER", settings_.smooth ? "< SMOOTH >" : "< SHARP >");
+         row(kTspFilterRow, "TEXTURES", settings_.bilinear ? "< BILINEAR >" : "< POINT >");
+         row(kPresentRow, "PRESENT", "< " + std::string(kPresent[present]) + " >");
++        row(kLatencyRow, "INPUT LAG", settings_.low_latency ? "< LOW >" : "< CLASSIC >");
+         {
+             static const char* const kGpu[] = {"< AUTO >", "< INTEGRATED >", "< DEDICATED >"};
+             row(kGpuRow, "GPU", kGpu[std::min(settings_.gpu, 2u)]);
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-28 23:45:31.218572238 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-28 23:47:21.514940261 -0300
+@@ -302,6 +302,8 @@
+             s.present = value == "immediate" ? 1u : value == "mailbox" ? 2u : 0u;
+         else if (key == "fps")
+             s.show_fps = value == "on";
++        else if (key == "low_latency")
++            s.low_latency = value != "off";
+         else if (key == "gpu")
+             s.gpu = value == "integrated" ? 1u : value == "dedicated" ? 2u : 0u;
+         else if (key == "overlay") {
+@@ -404,6 +406,7 @@
+     out << "present=" << (s.present == 1 ? "immediate" : s.present == 2 ? "mailbox" : "vsync")
+         << '\n';
+     out << "fps=" << (s.show_fps ? "on" : "off") << '\n';
++    out << "low_latency=" << (s.low_latency ? "on" : "off") << '\n';
+     if (s.overlay_set) out << "overlay=" << (s.overlay ? "on" : "off") << '\n';
+     out << "gpu=" << (s.gpu == 1 ? "integrated" : s.gpu == 2 ? "dedicated" : "auto") << '\n';
+     out << "volume=" << s.master_volume << '\n';
+@@ -805,6 +808,49 @@
+     // Vertical blank: show what the video hardware would be scanning out, and read the keyboard.
+     // Returns false when the user has closed the window.
+     bool present(std::uint64_t frame, std::uint64_t guest_cycles) {
++        if (!present_poll(frame, guest_cycles)) return false;
++        present_draw(frame);
++        return true;
++    }
++
++    // Latencia del programa (fase 9.5): desde que se leyeron los controles para un cuadro del juego hasta
++    // que ese cuadro se entrego a la pantalla. No cuenta lo que tarda el juego en reaccionar ni el monitor.
++    std::chrono::steady_clock::time_point pending_poll{}, frame_poll{};
++    double lat_sum_ms = 0, lat_max_ms = 0, acquire_sum_ms = 0;
++    std::uint64_t lat_n = 0;
++    void mark_frame_input() noexcept { frame_poll = pending_poll; }
++
++    // Leer la entrada (eventos, F2, pantalla completa, red y menus).
++    bool present_poll(std::uint64_t frame, std::uint64_t guest_cycles) {
++        guest_frame = frame;
++        if (slow_log)
++            std::fill(frame_stage_ms, frame_stage_ms + 6, 0.0);
++        { PresentStageTiming stage_timing{*this, 0};
++            if (!window.poll())
++                return false;
++            update_counter(guest_cycles);
++#ifdef KOFXI_WINDOWS_UI
++            release_audio_after_mode_change();
++            if (window.pressed(dream::render::vk::Control::ToggleFullscreen))
++                toggle_fullscreen();
++            system.set_fullscreen(window.fullscreen());
++            if (window.fullscreen() && window.pressed(dream::render::vk::Control::ToggleOverlay)) {
++                display.overlay_enabled = !display.overlay_enabled;
++                if (display.overlay_enabled && !artwork_ready) artwork_tried = false;
++                settings.overlay = display.overlay_enabled;  // el menu SYSTEM muestra lo mismo
++                settings.overlay_set = true;
++                settings_dirty = true;
++            }
++#endif
++            net_tick();
++            pump_menu();
++        }
++        pending_poll = std::chrono::steady_clock::now();
++        return true;
++    }
++
++    // Dibujar y presentar lo que muestra el juego (y las teclas que actuan sobre la imagen).
++    void present_draw(std::uint64_t frame) {
+         Measurement measurement{present_elapsed, present_samples};
+         guest_frame = frame;
+         struct SlowFrameLog {
+@@ -830,29 +876,7 @@
+                 std::fflush(stdout);
+             }
+         };
+-        if (slow_log)
+-            std::fill(frame_stage_ms, frame_stage_ms + 6, 0.0);
+         SlowFrameLog slow_frame_log{*this, frame, std::chrono::steady_clock::now()};
+-        { PresentStageTiming stage_timing{*this, 0};
+-            if (!window.poll())
+-                return false;
+-            update_counter(guest_cycles);
+-#ifdef KOFXI_WINDOWS_UI
+-            release_audio_after_mode_change();
+-            if (window.pressed(dream::render::vk::Control::ToggleFullscreen))
+-                toggle_fullscreen();
+-            system.set_fullscreen(window.fullscreen());
+-            if (window.fullscreen() && window.pressed(dream::render::vk::Control::ToggleOverlay)) {
+-                display.overlay_enabled = !display.overlay_enabled;
+-                if (display.overlay_enabled && !artwork_ready) artwork_tried = false;
+-                settings.overlay = display.overlay_enabled;  // el menu SYSTEM muestra lo mismo
+-                settings.overlay_set = true;
+-                settings_dirty = true;
+-            }
+-#endif
+-            net_tick();
+-            pump_menu();
+-        }
+         { PresentStageTiming stage_timing{*this, 1};
+             dream::render::FramebufferInfo fb;
+             const bool described = dream::render::describe_framebuffer(pvr_->reg_block(), fb);
+@@ -875,7 +899,7 @@
+                 shown_from_renderer = false;
+             }
+             if (!have_frame)
+-                return true;  // nothing displayable yet: the window keeps its cleared background
++                return;  // nothing displayable yet: the window keeps its cleared background
+             // Env-gated, read-only trace of what decides the frame that goes to the window. It
+             // exists to catch a source that is chosen from this frame while the size still comes
+             // from an earlier one, which is a wild read waiting to happen.
+@@ -892,10 +916,19 @@
+         }
+         std::uint32_t image = 0;
+         VkCommandBuffer cmd = VK_NULL_HANDLE;
++        const auto acquire_t0 = std::chrono::steady_clock::now();
++        struct AcquireWait {
++            Live& owner;
++            std::chrono::steady_clock::time_point t0;
++            ~AcquireWait() {
++                owner.acquire_sum_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
++            }
++        };
+         { PresentStageTiming stage_timing{*this, 2};
++            AcquireWait acquire_wait{*this, acquire_t0};
+             if (!window.begin_frame(image, cmd)) {
+                 window.recreate_swapchain();
+-                return true;
++                return;
+             }
+         }
+         { PresentStageTiming stage_timing{*this, 3};
+@@ -994,6 +1027,27 @@
+                 window.recreate_swapchain();
+         }
+         ++presented;
++        if (frame_poll != std::chrono::steady_clock::time_point{}) {
++            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - frame_poll).count();
++            if (ms < 200) {  // (pausas del menu o de la red no cuentan)
++                lat_sum_ms += ms;
++                lat_max_ms = std::max(lat_max_ms, ms);
++                ++lat_n;
++            }
++            frame_poll = {};
++        }
++        // Cada 30 s en startup.log: cuanto tarda lo que se leyo del control en llegar a la pantalla.
++        if (presented % 1800 == 0 && lat_n) {
++            static const char* const kModes[] = {"VSYNC", "IMMEDIATE", "MAILBOX"};
++            std::printf("latencia: control->pantalla prom %.1f ms, max %.1f ms (%llu cuadros); espera GPU prom %.1f ms; "
++                        "INPUT LAG %s, PRESENT %s\n",
++                        lat_sum_ms / static_cast<double>(lat_n), lat_max_ms, static_cast<unsigned long long>(lat_n),
++                        acquire_sum_ms / 1800.0, settings.low_latency ? "LOW" : "CLASSIC",
++                        kModes[std::min(settings.present, 2u)]);
++            lat_sum_ms = lat_max_ms = 0;
++            lat_n = 0;
++        }
++        if (presented % 1800 == 0) acquire_sum_ms = 0;
+         if (window.pressed(dream::render::vk::Control::ToggleFps)) {
+             show_fps = !show_fps;
+             fps_mark = {};  // start the next average fresh rather than from whenever it last ran
+@@ -1035,7 +1089,6 @@
+             screenshot();
+         if (capture_at && presented == capture_at)
+             capture();
+-        return true;
+     }
+ 
+     // What the player is pressing, as a Maple controller sees it. The buttons are active low.
+@@ -3398,6 +3451,12 @@
+                 if (previous_vblank) previous_vblank();
+                 return;
+             }
++            // Baja latencia (fase 9.5): el cuadro que el juego acaba de terminar se muestra ya, no despues
++            // de la espera del ritmo; asi la imagen sale unos 10 ms antes. Los controles se leen despues
++            // de la espera, justo antes del cuadro siguiente, como antes.
++            const bool low_latency = live->settings.low_latency && !unthrottled;
++            if (low_latency)
++                live->present_draw(sys.spg.frames());
+             // Red: si vamos adelantados al rival, GekkoNet pide cuadros algo mas largos.
+             if (const long long debt = kofxi_net_take_pace_debt_ns(); debt > 0)
+                 paused_for += std::chrono::nanoseconds(debt);
+@@ -3431,7 +3490,8 @@
+                     paused_for -= target - now;
+                 }
+             }
+-            if (!live->present(sys.spg.frames(), sys.ctx.cycles))
++            if (!(low_latency ? live->present_poll(sys.spg.frames(), sys.ctx.cycles)
++                              : live->present(sys.spg.frames(), sys.ctx.cycles)))
+                 throw StopRun{"the window was closed"};
+             // The binding screen stops the guest rather than drawing over a running one: nobody
+             // rebinds a control mid-corner, and a control being captured cannot also be played.
+@@ -3473,6 +3533,7 @@
+                 live->read_controls(pad_ptr->state);
+             if (net_running && (live->menu.is_open() || live->system.is_open()))
+                 pad_ptr->state.buttons = 0xFFFFu;
++            live->mark_frame_input();
+ 
+         };
+     }

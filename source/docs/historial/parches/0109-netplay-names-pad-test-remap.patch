@@ -1,0 +1,692 @@
+diff -ruN a/render/include/dream/render/input_menu.h b/render/include/dream/render/input_menu.h
+--- a/render/include/dream/render/input_menu.h	2026-11-28 17:44:41.017462926 -0300
++++ b/render/include/dream/render/input_menu.h	2026-11-28 17:44:53.017958224 -0300
+@@ -132,6 +132,10 @@
+     unsigned net_delay = kNetDelayAuto;  // retraso de entrada: 0..6, o automatico segun el ping (anfitrion)
+     unsigned net_window = 6;         // rollback maximo en cuadros, 4..8 (lo decide el anfitrion)
+     std::vector<std::string> net_recent;  // ultimas IPs a las que se unio (hasta 5, la mas nueva primero)
++    std::vector<std::string> net_recent_names;  // nombre del rival de cada IP reciente (puede ir vacio)
++    // Nombre del jugador en red (fase 9.4): hasta 12 caracteres A-Z 0-9 espacio - . (boot_main pone
++    // el del PC si esta vacio).
++    std::string net_name;
+ };
+ 
+ // Partida encontrada en la red local (boot_main la busca mientras NETPLAY esta abierto en JOIN).
+@@ -172,13 +176,23 @@
+             if (row_ >= static_cast<int>(after.size())) row_ = static_cast<int>(after.size()) - 1;
+         }
+     }
+-    // Texto tecleado (Window::typed()): solo cuenta en la fila ADDRESS de NETPLAY.
++    // Texto tecleado (Window::typed()): cuenta en las filas NAME y HOST IP de NETPLAY.
+     void type_text(const std::string& text);
++    // El cursor esta en una fila de texto (NAME): las letras tecleadas no deben activar la fila
++    // (la Z del teclado tambien es el boton A del menu).
++    bool on_text_row() const;
++    // Editando un texto con mando o flechas (NAME o HOST IP).
++    bool text_editing() const noexcept { return ip_edit_ || name_edit_; }
+     // NETPLAY abierto en JOIN y sin conectar: boot_main busca partidas en la red local.
+     // Pantalla CONTROLLER TEST (NETPLAY): boot_main le pasa en cada cuadro los botones del jugador 1
+     // como los ve la placa (activos en bajo), que es justo lo que viaja en la partida en red.
+     bool pad_test_open() const noexcept { return open_ && page_ == kPadTestPage; }
+     void set_pad_test(std::uint16_t buttons) noexcept { pad_test_ = buttons; }
++    // Remapeo rapido dentro de CONTROLLER TEST (fase 9.4): boot_main lo maneja (captura la entrada con
++    // la ventana) y le dice al menu que paso mostrar. step -1: sin remapeo; 0..6: A, B, C, D, E,
++    // START, COIN. done: texto del ultimo resultado ("A LP: KEY Z").
++    void set_remap(int step, const std::string& last) { remap_step_ = step; remap_last_ = last; }
++    void set_remap_hold(float progress) noexcept { remap_hold_ = progress; }
+     bool wants_discovery() const noexcept {
+         return open_ && page_ == kNetplayPage && net_.state == 0 && !settings_.net_host;
+     }
+@@ -239,7 +253,8 @@
+         kNetLeaveRow,
+         kNetRecentRow,
+         kNetFound0, kNetFound1, kNetFound2, kNetFound3,
+-        kNetPadTestRow
++        kNetPadTestRow,
++        kNetNameRow
+     };
+ 
+     // Las filas visibles dependen de la página; row_ es el índice dentro de esa lista.
+@@ -266,6 +281,13 @@
+     void ip_edit_end();
+     std::size_t recent_ = 0;  // IP reciente que muestra la fila RECENT
+     std::uint16_t pad_test_ = 0xFFFFu;
++    int remap_step_ = -1;
++    std::string remap_last_;
++    float remap_hold_ = 0;  // 0..1 mientras se mantiene START para empezar el remapeo
++    // NAME con mando o flechas: igual que HOST IP, con letras.
++    bool name_edit_ = false;
++    std::size_t name_cursor_ = 0;
++    void name_edit_end();
+     void draw_pad_test(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height) const;
+ };
+ 
+diff -ruN a/render/src/input_menu.cpp b/render/src/input_menu.cpp
+--- a/render/src/input_menu.cpp	2026-11-28 17:44:41.013774626 -0300
++++ b/render/src/input_menu.cpp	2026-11-28 17:48:04.710258460 -0300
+@@ -246,9 +246,10 @@
+     }
+     if (page_ == kPadTestPage) return {};
+     if (page_ == kNetplayPage) {
+-        if (net_.state == 1) return {kNetStartRow, kCloseRow};
+-        if (net_.state == 2) return {kNetLeaveRow, kCloseRow};
+-        std::vector<int> rows{kNetModeRow};
++        // TEST CONTROLLER tambien mientras se espera al rival y durante la partida (fase 9.4).
++        if (net_.state == 1) return {kNetPadTestRow, kNetStartRow, kCloseRow};
++        if (net_.state == 2) return {kNetPadTestRow, kNetLeaveRow, kCloseRow};
++        std::vector<int> rows{kNetNameRow, kNetModeRow};
+         if (settings_.net_host) {
+             rows.push_back(kNetDelayRow);
+             rows.push_back(kNetWindowRow);
+@@ -309,6 +310,7 @@
+ 
+ void SystemMenu::open(const SystemSettings& settings, bool launcher) {
+     ip_edit_ = false;
++    name_edit_ = false;
+     settings_ = settings;
+     open_ = true;
+     dirty_ = false;
+@@ -321,8 +323,31 @@
+ namespace {
+ constexpr char kIpChars[] = "0123456789. ";
+ constexpr int kIpCount = 12;
++// NAME: espacio primero (borra), letras, numeros, guion y punto.
++constexpr char kNameChars[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.";
++constexpr int kNameCount = static_cast<int>(sizeof kNameChars) - 1;
++constexpr std::size_t kNameMax = 12;
++bool name_char(char& c) {
++    if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
++    return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '-' || c == '.';
++}
+ }  // namespace
+ 
++void SystemMenu::name_edit_end() {
++    name_edit_ = false;
++    auto& n = settings_.net_name;
++    while (!n.empty() && n.back() == ' ') n.pop_back();
++    while (!n.empty() && n.front() == ' ') n.erase(n.begin());
++    dirty_ = true;
++}
++
++bool SystemMenu::on_text_row() const {
++    if (!open_ || page_ != kNetplayPage || net_.state != 0) return false;
++    const auto rows = visible_rows();
++    return row_ >= 0 && row_ < static_cast<int>(rows.size()) &&
++           (rows[static_cast<std::size_t>(row_)] == kNetNameRow || rows[static_cast<std::size_t>(row_)] == kNetAddressRow);
++}
++
+ void SystemMenu::ip_edit_end() {
+     ip_edit_ = false;
+     std::string clean;
+@@ -335,6 +360,17 @@
+ void SystemMenu::move(int delta) {
+     if (!open_ || delta == 0 || page_ == kPadTestPage)
+         return;
++    if (name_edit_) {
++        auto& n = settings_.net_name;
++        if (name_cursor_ >= n.size()) n.resize(name_cursor_ + 1, ' ');
++        int at = 0;
++        for (int i = 0; i < kNameCount; ++i)
++            if (kNameChars[i] == n[name_cursor_]) at = i;
++        at = ((at - delta) % kNameCount + kNameCount) % kNameCount;  // ARRIBA avanza en el alfabeto
++        n[name_cursor_] = kNameChars[at];
++        dirty_ = true;
++        return;
++    }
+     if (ip_edit_) {
+         auto& a = settings_.net_address;
+         if (ip_cursor_ >= a.size()) a.resize(ip_cursor_ + 1, '0');
+@@ -357,6 +393,17 @@
+ SystemMenu::Action SystemMenu::adjust(int delta) {
+     if (!open_ || delta == 0 || page_ == kPadTestPage)
+         return Action::None;
++    if (name_edit_) {
++        auto& n = settings_.net_name;
++        if (delta < 0) {
++            if (name_cursor_ > 0) --name_cursor_;
++        } else if (name_cursor_ + 1 < kNameMax) {
++            ++name_cursor_;
++            if (name_cursor_ >= n.size()) n.resize(name_cursor_ + 1, ' ');
++        }
++        dirty_ = true;
++        return Action::Changed;
++    }
+     if (ip_edit_) {
+         auto& a = settings_.net_address;
+         if (delta < 0) {
+@@ -546,6 +593,16 @@
+         dirty_ = true;
+         return Action::NetStart;
+     }
++    if (id == kNetNameRow) {
++        if (name_edit_) {
++            name_edit_end();
++            return Action::Changed;
++        }
++        name_edit_ = true;
++        if (settings_.net_name.empty()) settings_.net_name = "A";
++        name_cursor_ = std::min(settings_.net_name.size() - 1, kNameMax - 1);
++        return Action::None;
++    }
+     if (id == kNetAddressRow) {
+         if (ip_edit_) {
+             ip_edit_end();
+@@ -598,6 +655,10 @@
+ 
+ SystemMenu::Action SystemMenu::back() {
+     if (!open_) return Action::None;
++    if (name_edit_) {
++        name_edit_end();
++        return Action::Changed;
++    }
+     if (ip_edit_) {
+         ip_edit_end();
+         return Action::Changed;
+@@ -625,16 +686,28 @@
+ void SystemMenu::type_text(const std::string& text) {
+     if (!open_ || text.empty() || page_ != kNetplayPage || net_.state != 0) return;
+     if (ip_edit_) ip_edit_end();
++    if (name_edit_) name_edit_end();
+     const auto rows = visible_rows();
+-    if (row_ < 0 || row_ >= static_cast<int>(rows.size()) || rows[static_cast<std::size_t>(row_)] != kNetAddressRow)
++    if (row_ < 0 || row_ >= static_cast<int>(rows.size())) return;
++    const int id = rows[static_cast<std::size_t>(row_)];
++    if (id == kNetNameRow) {
++        auto& n = settings_.net_name;
++        for (char c : text) {
++            if (c == '\x16') n.clear();  // Ctrl+V: lo pegado reemplaza el nombre
++            else if (c == '\b') { if (!n.empty()) n.pop_back(); }
++            else if (name_char(c) && n.size() < kNameMax && !(c == ' ' && n.empty())) n += c;
++        }
++        dirty_ = true;
+         return;
++    }
++    if (id != kNetAddressRow) return;
+     for (const char c : text) {
+         if (c == '\x16') {
+             // Ctrl+V: lo pegado reemplaza la direccion.
+             settings_.net_address.clear();
+         } else if (c == '\b') {
+             if (!settings_.net_address.empty()) settings_.net_address.pop_back();
+-        } else if (settings_.net_address.size() < 21) {
++        } else if (((c >= '0' && c <= '9') || c == '.' || c == ':') && settings_.net_address.size() < 21) {
+             settings_.net_address += c;
+         }
+     }
+@@ -717,6 +790,19 @@
+         row(kExitRow, "EXIT GAME", armed_ == kExitRow ? "PRESS AGAIN TO CONFIRM" : "CLOSES THE GAME");
+     } else if (page_ == kNetplayPage) {
+         if (net_.state == 0) {
++            {
++                std::string shown;
++                if (name_edit_) {
++                    const auto& n = settings_.net_name;
++                    for (std::size_t i = 0; i < n.size(); ++i) {
++                        const char c = n[i] == ' ' ? '_' : n[i];
++                        shown += i == name_cursor_ ? std::string("(") + c + ")" : std::string(1, c);
++                    }
++                } else {
++                    shown = settings_.net_name.empty() ? "TYPE YOUR NAME" : settings_.net_name;
++                }
++                row(kNetNameRow, "NAME", shown);
++            }
+             row(kNetModeRow, "MODE", settings_.net_host ? "< HOST (PLAYER 1) >" : "< JOIN (PLAYER 2) >");
+             if (!settings_.net_host) {
+                 for (std::size_t i = 0; i < net_.found.size() && i < 4; ++i) {
+@@ -728,7 +814,9 @@
+                         if (name.size() >= 16) break;
+                     }
+                     if (name.empty()) name = "KOF XI";
+-                    row(kNetFound0 + static_cast<int>(i), "GAME " + name, f.compatible ? f.address : "OTHER VERSION");
++                    if (name.size() > 12) name = name.substr(0, 12);
++                    // La IP se ve siempre: dos jugadores pueden llamarse igual.
++                    row(kNetFound0 + static_cast<int>(i), name, f.compatible ? f.address : f.address + " OTHER VERSION");
+                 }
+                 const bool editing = row_ >= 0 && row_ < row_count && rows[static_cast<std::size_t>(row_)] == kNetAddressRow;
+                 std::string shown;
+@@ -745,7 +833,8 @@
+                 row(kNetAddressRow, "HOST IP", shown);
+                 if (!settings_.net_recent.empty()) {
+                     const std::size_t r = std::min(recent_, settings_.net_recent.size() - 1);
+-                    row(kNetRecentRow, "RECENT", "< " + settings_.net_recent[r] + " >");
++                    const std::string who = r < settings_.net_recent_names.size() ? settings_.net_recent_names[r] : std::string();
++                    row(kNetRecentRow, "RECENT", "< " + (who.empty() ? std::string() : who + " ") + settings_.net_recent[r] + " >");
+                 }
+             } else {
+                 row(kNetDelayRow, "INPUT DELAY",
+@@ -756,8 +845,10 @@
+             row(kNetPadTestRow, "TEST CONTROLLER", ">");
+             row(kNetStartRow, settings_.net_host ? "WAIT FOR PLAYER 2" : "CONNECT", "ENTER");
+         } else if (net_.state == 1) {
++            row(kNetPadTestRow, "TEST CONTROLLER", ">");
+             row(kNetStartRow, "CANCEL", "ENTER");
+         } else {
++            row(kNetPadTestRow, "TEST CONTROLLER", ">");
+             row(kNetLeaveRow, "LEAVE NETPLAY", armed_ == kNetLeaveRow ? "PRESS AGAIN TO CONFIRM" : "RESTARTS OFFLINE");
+         }
+         y += static_cast<int>(s) * 2;
+@@ -860,6 +951,8 @@
+     draw_text(rgba, pitch, width, height, left, cy + card_h - line,
+               page_ == kHomePage ? "ENTER SELECTS, ESC RESUMES"
+               : ip_edit_ ? "UP DOWN DIGIT, LEFT RIGHT MOVE"
++              : name_edit_ ? "UP DOWN LETTER, LEFT RIGHT MOVE, ENTER DONE"
++              : on_text_row() && row_ == 0 ? "NAME: TYPE IT, OR ENTER TO EDIT WITH THE PAD"
+               : page_ == kNetplayPage && !settings_.net_host && net_.state == 0 ? "HOST IP: TYPE IT OR PRESS ENTER"
+                                                                                  : "ARROWS CHANGE, ESC GOES BACK", hint);
+     if (page_ == kSystemPage)
+@@ -901,8 +994,17 @@
+     const int left = cx + pad, right = cx + card_w - pad;
+     int y = cy + banner_h + pad;
+     const TextStyle ink{kUiInk, 0, s};
+-    draw_text(rgba, pitch, width, height, left, y, "PLAYER 1, AS NETPLAY SENDS IT", ink);
+-    y += line * 2;
++    static const char* const kRemapLabels[7] = {"A LP", "B LK", "C HP", "D HK", "E", "START", "COIN"};
++    if (remap_step_ >= 0 && remap_step_ < 7) {
++        const std::string ask = std::string("PRESS THE BUTTON FOR ") + kRemapLabels[remap_step_] + "  (" +
++                                std::to_string(remap_step_ + 1) + "/7)";
++        draw_text(rgba, pitch, width, height, left, y, ask, TextStyle{kUiOrange, 0, s});
++    } else {
++        draw_text(rgba, pitch, width, height, left, y, "PLAYER 1, AS NETPLAY SENDS IT", ink);
++    }
++    y += line;
++    if (!remap_last_.empty()) draw_text(rgba, pitch, width, height, left, y, remap_last_, TextStyle{kUiGrey, 0, s});
++    y += line;
+ 
+     // Caja con texto centrado; encendida en naranja.
+     auto box = [&](int x, int by, int bw, int bh, const char* label, bool lit) {
+@@ -929,9 +1031,15 @@
+     const int bw = std::max(cell, (right - bx0 - si * 8) / 5);
+     struct B { const char* label; std::uint16_t bit; };
+     const B top[] = {{"A LP", kBtnA}, {"B LK", kBtnX}, {"C HP", kBtnB}, {"D HK", kBtnY}, {"E", kBtnC}};
+-    for (int i = 0; i < 5; ++i) box(bx0 + i * (bw + si * 2), y, bw, cell, top[i].label, on(top[i].bit));
+-    box(bx0, y + cell * 2, bw * 2 + si * 2, cell, "START", on(kBtnStart));
+-    box(bx0 + (bw + si * 2) * 2, y + cell * 2, bw * 2 + si * 2, cell, "COIN", on(kBtnCoin));
++    // Durante el remapeo se enciende el boton que se esta pidiendo.
++    for (int i = 0; i < 5; ++i) box(bx0 + i * (bw + si * 2), y, bw, cell, top[i].label, on(top[i].bit) || remap_step_ == i);
++    box(bx0, y + cell * 2, bw * 2 + si * 2, cell, "START", on(kBtnStart) || remap_step_ == 5);
++    box(bx0 + (bw + si * 2) * 2, y + cell * 2, bw * 2 + si * 2, cell, "COIN", on(kBtnCoin) || remap_step_ == 6);
++    // Barra mientras se mantiene START para empezar el remapeo.
++    if (remap_step_ < 0 && remap_hold_ > 0) {
++        const int full = bw * 2 + si * 2;
++        fill_rect(rgba, pitch, width, height, bx0, y + cell * 3 + si, static_cast<int>(full * std::min(1.0f, remap_hold_)), si * 2, kUiOrange);
++    }
+     y += 3 * (cell + si) + line;
+ 
+     // Avisos utiles antes de conectar.
+@@ -945,9 +1053,13 @@
+         y += line;
+     }
+     const TextStyle hint{kUiGrey, 0, s};
+-    draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2,
+-              "NOT LIGHTING UP: CHECK CONTROLLERS", hint);
+-    draw_text(rgba, pitch, width, height, left, cy + card_h - line, "HOLD ESC TO GO BACK, F2 CLOSES", hint);
++    if (remap_step_ >= 0) {
++        draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2, "KEY OR GAMEPAD BUTTON, DEL CLEARS", hint);
++        draw_text(rgba, pitch, width, height, left, cy + card_h - line, "ESC SKIPS THIS ONE", hint);
++    } else {
++        draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2, "HOLD START 2 S: QUICK REMAP", hint);
++        draw_text(rgba, pitch, width, height, left, cy + card_h - line, "HOLD ESC TO GO BACK, F2 CLOSES", hint);
++    }
+ }
+ 
+ }  // namespace dream::render
+diff -ruN a/render/src/vk/window.cpp b/render/src/vk/window.cpp
+--- a/render/src/vk/window.cpp	2026-11-28 17:44:41.015399365 -0300
++++ b/render/src/vk/window.cpp	2026-11-28 17:45:45.908332524 -0300
+@@ -528,12 +528,14 @@
+         if (ev.type == SDL_EVENT_KEY_DOWN && !capturing_) {
+             const SDL_Keycode k = ev.key.key;
+             if (k == SDLK_V && (ev.key.mod & SDL_KMOD_CTRL)) {
+-                // Ctrl+V: pega una IP. Solo digitos, puntos y dos puntos; '\x16' adelante avisa al menu
+-                // que reemplace lo escrito en vez de agregar.
++                // Ctrl+V: pega una IP o un nombre. Letras, digitos, espacio, punto, guion y dos puntos
++                // (el menu filtra segun la fila); '\x16' adelante avisa que reemplace lo escrito.
+                 if (char* clip = SDL_GetClipboardText()) {
+                     std::string got;
+                     for (const char* c = clip; *c && got.size() < 21; ++c)
+-                        if ((*c >= '0' && *c <= '9') || *c == '.' || *c == ':') got += *c;
++                        if ((*c >= '0' && *c <= '9') || (*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z') ||
++                            *c == '.' || *c == ':' || *c == '-' || *c == ' ')
++                            got += *c;
+                     SDL_free(clip);
+                     if (!got.empty()) typed_ += '\x16' + got;
+                 }
+@@ -545,6 +547,12 @@
+             else if (k == SDLK_PERIOD || k == SDLK_KP_PERIOD || k == SDLK_COMMA) typed_ += '.';
+             else if (k == SDLK_COLON || (k == SDLK_SEMICOLON && (ev.key.mod & SDL_KMOD_SHIFT))) typed_ += ':';
+             else if (k == SDLK_BACKSPACE) typed_ += '\b';
++            // Letras, espacio y guion para el nombre del jugador (fase 9.4). Por codigo de tecla, asi
++            // la letra es la de la distribucion del teclado.
++            else if (k >= SDLK_A && k <= SDLK_Z && !(ev.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT)))
++                typed_ += static_cast<char>('A' + (k - SDLK_A));
++            else if (k == SDLK_SPACE) typed_ += ' ';
++            else if (k == SDLK_MINUS || k == SDLK_KP_MINUS) typed_ += '-';
+         }
+ #ifdef KOFXI_WINDOWS_UI
+         if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-28 17:44:41.019508656 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-28 17:48:48.609195845 -0300
+@@ -359,19 +359,34 @@
+             std::string v = value;
+             if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
+             s.net_recent.clear();
++            s.net_recent_names.clear();
+             std::size_t at = 0;
+             while (at <= v.size() && s.net_recent.size() < 5) {
+                 std::size_t comma = v.find(',', at);
+                 if (comma == std::string::npos) comma = v.size();
+-                const std::string ip = v.substr(at, comma - at).substr(0, 21);
+-                if (!ip.empty()) s.net_recent.push_back(ip);
++                // "ip|NOMBRE" desde la fase 9.4 (antes solo la IP).
++                std::string ip = v.substr(at, comma - at), who;
++                if (const auto bar = ip.find('|'); bar != std::string::npos) {
++                    who = kofxi_net_clean_name(ip.substr(bar + 1));
++                    ip = ip.substr(0, bar);
++                }
++                ip = ip.substr(0, 21);
++                if (!ip.empty()) {
++                    s.net_recent.push_back(ip);
++                    s.net_recent_names.push_back(who);
++                }
+                 at = comma + 1;
+             }
++        } else if (key == "net_name") {
++            std::string v = value;
++            if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
++            s.net_name = kofxi_net_clean_name(v);
+         }
+         else if (key == "net_window")
+             s.net_window = static_cast<unsigned>(std::clamp(std::strtoul(value.c_str(), nullptr, 10), 4ul, 8ul));
+     }
+     if (legacy_judge_p1 && s.cheat_judge == 0) s.cheat_judge = 1;
++    if (s.net_name.empty()) s.net_name = kofxi_net_default_name();  // el nombre del PC
+     return s;
+ }
+ 
+@@ -409,9 +424,13 @@
+     else out << "net_delay=" << s.net_delay << '\n';
+     if (!s.net_recent.empty()) {
+         out << "net_recent=";
+-        for (std::size_t i = 0; i < s.net_recent.size(); ++i) out << (i ? "," : "") << s.net_recent[i];
++        for (std::size_t i = 0; i < s.net_recent.size(); ++i) {
++            out << (i ? "," : "") << s.net_recent[i];
++            if (i < s.net_recent_names.size() && !s.net_recent_names[i].empty()) out << '|' << s.net_recent_names[i];
++        }
+         out << '\n';
+     }
++    if (!s.net_name.empty()) out << "net_name=" << s.net_name << '\n';
+     out << "net_window=" << s.net_window << '\n';
+ #ifdef KOFXI_WINDOWS_UI
+     if (std::filesystem::path(path).extension() == ".toml")
+@@ -1043,6 +1062,124 @@
+     }
+ 
+     std::chrono::steady_clock::time_point pad_test_back_at{};
++    // Remapeo rapido en CONTROLLER TEST (fase 9.4): mantener START 2 s y luego pulsar, uno por uno,
++    // A B C D E START COIN. Teclas van al teclado del jugador 1 y botones o ejes a su mando.
++    int remap_step = -1;
++    bool remap_need_release = false;   // esperar a soltar todo antes de pedir el siguiente
++    bool remap_hold_blocked = false;   // START sigue apretado desde el remapeo anterior
++    std::chrono::steady_clock::time_point remap_hold_at{}, remap_next_at{};
++    bool remap_changed = false;
++
++    static constexpr dream::render::PadControl kRemapControls[7] = {
++        dream::render::PadControl::A, dream::render::PadControl::X, dream::render::PadControl::B,
++        dream::render::PadControl::Y, dream::render::PadControl::C, dream::render::PadControl::Start,
++        dream::render::PadControl::Coin};
++    static constexpr const char* kRemapNames[7] = {"A LP", "B LK", "C HP", "D HK", "E", "START", "COIN"};
++
++    void remap_stop(const std::string& last) {
++        if (remap_step >= 0) window.cancel_capture();
++        remap_step = -1;
++        remap_need_release = false;
++        remap_hold_at = {};
++        system.set_remap(-1, last);
++        system.set_remap_hold(0);
++        if (remap_changed) {
++            remap_changed = false;
++            if (bindings_path.empty()) return;
++            bool ok = false;
++#ifdef KOFXI_WINDOWS_UI
++            if (std::filesystem::path(bindings_path).extension() == ".toml")
++                ok = kofxi::desktop::store_profile(bindings_path, kofxi::desktop::ProfilePart::bindings,
++                                                   window.bindings().to_text());
++            else
++#endif
++            {
++                std::ofstream out(bindings_path, std::ios::binary);
++                const std::string text = window.bindings().to_text();
++                out.write(text.data(), static_cast<std::streamsize>(text.size()));
++                ok = static_cast<bool>(out);
++            }
++            std::printf(ok ? "remapeo rapido guardado en %s\n" : "no se pudo guardar el remapeo en %s\n",
++                        bindings_path.c_str());
++        }
++    }
++
++    // Devuelve true si el remapeo se quedo con este cuadro.
++    bool remap_pump(std::uint16_t buttons) {
++        using dream::render::BindSource;
++        const auto now = std::chrono::steady_clock::now();
++        const bool start_down = (buttons & dream::maple::kStart) == 0;
++        if (remap_step < 0) {
++            if (!start_down) {
++                remap_hold_blocked = false;
++                remap_hold_at = {};
++                system.set_remap_hold(0);
++                return false;
++            }
++            if (remap_hold_blocked) return false;
++            if (remap_hold_at == std::chrono::steady_clock::time_point{}) remap_hold_at = now;
++            const float held = std::chrono::duration<float>(now - remap_hold_at).count();
++            system.set_remap_hold(held / 2.0f);
++            if (held < 2.0f) return false;
++            remap_step = 0;
++            remap_need_release = true;
++            remap_hold_blocked = true;
++            remap_changed = false;
++            system.set_remap_hold(0);
++            system.set_remap(0, "RELEASE START");
++            return true;
++        }
++        if (remap_need_release) {
++            // Todo suelto (lo que el juego ve) y un respiro, para que el boton recien asignado o un
++            // gatillo que sigue moviendose no cuenten tambien para el siguiente.
++            constexpr std::uint16_t kButtons = 0x0E0Fu;  // A B C E START, D (bit 9), B LK (10), COIN (11)
++            const bool all_up = (buttons & kButtons) == kButtons;
++            if (!all_up || now < remap_next_at) return true;
++            remap_need_release = false;
++            window.begin_capture(dream::render::vk::Window::CaptureFilter::Any);
++            return true;
++        }
++        dream::render::Binding got;
++        bool cancelled = false;
++        if (!window.take_capture(got, cancelled)) return true;
++        const std::string name = kRemapNames[remap_step];
++        std::string last;
++        if (got.source == BindSource::Key && got.code.size() >= 2 && got.code[0] == 'F' &&
++            std::isdigit(static_cast<unsigned char>(got.code[1]))) {
++            // F2, F10, F11... son teclas del programa: se ignoran y se vuelve a pedir el mismo boton.
++            window.begin_capture(dream::render::vk::Window::CaptureFilter::Any);
++            system.set_remap(remap_step, "F KEYS ARE RESERVED, TRY ANOTHER");
++            return true;
++        }
++        auto b = window.bindings();
++        const auto c = kRemapControls[remap_step];
++        if (cancelled) {
++            last = name + ": SKIPPED";
++        } else if (!got.bound()) {
++            b.keyboard[c] = {};
++            last = name + ": KEY CLEARED";
++            remap_changed = true;
++        } else {
++            auto& dev = got.source == BindSource::Key ? b.keyboard : b.gamepad;
++            // La misma tecla o boton no puede quedar en dos controles a la vez.
++            for (auto& other : dev.b)
++                if (other == got) other = {};
++            dev[c] = got;
++            last = name + (got.source == BindSource::Key ? ": KEY " : ": PAD ") + got.label();
++            remap_changed = true;
++        }
++        window.set_bindings(b);
++        std::printf("remapeo rapido: %s\n", last.c_str());
++        if (++remap_step >= 7) {
++            remap_stop(remap_changed ? "REMAP SAVED. " + last : "NOTHING CHANGED");
++            remap_hold_blocked = true;
++            return true;
++        }
++        remap_need_release = true;
++        remap_next_at = now + std::chrono::milliseconds(200);
++        system.set_remap(remap_step, last);
++        return true;
++    }
+ 
+     void pump_menu() {
+         using dream::render::vk::Control;
+@@ -1075,11 +1212,16 @@
+             dream::maple::ControllerState pad;
+             read_controls(pad, 0);
+             system.set_pad_test(pad.buttons);
++            if (remap_pump(pad.buttons)) {
++                pad_test_back_at = {};
++                return;
++            }
+             if (window.held(Control::Back)) {
+                 if (pad_test_back_at == std::chrono::steady_clock::time_point{})
+                     pad_test_back_at = std::chrono::steady_clock::now();
+                 else if (std::chrono::steady_clock::now() - pad_test_back_at > std::chrono::milliseconds(1200)) {
+                     pad_test_back_at = {};
++                    system.set_remap(-1, "");
+                     system.back();
+                 }
+             } else {
+@@ -1102,7 +1244,10 @@
+                 apply_display_action(system.adjust(-1));
+             if (window.pressed(Control::Right))
+                 apply_display_action(system.adjust(1));
+-            if (window.pressed(Control::Start) || window.pressed(Control::A)) {
++            // En la fila NAME las letras se escriben: la Z (boton A del menu) o el espacio no deben
++            // ademas activar la fila.
++            const bool typing = system.on_text_row() && !window.typed().empty();
++            if (!typing && (window.pressed(Control::Start) || window.pressed(Control::A))) {
+                 const auto action = system.activate();
+                 apply_display_action(action);
+                 if (action == dream::render::SystemMenu::Action::Controllers)
+@@ -1182,6 +1327,8 @@
+     }
+ 
+     void close_system() {
++        if (remap_step >= 0) remap_stop("REMAP STOPPED");
++        system.set_remap(-1, "");
+         if (menu.is_open()) close_menu();
+         system.close();
+         // Escape is still down on the keystroke that closed the screen. Quitting is re-armed only
+@@ -1287,6 +1434,12 @@
+             if (addr.find(':') == std::string::npos) addr += ":7000";
+             net = "join=" + addr + ",port=7000,delay=2";
+         }
++        // Nombre del jugador (fase 9.4): viaja en el saludo de la sala; no toca la sincronia.
++        {
++            std::string me = kofxi_net_clean_name(s.net_name);
++            if (me.empty()) me = kofxi_net_default_name();
++            net += ",name=" + me;
++        }
+         put_env("KOFXI_NET", net);
+         {
+             std::lock_guard<std::mutex> lock(net_mutex);
+@@ -1316,11 +1469,15 @@
+         KofxiNetStatus ns;
+         if (kofxi_net_status(ns)) {
+             st.state = 2;
+-            st.line1 = std::string("PLAYER ") + std::to_string(ns.player) + " VS " + ns.peer;
++            {
++                const std::string me = ns.name[0] ? ns.name : "YOU", them = ns.peer_name[0] ? ns.peer_name : "RIVAL";
++                st.line1 = "P" + std::to_string(ns.player) + " " + me + "  VS  P" + std::to_string(3 - ns.player) + " " +
++                           them + " (" + ns.peer + ")";
++            }
+             st.line2 = "PING " + std::to_string(ns.ping) + " MS  DELAY " + std::to_string(ns.delay) +
+                        "  ROLLBACK " + std::to_string(ns.window);
+             st.line3 = ns.desync              ? "DESYNC DETECTED"
+-                       : ns.remote_gone         ? std::string(net_gone_text(ns.remote_reason))
++                       : ns.remote_gone         ? net_gone_text(ns.remote_reason, ns.peer_name)
+                        : ns.unstable            ? "CONNECTION UNSTABLE, RECONNECTING " +
+                                                       std::to_string(ns.unstable_left)
+                                                 : std::string("CHEATS OFF ONLINE, BOARD TEST/SERVICE OFF");
+@@ -1342,10 +1499,28 @@
+             if (net_thread.joinable()) net_thread.join();
+             // Unirse funciono: esa IP queda primera en las recientes.
+             if (!settings.net_host && !settings.net_address.empty()) {
++                // La sala dejo el nombre del anfitrion en KOFXI_NET ("them=").
++                std::string who;
++                if (const char* env = std::getenv("KOFXI_NET")) {
++                    const std::string e = std::string(",") + env;
++                    if (const auto at = e.find(",them="); at != std::string::npos) {
++                        const auto end = e.find(',', at + 6);
++                        who = kofxi_net_clean_name(e.substr(at + 6, end == std::string::npos ? std::string::npos : end - at - 6));
++                    }
++                }
+                 auto& r = settings.net_recent;
+-                r.erase(std::remove(r.begin(), r.end(), settings.net_address), r.end());
++                auto& names = settings.net_recent_names;
++                names.resize(r.size());
++                for (std::size_t i = r.size(); i-- > 0;)
++                    if (r[i] == settings.net_address) {
++                        if (who.empty()) who = names[i];
++                        r.erase(r.begin() + static_cast<std::ptrdiff_t>(i));
++                        names.erase(names.begin() + static_cast<std::ptrdiff_t>(i));
++                    }
+                 r.insert(r.begin(), settings.net_address);
++                names.insert(names.begin(), who);
+                 if (r.size() > 5) r.resize(5);
++                if (names.size() > 5) names.resize(5);
+                 settings_dirty = true;
+                 save_settings_if_dirty();
+             }
+@@ -1429,10 +1604,12 @@
+         return cached;
+     }
+ 
+-    static const char* net_gone_text(int reason) {
+-        return reason == 2   ? "OPPONENT LEFT THE MATCH"
+-               : reason == 3 ? "OPPONENT CLOSED THE GAME"
+-                             : "CONNECTION LOST";
++    // Con el nombre del rival si se conoce (fase 9.4): "JUAN LEFT THE MATCH".
++    static std::string net_gone_text(int reason, const char* who = nullptr) {
++        const std::string rival = who && *who ? std::string(who) : std::string("OPPONENT");
++        return reason == 2   ? rival + " LEFT THE MATCH"
++               : reason == 3 ? rival + " CLOSED THE GAME"
++                             : std::string("CONNECTION LOST");
+     }
+ 
+     // Aviso grande en el centro (fase 9.1): conexion inestable con cuenta regresiva, conexion
+@@ -1441,7 +1618,7 @@
+         std::string title, detail, hint;
+         std::uint32_t band = dream::render::kUiOrange;
+         if (ns.remote_gone) {
+-            title = net_gone_text(ns.remote_reason);
++            title = net_gone_text(ns.remote_reason, ns.peer_name);
+             detail = "THE NETPLAY SESSION HAS ENDED";
+             hint = "ENTER OR A: PLAY OFFLINE    F2: MENU";
+         } else if (ns.unstable) {
+@@ -1492,12 +1669,16 @@
+         else if (ns.desync)
+             std::snprintf(line, sizeof line, "NETPLAY  DESYNC DETECTED (FRAME %llu)", ns.desync_frame);
+         else if (ns.remote_gone)
+-            std::snprintf(line, sizeof line, "NETPLAY  %s", net_gone_text(ns.remote_reason));
++            std::snprintf(line, sizeof line, "NETPLAY  %s", net_gone_text(ns.remote_reason, ns.peer_name).c_str());
+         else if (!show_fps)
+             return;  // F10 oculta esta linea junto con el contador; los avisos de arriba se ven siempre
+-        else
+-            std::snprintf(line, sizeof line, "P%d %uMS D%u RB%u%s", ns.player, ns.ping, ns.delay,
+-                          ns.last_rollback, ns.waiting ? " WAIT" : "");
++        else {
++            // "P1 PABLO VS P2 JUAN 32MS D2 RB0": P1 siempre a la izquierda, como en la pantalla.
++            const char* n1 = ns.player == 1 ? ns.name : ns.peer_name;
++            const char* n2 = ns.player == 1 ? ns.peer_name : ns.name;
++            std::snprintf(line, sizeof line, "P1 %s VS P2 %s  %uMS D%u RB%u%s", n1[0] ? n1 : "-", n2[0] ? n2 : "-",
++                          ns.ping, ns.delay, ns.last_rollback, ns.waiting ? " WAIT" : "");
++        }
+         dream::render::TextStyle style;
+         style.scale = hud_scale(w);
+         const int margin = static_cast<int>(2 * style.scale);

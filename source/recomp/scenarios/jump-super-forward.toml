@@ -1,0 +1,27 @@
+# Super jump adelante: down 2F + up+right sostenido. Estado 4->9->21->24; vx ~9.89.
+version = 1
+seed = 1
+duration_frames = 240
+boot_timeout_frames = 40000
+
+[p1]
+team = ["ash", "gato", "ryo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["terry", "kim", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 87
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 90
+frames = 38
+buttons = ["up", "right"]

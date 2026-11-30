@@ -1,0 +1,113 @@
+--- a/render/include/dream/render/vk/texture_cache.h
++++ b/render/include/dream/render/vk/texture_cache.h
+@@ -117,6 +117,7 @@
+     };
+ 
+     void free_entry(Entry& e);
++    void track_source_pages(const TextureInfo& info, bool adding);
+     VkSampler sampler_for(std::uint32_t tsp, bool tiled);
+     bool upload(VkCommandBuffer cmd, Entry& entry, const std::vector<std::uint32_t>& pixels);
+ 
+@@ -131,6 +132,8 @@
+     Entry fallback_{};
+     const std::uint8_t* vram_ = nullptr;
+     std::size_t vram_size_ = 0;
++    static constexpr std::size_t kPageBytes = 4096;
++    std::vector<std::uint32_t> page_users_;
+     std::vector<std::uint8_t> vram_snapshot_;
+     std::uint32_t palette_[1024]{};
+     std::string error_;
+--- a/render/src/vk/texture_cache.cpp
++++ b/render/src/vk/texture_cache.cpp
+@@ -135,12 +135,13 @@
+ 
+ void TextureCache::set_memory(const std::uint8_t* vram, std::size_t vram_size,
+                               const std::uint32_t* palette_ram, PaletteFormat palette_format) {
++    invalidate();
+     vram_ = vram;
+     vram_size_ = vram_size;
+-    vram_snapshot_.clear();
++    vram_snapshot_.resize(vram_size_);
++    page_users_.assign((vram_size_ + kPageBytes - 1) / kPageBytes, 0);
+     if (palette_ram)
+         unpack_palette(palette_ram, palette_format, palette_);
+-    invalidate();
+ }
+ 
+ void TextureCache::invalidate() {
+@@ -152,21 +153,38 @@
+     entries_.clear();
+ }
+ 
++// Baseline a page when its first cached texture is decoded. Other entries on that page
++// must keep the earlier snapshot until all overlapping textures have checked their bytes.
++void TextureCache::track_source_pages(const TextureInfo& info, bool adding) {
++    if (!vram_ || !info.size_bytes()) return;
++    for (unsigned r = 0; r < info.decoded_range_count(); ++r) {
++        std::uint32_t begin, end;
++        info.decoded_range(r, begin, end);
++        const auto limit = std::min<std::size_t>(end, vram_size_);
++        if (begin >= limit) continue;
++        for (std::size_t page = begin / kPageBytes; page <= (limit - 1) / kPageBytes; ++page) {
++            auto& users = page_users_[page];
++            if (!adding) { --users; continue; }
++            if (users++ == 0) {
++                const auto offset = page * kPageBytes;
++                const auto bytes = std::min(kPageBytes, vram_size_ - offset);
++                std::memcpy(vram_snapshot_.data() + offset, vram_ + offset, bytes);
++            }
++        }
++    }
++}
++
+ void TextureCache::invalidate_changed_vram() {
+     AccumulateMillis timing{vram_tracking_ms};
+     if (!vram_ || !vram_size_)
+         return;
+     if (g_texture_stats_on)
+         ++g_texture_stats.vram_tracking_calls;
+-    if (vram_snapshot_.size() != vram_size_) {
+-        // set_memory() already invalidated everything when the backing memory changed.
+-        vram_snapshot_.assign(vram_, vram_ + vram_size_);
+-        return;
+-    }
+-    constexpr std::size_t page = 4096;
+     std::vector<std::pair<std::size_t, std::size_t>> changed;
+-    for (std::size_t begin = 0; begin < vram_size_; begin += page) {
+-        const auto size = std::min(page, vram_size_ - begin);
++    for (std::size_t page = 0; page < page_users_.size(); ++page) {
++        if (!page_users_[page]) continue;
++        const auto begin = page * kPageBytes;
++        const auto size = std::min(kPageBytes, vram_size_ - begin);
+         if (std::memcmp(vram_ + begin, vram_snapshot_.data() + begin, size) == 0)
+             continue;
+         if (!changed.empty() && changed.back().second == begin)
+@@ -231,6 +249,7 @@
+ }
+ 
+ void TextureCache::free_entry(Entry& e) {
++    track_source_pages(e.info, false);
+     if (e.set)
+         vkFreeDescriptorSets(ctx_->device(), pool_, 1, &e.set);
+     if (e.view)
+@@ -504,7 +523,9 @@
+                     it->second.info.width == info.width && it->second.info.height == info.height) {
+                     auto node = entries_.extract(it);
+                     node.key() = key;
++                    track_source_pages(node.mapped().info, false);
+                     node.mapped().info = info;
++                    track_source_pages(info, true);
+                     entries_.insert(std::move(node));
+                     ++recycled_keys;
+                     break;
+@@ -564,7 +585,9 @@
+         }
+     }
+     Entry e;
+-    if (!describe_texture(tcw, tsp, 0, e.info)) {
++    const bool described = describe_texture(tcw, tsp, 0, e.info);
++    track_source_pages(e.info, true);  // Rejected decodes are cached and retried on source changes too.
++    if (!described) {
+         ++failed;
+         entries_.emplace(key, std::move(e));  // remember the failure so it is not retried per frame
+         return VK_NULL_HANDLE;

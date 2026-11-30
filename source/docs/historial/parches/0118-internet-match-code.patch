@@ -1,0 +1,170 @@
+diff -ruN a/render/src/input_menu.cpp b/render/src/input_menu.cpp
+--- a/render/src/input_menu.cpp	2026-11-29 14:34:27.056956076 -0300
++++ b/render/src/input_menu.cpp	2026-11-29 14:34:46.741650200 -0300
+@@ -324,7 +324,8 @@
+ }
+ 
+ namespace {
+-constexpr char kIpChars[] = "0123456789. ";
++// Tambien las letras del codigo de partida por internet (fase 10.2; sin I ni O, que no se usan).
++constexpr char kIpChars[] = "0123456789.ABCDEFGHJKLMNPQRSTUVWXYZ ";
+ constexpr int kIpCount = 12;
+ // NAME: espacio primero (borra), letras, numeros, guion y punto.
+ constexpr char kNameChars[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.|";
+@@ -727,8 +728,11 @@
+             settings_.net_address.clear();
+         } else if (c == '\b') {
+             if (!settings_.net_address.empty()) settings_.net_address.pop_back();
+-        } else if (((c >= '0' && c <= '9') || c == '.' || c == ':') && settings_.net_address.size() < 21) {
+-            settings_.net_address += c;
++        } else if (((c >= '0' && c <= '9') || c == '.' || c == ':' || c == '-' || (c >= 'A' && c <= 'Z') ||
++                    (c >= 'a' && c <= 'z')) &&
++                   settings_.net_address.size() < 21) {
++            // Letras: codigo de partida por internet (fase 10.2), siempre en mayusculas.
++            settings_.net_address += (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c;
+         }
+     }
+     dirty_ = true;
+@@ -853,10 +857,10 @@
+                         shown += i == ip_cursor_ ? std::string("(") + c + ")" : std::string(1, c);
+                     }
+                 } else {
+-                    shown = settings_.net_address.empty() ? (editing ? "TYPE IT OR PRESS ENTER" : "SET THE HOST IP")
++                    shown = settings_.net_address.empty() ? (editing ? "TYPE IT OR PRESS ENTER" : "IP OR INTERNET CODE")
+                                                           : settings_.net_address;
+                 }
+-                row(kNetAddressRow, "HOST IP", shown);
++                row(kNetAddressRow, "HOST IP / CODE", shown);
+                 if (!settings_.net_recent.empty()) {
+                     const std::size_t r = std::min(recent_, settings_.net_recent.size() - 1);
+                     std::string who = r < settings_.net_recent_names.size() ? settings_.net_recent_names[r] : std::string();
+@@ -996,10 +1000,10 @@
+     draw_text(rgba, pitch, width, height, left, cy + card_h - line,
+               page_ == kHomePage ? "ENTER SELECTS, ESC RESUMES"
+               : page_ == kOverlayPage ? "IN GAME: F7 NAMES, F10 FPS + STATS"
+-              : ip_edit_ ? "UP DOWN DIGIT, LEFT RIGHT MOVE"
++              : ip_edit_ ? "UP DOWN CHANGE, LEFT RIGHT MOVE"
+               : name_edit_ ? "UP DOWN LETTER, LEFT RIGHT MOVE, ENTER DONE"
+               : on_text_row() && row_ == 0 ? "NAME: TYPE IT, OR ENTER TO EDIT WITH THE PAD"
+-              : page_ == kNetplayPage && !settings_.net_host && net_.state == 0 ? "HOST IP: TYPE IT OR PRESS ENTER"
++              : page_ == kNetplayPage && !settings_.net_host && net_.state == 0 ? "HOST IP OR CODE: TYPE IT OR PRESS ENTER"
+                                                                                  : "ARROWS CHANGE, ESC GOES BACK", hint);
+     if (page_ == kSystemPage)
+         draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2,
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-29 14:34:27.059394527 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-29 14:35:29.368841317 -0300
+@@ -278,6 +278,25 @@
+ // The system screen's file. Plain key=value, one per line, next to the bindings: small enough to
+ // read with the same eyes and no parser worth a dependency. Unknown keys are ignored so a newer
+ // build can add one without breaking an older settings file.
++// Servidor de partidas por internet (fase 10.2): "net_server=" en la seccion del sistema del TOML.
++// Vacio: el que trae el juego (kofxi_net_lobby.cpp); "off" lo desactiva.
++std::string g_net_server;
++
++// Lo escrito en HOST IP / CODE es un codigo de internet si son 6 letras y numeros sin puntos (con o
++// sin guion); si no, es una IP.
++std::string match_code_of(const std::string& text) {
++    std::string code;
++    bool letter = false;
++    for (char c : text) {
++        if (c == '-' || c == ' ') continue;
++        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
++        if (c >= 'A' && c <= 'Z') letter = true;
++        else if (c < '0' || c > '9') return {};
++        code += c;
++    }
++    return code.size() == 6 && letter ? code : std::string();
++}
++
+ dream::render::SystemSettings load_settings(const std::string& path) {
+     dream::render::SystemSettings s{};
+     bool legacy_judge_p1 = false;
+@@ -403,6 +422,11 @@
+         }
+         else if (key == "net_window")
+             s.net_window = static_cast<unsigned>(std::clamp(std::strtoul(value.c_str(), nullptr, 10), 4ul, 8ul));
++        else if (key == "net_server") {
++            std::string v = value;
++            if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
++            g_net_server = v;
++        }
+     }
+     if (legacy_judge_p1 && s.cheat_judge == 0) s.cheat_judge = 1;
+     if (s.net_name.empty()) s.net_name = kofxi_net_default_name();  // el nombre del PC
+@@ -456,6 +480,7 @@
+     out << "net_score=" << (s.net_show_score ? "on" : "off") << '\n';
+     out << "net_full_stats=" << (s.net_full_stats ? "on" : "off") << '\n';
+     out << "net_window=" << s.net_window << '\n';
++    if (!g_net_server.empty()) out << "net_server=" << g_net_server << '\n';
+ #ifdef KOFXI_WINDOWS_UI
+     if (std::filesystem::path(path).extension() == ".toml")
+         return kofxi::desktop::store_profile(path, kofxi::desktop::ProfilePart::system, out.str());
+@@ -1535,8 +1560,12 @@
+         } else {
+             // El retraso lo elige el anfitrion (viaja en el GO); este es solo el valor de partida.
+             std::string addr = s.net_address;
+-            if (addr.find(':') == std::string::npos) addr += ":7000";
+-            net = "join=" + addr + ",port=7000,delay=2";
++            if (const std::string code = match_code_of(addr); !code.empty()) {
++                net = "join=code:" + code + ",port=7000,delay=2";  // por internet (fase 10.2)
++            } else {
++                if (addr.find(':') == std::string::npos) addr += ":7000";
++                net = "join=" + addr + ",port=7000,delay=2";
++            }
+         }
+         // Nombre del jugador (fase 9.4): viaja en el saludo de la sala; no toca la sincronia.
+         {
+@@ -1545,6 +1574,7 @@
+             net += ",name=" + me;
+         }
+         put_env("KOFXI_NET", net);
++        if (!g_net_server.empty()) put_env("KOFXI_MATCH_SERVER", g_net_server);
+         {
+             std::lock_guard<std::mutex> lock(net_mutex);
+             net_last = s.net_host ? "WAITING FOR PLAYER 2" : "CONNECTING";
+@@ -1576,7 +1606,7 @@
+             {
+                 const std::string me = ns.name[0] ? ns.name : "YOU", them = ns.peer_name[0] ? ns.peer_name : "RIVAL";
+                 st.line1 = "P" + std::to_string(ns.player) + " " + me + "  VS  P" + std::to_string(3 - ns.player) + " " +
+-                           them + " (" + ns.peer + ")";
++                           them + " (" + shown_peer(ns.peer) + ")";
+             }
+             st.line2 = "PING " + std::to_string(ns.ping) + " MS  DELAY " + std::to_string(ns.delay) +
+                        "  ROLLBACK " + std::to_string(ns.window);
+@@ -1589,6 +1619,7 @@
+             st.state = 1;
+             std::lock_guard<std::mutex> lock(net_mutex);
+             st.line1 = upper_ascii(net_last);
++            st.line2 = kofxi_net_lobby_internet();  // codigo de partida por internet (anfitrion)
+         } else if (net_lobby == 3) {
+             std::lock_guard<std::mutex> lock(net_mutex);
+             st.line1 = "COULD NOT CONNECT:";
+@@ -1601,8 +1632,8 @@
+         if (net_lobby == 2) {
+             net_lobby = 0;
+             if (net_thread.joinable()) net_thread.join();
+-            // Unirse funciono: esa IP queda primera en las recientes.
+-            if (!settings.net_host && !settings.net_address.empty()) {
++            // Unirse funciono: esa IP queda primera en las recientes (los codigos de internet no: vencen).
++            if (!settings.net_host && !settings.net_address.empty() && match_code_of(settings.net_address).empty()) {
+                 // La sala dejo el nombre del anfitrion en KOFXI_NET ("them=").
+                 std::string who;
+                 if (const char* env = std::getenv("KOFXI_NET")) {
+@@ -1694,6 +1725,16 @@
+         if (!kofxi::restart_process()) std::fprintf(stderr, "kofxi red: no se pudo relanzar sin red\n");
+     }
+ 
++    // Direccion del rival en pantalla: en la red local se ve la IP; por internet solo "INTERNET" (fase
++    // 10.2), para no mostrar la IP publica de nadie en una transmision. El registro sigue anotandola.
++    static std::string shown_peer(const std::string& peer) {
++        unsigned a = 0, b = 0;
++        if (std::sscanf(peer.c_str(), "%u.%u.", &a, &b) == 2 &&
++            (a == 10 || a == 127 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b <= 31)))
++            return peer;
++        return "INTERNET";
++    }
++
+     static std::string upper_ascii(std::string t) {
+         for (auto& c : t) {
+             if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');

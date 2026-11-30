@@ -1,0 +1,172 @@
+version = 1
+seed = 1
+duration_frames = 1500
+boot_timeout_frames = 12000
+
+# R02 · A031 natural: Duck King 233, candidato 6321463214 + E. El barrido
+# anterior sólo probó A/B/C/D y nunca E.
+[p1]
+team = ["duck-king", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["kula", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+# 1) doble semicírculo atrás + E
+[[actions]]
+player = 1
+at = 120
+frames = 3
+buttons = ["right"]
+[[actions]]
+player = 1
+at = 124
+frames = 3
+buttons = ["down"]
+[[actions]]
+player = 1
+at = 128
+frames = 3
+buttons = ["left"]
+[[actions]]
+player = 1
+at = 132
+frames = 3
+buttons = ["right"]
+[[actions]]
+player = 1
+at = 136
+frames = 3
+buttons = ["down"]
+[[actions]]
+player = 1
+at = 140
+frames = 3
+buttons = ["left"]
+[[actions]]
+player = 1
+at = 146
+frames = 4
+buttons = ["blowback"]
+
+# 2) control 236236 + E
+[[actions]]
+player = 1
+at = 500
+frames = 3
+buttons = ["down"]
+[[actions]]
+player = 1
+at = 504
+frames = 3
+buttons = ["down", "right"]
+[[actions]]
+player = 1
+at = 508
+frames = 3
+buttons = ["right"]
+[[actions]]
+player = 1
+at = 512
+frames = 3
+buttons = ["down"]
+[[actions]]
+player = 1
+at = 516
+frames = 3
+buttons = ["down", "right"]
+[[actions]]
+player = 1
+at = 520
+frames = 3
+buttons = ["right"]
+[[actions]]
+player = 1
+at = 526
+frames = 4
+buttons = ["blowback"]
+
+# 3) espejo del candidato
+[[actions]]
+player = 1
+at = 900
+frames = 3
+buttons = ["left"]
+[[actions]]
+player = 1
+at = 904
+frames = 3
+buttons = ["down"]
+[[actions]]
+player = 1
+at = 908
+frames = 3
+buttons = ["right"]
+[[actions]]
+player = 1
+at = 912
+frames = 3
+buttons = ["left"]
+[[actions]]
+player = 1
+at = 916
+frames = 3
+buttons = ["down"]
+[[actions]]
+player = 1
+at = 920
+frames = 3
+buttons = ["right"]
+[[actions]]
+player = 1
+at = 926
+frames = 4
+buttons = ["blowback"]
+
+# 4) control positivo conocido: Duck Dance 203
+[[actions]]
+player = 1
+at = 1300
+frames = 3
+buttons = ["down"]
+[[actions]]
+player = 1
+at = 1304
+frames = 4
+buttons = ["down"]
+[[actions]]
+player = 1
+at = 1310
+frames = 4
+buttons = ["hp", "hk", "blowback"]
+
+[[captures]]
+at = 110
+label = "before-1"
+[[captures]]
+at = 165
+label = "after-1"
+[[captures]]
+at = 480
+label = "before-2"
+[[captures]]
+at = 545
+label = "after-2"
+[[captures]]
+at = 880
+label = "before-3"
+[[captures]]
+at = 945
+label = "after-3"
+[[captures]]
+at = 1290
+label = "before-4"
+[[captures]]
+at = 1350
+label = "after-4-203-control"
+[[captures]]
+at = 1450
+label = "end"

@@ -1,0 +1,24 @@
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-29 09:32:19.710165905 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-29 09:32:19.728234933 -0300
+@@ -77,6 +77,8 @@
+ long long kofxi_net_take_pace_debt_ns();
+ bool kofxi_net_fast_forward();
+ bool kofxi_net_audio_muted();
++// Prueba de lag interno (KOFXI_LAGTEST=1, fase 9.6): ve cada render, tambien los de la simulacion de prueba.
++void kofxi_lagtest_render(const std::vector<std::uint32_t>& stream, const std::uint32_t* regs);
+ // Opt-in direct fight entry, run at the vblank boundary (register_devices.cpp).
+ void kofxi_direct_entry_vblank(dream::System& sys);
+ // State hashes are sampled synchronously at the VBlank-out boundary.
+@@ -3421,9 +3423,10 @@
+         std::printf("F2 opens the main menu: Controllers, System, Cheats\n");
+ #endif
+         auto previous_render = std::move(pvr.on_render);
+-        pvr.on_render = [&live, previous_render](const std::vector<std::uint32_t>& stream) {
++        pvr.on_render = [&live, &pvr, previous_render](const std::vector<std::uint32_t>& stream) {
+             if (previous_render)
+                 previous_render(stream);
++            kofxi_lagtest_render(stream, pvr.reg_block());
+             if (!kofxi_rollback_resimulating()) live->render(stream);
+         };
+         // Real time, so the title runs at the speed it was written for. The guest clock is the

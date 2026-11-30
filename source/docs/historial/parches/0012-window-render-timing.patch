@@ -1,0 +1,116 @@
+--- a/render/include/dream/render/vk/offscreen.h
++++ b/render/include/dream/render/vk/offscreen.h
+@@ -52,6 +52,7 @@
+ 
+     const std::string& error() const noexcept { return error_; }
+     std::uint64_t frames = 0;
++    double prepare_ms = 0.0, wait_ms = 0.0;  // cumulative time spent preparing and waiting
+ 
+ private:
+     Context* ctx_ = nullptr;
+--- a/render/src/vk/offscreen.cpp
++++ b/render/src/vk/offscreen.cpp
+@@ -1,6 +1,8 @@
+ // See offscreen.h.
+ #include "dream/render/vk/offscreen.h"
+ 
++#include <chrono>
++
+ namespace dream::render::vk {
+ 
+ Offscreen::~Offscreen() {
+@@ -160,7 +162,11 @@
+         return false;
+     }
+ 
++    const auto prepare_started = std::chrono::steady_clock::now();
+     renderer.prepare(cmd_, frame);  // texture uploads happen outside the render pass
++    prepare_ms += std::chrono::duration<double, std::milli>(
++                      std::chrono::steady_clock::now() - prepare_started)
++                      .count();
+ 
+     VkClearValue clears[2]{};
+     clears[0].color = {{0.0f, 0.0f, 0.0f, 1.0f}};
+@@ -205,7 +211,13 @@
+     }
+     // One second is far longer than any frame takes; waiting for ever would turn a lost device
+     // into a hung launcher with nothing on screen to say so.
+-    if (vkWaitForFences(ctx_->device(), 1, &fence_, VK_TRUE, 1'000'000'000ull) != VK_SUCCESS) {
++    const auto wait_started = std::chrono::steady_clock::now();
++    const VkResult wait_result =
++        vkWaitForFences(ctx_->device(), 1, &fence_, VK_TRUE, 1'000'000'000ull);
++    wait_ms += std::chrono::duration<double, std::milli>(
++                   std::chrono::steady_clock::now() - wait_started)
++                   .count();
++    if (wait_result != VK_SUCCESS) {
+         error_ = "the GPU did not finish the frame within a second";
+         return false;
+     }
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -120,6 +120,16 @@
+ // on and the default leaves video memory alone. Flycast reaches the same conclusion from the other
+ // direction: its framebuffer emulation is off unless a title needs it.
+ struct Live {
++    struct Measurement {
++        std::chrono::duration<double>& elapsed;
++        std::uint64_t& samples;
++        std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
++        ~Measurement() {
++            elapsed += std::chrono::steady_clock::now() - started;
++            ++samples;
++        }
++    };
++
+     Live(dream::mem::DcMemory& memory, const dream::pvr::Core& pvr) : memory_(memory), pvr_(pvr) {}
+ 
+     // `scale` multiplies the resolution the geometry is drawn at. The frame is resampled back to
+@@ -155,6 +165,7 @@
+     // The guest has handed the hardware a display list. Draw it, then put the result where the
+     // hardware would have put it.
+     void render(const std::vector<std::uint32_t>& stream) {
++        Measurement measurement{render_elapsed, render_samples};
+         last_stream = stream;  // kept so F11 can write the list that drew what is on screen
+         decoder.reset();
+         decoder.feed_stream(stream.data(), stream.size());
+@@ -232,6 +243,7 @@
+     // Vertical blank: show what the video hardware would be scanning out, and read the keyboard.
+     // Returns false when the user has closed the window.
+     bool present(std::uint64_t frame, std::uint64_t guest_cycles) {
++        Measurement measurement{present_elapsed, present_samples};
+         guest_frame = frame;
+         if (!window.poll())
+             return false;
+@@ -656,6 +668,8 @@
+     std::uint64_t fps_frames_at_mark = 0;
+     double fps_guest_at_mark = 0;
+     double fps_shown = 0, speed_shown = 0;
++    std::chrono::duration<double> render_elapsed{}, present_elapsed{};
++    std::uint64_t render_samples = 0, present_samples = 0;
+     bool writeback = false;       // --framebuffer-writeback
+     bool shot_presented = false;  // --screenshot-presented
+     bool have_frame = false, from_renderer = false, reported_error = false;
+@@ -2015,6 +2029,23 @@
+             static_cast<unsigned long long>(live->written_back), live->renderer.textures().decoded,
+             live->renderer.textures().failed, live->renderer.textures().overwritten,
+             static_cast<unsigned long long>(live->palette_changes));
++        const double render_ms = live->render_samples
++                                    ? 1000.0 * live->render_elapsed.count() /
++                                          static_cast<double>(live->render_samples)
++                                    : 0.0;
++        const double prepare_ms = live->offscreen.frames
++                                      ? live->offscreen.prepare_ms / static_cast<double>(live->offscreen.frames)
++                                      : 0.0;
++        const double gpu_wait_ms = live->offscreen.frames
++                                       ? live->offscreen.wait_ms / static_cast<double>(live->offscreen.frames)
++                                       : 0.0;
++        const double present_ms = live->present_samples
++                                     ? 1000.0 * live->present_elapsed.count() /
++                                           static_cast<double>(live->present_samples)
++                                     : 0.0;
++        std::printf("window timing: render %.2f ms (prepare %.2f, GPU wait %.2f), "
++                    "present %.2f ms per call\n",
++                    render_ms, prepare_ms, gpu_wait_ms, present_ms);
+         if (live->have_frame)
+             std::printf("window: last shown %s\n", live->shown.describe().c_str());
+         // Vulkan objects are destroyed now rather than at scope exit, while everything they were

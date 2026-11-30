@@ -1,0 +1,172 @@
+--- a/render/include/dream/render/vk/texture_cache.h
++++ b/render/include/dream/render/vk/texture_cache.h
+@@ -35,6 +35,12 @@
+     // Points the cache at the guest's video and palette memory. Both are borrowed, not copied.
+     void set_memory(const std::uint8_t* vram, std::size_t vram_size,
+                     const std::uint32_t* palette_ram, PaletteFormat palette_format);
++    // Host override for the guest's TSP FilterMode bits (13-14). The Dreamcast port's bilinear-off
++    // patch clears those bits in the guest; forcing point sampling here gets the same look without
++    // changing guest state, so it cannot touch input, cancels or meter logic. It is opt-in and
++    // part of the sampler key, so toggling it while the window is open builds the other sampler.
++    void set_force_point_sampling(bool on) noexcept { force_point_sampling_ = on; }
++    bool force_point_sampling() const noexcept { return force_point_sampling_; }
+     // Drops everything, for instance after the guest rewrites palette memory.
+     void invalidate();
+     // Before recording a frame: retire entries backed by guest-modified VRAM pages.
+@@ -73,6 +79,9 @@
+ 
+     std::size_t size() const noexcept { return entries_.size(); }
+     std::uint32_t decoded = 0, failed = 0, hits = 0;
++    // Samplers built with the host point-sampling override while the guest asked for a filtered
++    // mode. Diagnostic for the regression test; zero in a normal run.
++    std::uint32_t forced_point_samplers = 0;
+     // Diagnostic key history: repeated decoding can follow valid source writes or eviction.
+     // Counts alone do not establish a cache bug, source identity or the cost of decoding.
+     std::uint32_t new_decodes = 0, redecodes = 0;
+@@ -117,6 +126,8 @@
+     std::unordered_map<std::uint64_t, Entry> entries_;
+     std::unordered_set<std::uint64_t> seen_;
+     std::unordered_map<std::uint32_t, VkSampler> samplers_;
++    // When true, the sampler ignores TSP FilterMode and always uses nearest-neighbour sampling.
++    bool force_point_sampling_ = false;
+     Entry fallback_{};
+     const std::uint8_t* vram_ = nullptr;
+     std::size_t vram_size_ = 0;
+--- a/render/src/vk/texture_cache.cpp
++++ b/render/src/vk/texture_cache.cpp
+@@ -228,13 +228,20 @@
+ }
+ 
+ VkSampler TextureCache::sampler_for(std::uint32_t tsp, bool tiled) {
+-    const std::uint32_t key = tsp_sampler_key(tsp) | (tiled ? 0x40u : 0u);
++    // The host override is part of the key: switching it creates the sampler for the other mode
++    // instead of reusing one built while the setting was different.
++    const std::uint32_t key = tsp_sampler_key(tsp) | (tiled ? 0x40u : 0u) |
++                              (force_point_sampling_ ? 0x80u : 0u);
+     if (auto it = samplers_.find(key); it != samplers_.end())
+         return it->second;
+ 
+     // Filter mode 0 is point sampling; anything else is bilinear (the hardware's trilinear modes
+-    // need mipmaps, which are decoded but not yet uploaded as a chain).
+-    const bool bilinear = tsp_filter_mode(tsp) != 0;
++    // need mipmaps, which are decoded but not yet uploaded as a chain). The host override forces
++    // mode 0 without changing the guest's TSP word, which is what the Dreamcast port's patch does
++    // by clearing bits 13-14 in the guest.
++    const bool bilinear = !force_point_sampling_ && tsp_filter_mode(tsp) != 0;
++    if (force_point_sampling_ && tsp_filter_mode(tsp) != 0)
++        ++forced_point_samplers;
+     VkSamplerCreateInfo sci{};
+     sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+     sci.magFilter = bilinear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+--- a/render/include/dream/render/input_menu.h
++++ b/render/include/dream/render/input_menu.h
+@@ -138,6 +138,10 @@
+     unsigned mode = 0;      // 0 arcade, 1 versus, 2 training
+     unsigned scale = 1;     // 1..3, applied on the next launch
+     bool smooth = false;    // magnify with bilinear rather than showing pixels as pixels
++    // Guest texture filtering. true keeps the TSP FilterMode the game asks for; false forces
++    // nearest-neighbour in the host sampler (the Dreamcast port's bilinear-off look) without
++    // touching guest code or state.
++    bool bilinear = true;
+     unsigned present = 0;   // 0 vsync, 1 immediate, 2 mailbox
+     unsigned master_volume = 10;  // volumen general del host, 0 (mudo) a 10; curva cuadratica
+     bool show_fps = false;
+@@ -204,6 +208,7 @@
+         kP1A, kP1B, kP1C, kP2A, kP2B, kP2C,
+         kScaleRow,
+         kFilterRow,
++        kTspFilterRow,
+         kPresentRow,
+         kFpsRow,
+         kVolumeRow,
+--- a/render/src/input_menu.cpp
++++ b/render/src/input_menu.cpp
+@@ -228,7 +228,8 @@
+     // Los selectores de equipo solo existen en training: en versus los dos jugadores eligen libremente.
+     if (settings_.mode == 2)
+         for (int id = kP1A; id <= kP2C; ++id) rows.push_back(id);
+-    for (int id : {kScaleRow, kFilterRow, kPresentRow, kFpsRow, kVolumeRow, kResetRow, kExitRow, kCloseRow})
++    for (int id : {kScaleRow, kFilterRow, kTspFilterRow, kPresentRow, kFpsRow, kVolumeRow, kResetRow,
++                   kExitRow, kCloseRow})
+         rows.push_back(id);
+     return rows;
+ }
+@@ -327,6 +328,9 @@
+         case kFilterRow:
+             settings_.smooth = !settings_.smooth;
+             break;
++        case kTspFilterRow:
++            settings_.bilinear = !settings_.bilinear;
++            break;
+         case kPresentRow:
+             settings_.present = cycle(settings_.present, 3);
+             break;
+@@ -592,6 +596,7 @@
+         }
+         row(kScaleRow, "SCALE *", "< " + std::to_string(settings_.scale) + "X >");
+         row(kFilterRow, "FILTER", settings_.smooth ? "< SMOOTH >" : "< SHARP >");
++        row(kTspFilterRow, "TEXTURES", settings_.bilinear ? "< BILINEAR >" : "< POINT >");
+         row(kPresentRow, "PRESENT", "< " + std::string(kPresent[present]) + " >");
+         row(kFpsRow, "FPS COUNTER", settings_.show_fps ? "< ON >" : "< OFF >");
+         row(kVolumeRow, "MASTER VOLUME",
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -116,6 +116,8 @@
+                                  1u, 3u);
+         else if (key == "filter")
+             s.smooth = value == "smooth";
++        else if (key == "textures")
++            s.bilinear = value != "point";
+         else if (key == "present")
+             s.present = value == "immediate" ? 1u : value == "mailbox" ? 2u : 0u;
+         else if (key == "fps")
+@@ -190,6 +192,7 @@
+     out << "mode=" << (s.mode == 1 ? "versus" : s.mode == 2 ? "training" : "arcade") << '\n';
+     out << "scale=" << s.scale << '\n';
+     out << "filter=" << (s.smooth ? "smooth" : "sharp") << '\n';
++    out << "textures=" << (s.bilinear ? "bilinear" : "point") << '\n';
+     out << "present=" << (s.present == 1 ? "immediate" : s.present == 2 ? "mailbox" : "vsync")
+         << '\n';
+     out << "fps=" << (s.show_fps ? "on" : "off") << '\n';
+@@ -385,6 +388,9 @@
+             return false;
+         }
+         presenter.set_smooth(settings.smooth);
++        // Opt-in host override. The guest's TSP FilterMode is left untouched, so gameplay logic
++        // (cancels, meter, input) sees exactly the same state as the original.
++        renderer.textures().set_force_point_sampling(!settings.bilinear);
+         renderer.set_memory(memory_->vram(), dream::mem::DcMemory::kVramSize,
+                             pvr_->reg_block() + 0x1000 / 4, palette_format());
+         std::printf("window: %s, drawing at %ux%u\n", window.context().caps().device_name.c_str(),
+@@ -830,6 +836,7 @@
+         settings_dirty = true;
+         apply_cheats_from_settings(settings);
+         presenter.set_smooth(settings.smooth);
++        renderer.textures().set_force_point_sampling(!settings.bilinear);
+         show_fps = settings.show_fps;
+         g_master_volume = std::min(settings.master_volume, 10u);
+         if (settings.present != applied_present) {
+@@ -1553,7 +1560,7 @@
+         "                         that edits them, and writes them back here.\n"
+         "  --mode MODE            arcade, versus, training; built-in teams, no external spec\n"
+         "  --launch-menu          choose mode and teams before the guest starts (--window)\n"
+-        "  --settings FILE        the system screen's choices (mode, teams, scale, filter, fps);\n"
++        "  --settings FILE        the system screen's choices (mode, teams, scale, filter, textures, fps);\n"
+         "                         the default is settings.txt next to the bindings. F2 opens it.\n"
+         "  --vmu FILE             a 128 KB memory-card image; writes are saved back to it.\n"
+         "  --flash-persist        write the console flash back to the --flash file at the stop and\n"
+@@ -1859,6 +1866,14 @@
+     if (!settings_file_set)
+         settings_file = default_settings_path();
+     dream::render::SystemSettings boot_settings = load_settings(settings_file);
++    // A/B switch for captures and one-off runs. The settings file keeps the persistent choice;
++    // these only override this launch. Both force nearest-neighbour in the host sampler, never a
++    // guest-code change.
++    if (const char* textures = std::getenv("KOFXI_TEXTURES")) {
++        if (std::strcmp(textures, "point") == 0) boot_settings.bilinear = false;
++        else if (std::strcmp(textures, "bilinear") == 0) boot_settings.bilinear = true;
++    }
++    if (std::getenv("KOFXI_POINT_TEXTURES")) boot_settings.bilinear = false;
+     apply_cheats_from_settings(boot_settings);
+     g_master_volume = std::min(boot_settings.master_volume, 10u);
+     if (mode_set) boot_settings.mode = launch_mode;

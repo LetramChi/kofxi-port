@@ -1,0 +1,13 @@
+Optional wall-clock timestamps at each existing vblank-out anchor.
+No guest cycles or input processing are changed.
+
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -1625,6 +1625,7 @@
+     }
+     sys.spg.on_vblank_out = [&] {
+         kofxi_host_sample_frame(sys.spg.frames());
++        kofxi_host_frame_time(sys.spg.frames(), sys.ctx.cycles);
+         if (kofxi_versus_active()) {
+             bool stop = kofxi_versus_tick(sys, pad_ptr->state);
+             if (stop) throw StopRun{"versus scenario ended"};

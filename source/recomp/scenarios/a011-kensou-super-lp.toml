@@ -1,0 +1,96 @@
+version = 1
+seed = 1
+duration_frames = 900
+boot_timeout_frames = 40000
+
+# Diferencial de la A011: Kensou ejecuta su super QCFx2+LP (accion 203), que
+# llama al sub-script 210 con el opcode. Medidor forzado a tres barras.
+[p1]
+team = ["kensou", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["kula", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[[resource_controls]]
+player = 1
+at = 5
+first = 336
+second = 336
+
+[[actions]]
+player = 1
+at = 100
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 102
+frames = 2
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 104
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 106
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 108
+frames = 2
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 110
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 112
+frames = 3
+buttons = ["right", "lp"]
+
+[[captures]]
+at = 90
+label = "before"
+
+[[captures]]
+at = 120
+label = "super-a"
+
+[[captures]]
+at = 140
+label = "super-b"
+
+[[captures]]
+at = 160
+label = "super-c"
+
+[[captures]]
+at = 200
+label = "super-d"
+
+[[captures]]
+at = 300
+label = "after"
+
+[[captures]]
+at = 500
+label = "settle"
+
+[[captures]]
+at = 800
+label = "end"

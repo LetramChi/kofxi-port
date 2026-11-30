@@ -1,0 +1,101 @@
+version = 1
+seed = 1
+duration_frames = 1100
+boot_timeout_frames = 12000
+
+# F4 input de combate: frontera exacta de la ventana del comando de Iori. Mismo movimiento
+# (abajo, abajo+izquierda, izquierda+A) y separacion 9, 10, 11 y 12, con un control sin movimiento.
+# Intento separados 200 frames: en un cuarto de circulo el movimiento de un intento se filtra al
+# siguiente si van juntos. Especial = accion 191, control = 184.
+[p1]
+team = ["ash", "shen-woo", "oswald"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["iori", "kyo", "terry"]
+order = "ABC"
+leader = 1
+
+# control: sin movimiento
+[[actions]]
+player = 2
+at = 40
+frames = 3
+buttons = ["left", "lp"]
+
+# separacion = 9
+[[actions]]
+player = 2
+at = 240
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 242
+frames = 2
+buttons = ["down", "left"]
+
+[[actions]]
+player = 2
+at = 253
+frames = 3
+buttons = ["left", "lp"]
+
+# separacion = 10
+[[actions]]
+player = 2
+at = 440
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 442
+frames = 2
+buttons = ["down", "left"]
+
+[[actions]]
+player = 2
+at = 454
+frames = 3
+buttons = ["left", "lp"]
+
+# separacion = 11
+[[actions]]
+player = 2
+at = 640
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 642
+frames = 2
+buttons = ["down", "left"]
+
+[[actions]]
+player = 2
+at = 655
+frames = 3
+buttons = ["left", "lp"]
+
+# separacion = 12
+[[actions]]
+player = 2
+at = 840
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 842
+frames = 2
+buttons = ["down", "left"]
+
+[[actions]]
+player = 2
+at = 856
+frames = 3
+buttons = ["left", "lp"]

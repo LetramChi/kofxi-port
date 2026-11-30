@@ -1,0 +1,55 @@
+version = 1
+seed = 1
+duration_frames = 3000
+boot_timeout_frames = 12000
+
+# Guard cancel roll hacia atrás durante blockstun.
+# Nombres canónicos: lp/hp/blowback/lk/hk (A/C/E/B/D).
+# Guard cancel roll = game A+B (adapter a+x); blowback = game E (adapter c).
+# El saving shift es game A+C (adapter a+b), no a+b de juego.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[resource_controls]]
+player = 1
+at = 2300
+first = 224
+second = 0
+address = 0x8C27CBDC
+
+[[actions]]
+player = 1
+at = 2398
+frames = 22
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 2420
+frames = 3
+buttons = ["left", "lp", "lk"]
+
+[[actions]]
+player = 2
+at = 2340
+frames = 44
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 2400
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 2700
+frames = 3
+buttons = ["lp"]

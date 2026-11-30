@@ -1,0 +1,184 @@
+version = 1
+seed = 1
+duration_frames = 360
+boot_timeout_frames = 12000
+[p1]
+team = ["gato", "athena", "oswald"]
+order = "ABC"
+leader = 1
+[p2]
+team = ["kula", "athena", "oswald"]
+order = "ABC"
+leader = 1
+[[resource_controls]]
+player = 1
+at = 95
+first = 336
+second = 336
+[[actions]]
+player = 1
+at = 100
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 102
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 104
+frames = 2
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 106
+frames = 2
+buttons = ["down", "right", "blowback"]
+
+[[actions]]
+player = 1
+at = 120
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 122
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 124
+frames = 2
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 126
+frames = 2
+buttons = ["down", "right", "blowback"]
+
+[[actions]]
+player = 1
+at = 140
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 142
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 144
+frames = 2
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 146
+frames = 2
+buttons = ["down", "right", "blowback"]
+
+[[actions]]
+player = 1
+at = 160
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 162
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 164
+frames = 2
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 166
+frames = 2
+buttons = ["down", "right", "blowback"]
+
+[[actions]]
+player = 1
+at = 180
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 182
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 184
+frames = 2
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 186
+frames = 2
+buttons = ["down", "right", "blowback"]
+
+[[actions]]
+player = 1
+at = 200
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 202
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 204
+frames = 2
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 206
+frames = 2
+buttons = ["down", "right", "blowback"]
+
+[[actions]]
+player = 1
+at = 220
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 222
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 224
+frames = 2
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 226
+frames = 2
+buttons = ["down", "right", "blowback"]

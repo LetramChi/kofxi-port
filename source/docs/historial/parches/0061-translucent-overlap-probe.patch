@@ -1,0 +1,95 @@
+diff -ruN a/render/src/vk/renderer.cpp b/render/src/vk/renderer.cpp
+--- a/render/src/vk/renderer.cpp	2026-11-05 17:35:21
++++ b/render/src/vk/renderer.cpp	2026-11-05 17:35:21
+@@ -2,6 +2,7 @@
+ #include "dream/render/vk/renderer.h"
+ 
+ #include <algorithm>
++#include <cstdlib>
+ #include <array>
+ #include <cstring>
+ #include <vector>
+@@ -398,16 +399,19 @@
+     struct Item {
+         const Polygon* poly;
+         float depth;  // 1/w: larger is nearer
++        float farthest = 0.0f;
+         bool blended;
+         bool alpha_test;
+     };
+     std::vector<Item> items;
+     const auto add_list = [&](ListType list, bool blended, bool alpha_test) {
+         for (const Polygon& p : frame.lists[static_cast<unsigned>(list)]) {
+-            float nearest = 0.0f;
+-            for (std::uint32_t i = 0; i < p.count; ++i)
++            float nearest = 0.0f, farthest = 1.0f;
++            for (std::uint32_t i = 0; i < p.count; ++i) {
+                 nearest = std::max(nearest, frame.vertices[p.first + i].z);
+-            items.push_back({&p, nearest, blended, alpha_test});
++                farthest = std::min(farthest, frame.vertices[p.first + i].z);
++            }
++            items.push_back({&p, nearest, farthest, blended, alpha_test});
+         }
+     };
+     add_list(ListType::Opaque, false, false);
+@@ -417,6 +421,60 @@
+     // Back to front: the farthest surface has the smallest 1/w and must be drawn first.
+     std::stable_sort(items.begin() + static_cast<std::ptrdiff_t>(translucent_start), items.end(),
+                      [](const Item& a, const Item& b) { return a.depth < b.depth; });
++    // Diagnostic: count translucent pairs that overlap on screen and whose depth ranges interleave.
++    // Those are exactly the pairs a per-polygon sort cannot order correctly. Off by default; the
++    // pair scan is quadratic and only runs for measurement.
++    if (std::getenv("KOFXI_TRANSLUCENT_OVERLAP")) {
++        static std::uint64_t frames = 0, pairs = 0, crossing = 0, frames_with = 0, skipped = 0;
++        struct Report {
++            ~Report() {
++                std::fprintf(stderr,
++                    "translucent overlap: frames=%llu pairs=%llu crossing=%llu "
++                    "frames_with_crossing=%llu skipped_frames=%llu\n",
++                    static_cast<unsigned long long>(frames),
++                    static_cast<unsigned long long>(pairs),
++                    static_cast<unsigned long long>(crossing),
++                    static_cast<unsigned long long>(frames_with),
++                    static_cast<unsigned long long>(skipped));
++            }
++        };
++        static Report report;
++        ++frames;
++        const std::size_t first = translucent_start;
++        const std::size_t last = items.size();
++        if (last - first > 2048) {
++            ++skipped;
++        } else {
++            bool any = false;
++            for (std::size_t i = first; i < last; ++i) {
++                const Item& a = items[i];
++                float ax0 = 1e30f, ax1 = -1e30f, ay0 = 1e30f, ay1 = -1e30f;
++                for (std::uint32_t v = 0; v < a.poly->count; ++v) {
++                    const Vertex& vertex = frame.vertices[a.poly->first + v];
++                    ax0 = std::min(ax0, vertex.x); ax1 = std::max(ax1, vertex.x);
++                    ay0 = std::min(ay0, vertex.y); ay1 = std::max(ay1, vertex.y);
++                }
++                for (std::size_t j = i + 1; j < last; ++j) {
++                    const Item& b = items[j];
++                    float bx0 = 1e30f, bx1 = -1e30f, by0 = 1e30f, by1 = -1e30f;
++                    for (std::uint32_t v = 0; v < b.poly->count; ++v) {
++                        const Vertex& vertex = frame.vertices[b.poly->first + v];
++                        bx0 = std::min(bx0, vertex.x); bx1 = std::max(bx1, vertex.x);
++                        by0 = std::min(by0, vertex.y); by1 = std::max(by1, vertex.y);
++                    }
++                    if (std::max(ax0, bx0) >= std::min(ax1, bx1) ||
++                        std::max(ay0, by0) >= std::min(ay1, by1))
++                        continue;
++                    ++pairs;
++                    if (a.farthest < b.depth && b.farthest < a.depth) {
++                        ++crossing;
++                        any = true;
++                    }
++                }
++            }
++            if (any) ++frames_with;
++        }
++    }
+ 
+     VkPipeline bound = VK_NULL_HANDLE;
+     for (const Item& item : items) {

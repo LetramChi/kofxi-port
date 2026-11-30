@@ -1,0 +1,39 @@
+version = 1
+seed = 1
+duration_frames = 320
+boot_timeout_frames = 12000
+
+# R02 gate-233: sonda de estado. No pretende seleccionar 233; captura RAM para
+# resolver las tablas de comando por personaje (0x8C35B058/0x8C35B1F8) y el
+# estado del actor P1 antes de cualquier input. P2 inmóvil.
+[p1]
+team = ["duck-king", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["kula", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[[resource_controls]]
+player = 1
+at = 95
+first = 336
+second = 336
+
+[[actions]]
+player = 1
+at = 250
+frames = 4
+buttons = ["blowback"]
+
+[[captures]]
+at = 90
+label = "pre"
+[[captures]]
+at = 120
+label = "metered"
+[[captures]]
+at = 260
+label = "after-e"

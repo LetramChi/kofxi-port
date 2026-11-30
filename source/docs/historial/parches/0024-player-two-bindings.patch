@@ -1,0 +1,216 @@
+--- a/render/include/dream/render/input.h
++++ b/render/include/dream/render/input.h
+@@ -83,0 +84,2 @@
++    DeviceBindings keyboard2;
++    DeviceBindings gamepad2;
+--- a/render/include/dream/render/input_menu.h
++++ b/render/include/dream/render/input_menu.h
+@@ -62 +62 @@
+-    enum Row : int { kDeviceRow = 0, kDeadzoneRow, kRampRow, kFirstBinding };
++    enum Row : int { kPlayerRow = 0, kDeviceRow, kDeadzoneRow, kRampRow, kFirstBinding };
+@@ -75 +75,2 @@
+-    unsigned device_ = 0;  // 0 is the keyboard; anything else is the gamepad set
++    unsigned device_ = 0;  // 0 is the keyboard; anything else is the player's gamepad set
++    unsigned player_ = 0;
+--- a/render/include/dream/render/vk/window.h
++++ b/render/include/dream/render/vk/window.h
+@@ -103,2 +103,2 @@
+-    bool pad_held(PadControl c) const noexcept;
+-    bool pad_pressed(PadControl c) const noexcept;
++    bool pad_held(PadControl c, unsigned player = 0) const noexcept;
++    bool pad_pressed(PadControl c, unsigned player = 0) const noexcept;
+@@ -108 +108 @@
+-    float pad_value(PadControl c) const noexcept;
++    float pad_value(PadControl c, unsigned player = 0) const noexcept;
+@@ -169,0 +170,2 @@
++    Resolved key2_[kPadControlCount]{};
++    Resolved gpad2_[kPadControlCount]{};
+@@ -172,0 +175,3 @@
++    bool pad2_held_[kPadControlCount]{};
++    bool pad2_pressed_[kPadControlCount]{};
++    float pad2_value_[kPadControlCount]{};
+@@ -175,0 +181 @@
++    float ramp2_[kPadControlCount]{};
+--- a/render/src/input.cpp
++++ b/render/src/input.cpp
+@@ -178,0 +179,14 @@
++    k.keyboard2[PadControl::Up] = key("I");
++    k.keyboard2[PadControl::Down] = key("K");
++    k.keyboard2[PadControl::Left] = key("J");
++    k.keyboard2[PadControl::Right] = key("L");
++    k.keyboard2[PadControl::A] = key("U");
++    k.keyboard2[PadControl::B] = key("O");
++    k.keyboard2[PadControl::C] = key("P");
++    k.keyboard2[PadControl::X] = key("N");
++    k.keyboard2[PadControl::Y] = key("M");
++    k.keyboard2[PadControl::Start] = key("2");
++    k.keyboard2[PadControl::Coin] = key("6");
++    k.keyboard2[PadControl::Service] = key("F4");
++    k.keyboard2[PadControl::Test] = key("F5");
++    k.gamepad2 = k.gamepad;
+@@ -197,0 +209,2 @@
++    section("keyboard2", keyboard2);
++    section("gamepad2", gamepad2);
+@@ -224,0 +238,4 @@
++            else if (name == "keyboard2")
++                current = &out.keyboard2;
++            else if (name == "gamepad2")
++                current = &out.gamepad2;
+--- a/render/src/input_menu.cpp
++++ b/render/src/input_menu.cpp
+@@ -13,0 +14 @@
++    player_ = 0;
+@@ -21 +22,2 @@
+-    return device_ == 0 ? bindings_.keyboard : bindings_.gamepad;
++    return player_ == 0 ? (device_ == 0 ? bindings_.keyboard : bindings_.gamepad)
++                        : (device_ == 0 ? bindings_.keyboard2 : bindings_.gamepad2);
+@@ -25 +27,2 @@
+-    return device_ == 0 ? bindings_.keyboard : bindings_.gamepad;
++    return player_ == 0 ? (device_ == 0 ? bindings_.keyboard : bindings_.gamepad)
++                        : (device_ == 0 ? bindings_.keyboard2 : bindings_.gamepad2);
+@@ -42,0 +46 @@
++    (void)device_count;
+@@ -46 +50 @@
+-        const int n = static_cast<int>(std::max(1u, device_count));
++        const int n = 2;
+@@ -47,0 +52,2 @@
++    } else if (row_ == kPlayerRow) {
++        player_ = static_cast<unsigned>((static_cast<int>(player_) + delta % 2 + 2) % 2);
+@@ -66 +72,2 @@
+-        editing() = device_ == 0 ? d.keyboard : d.gamepad;
++        editing() = player_ == 0 ? (device_ == 0 ? d.keyboard : d.gamepad)
++                                 : (device_ == 0 ? d.keyboard2 : d.gamepad2);
+@@ -162 +169,5 @@
+-        device_ < devices.size() ? devices[device_] : std::string("KEYBOARD");
++        device_ == 0 ? std::string("KEYBOARD")
++                     : (player_ + 1 < devices.size()
++                            ? devices[player_ + 1]
++                            : std::string("GAMEPAD ") + (player_ == 0 ? "1" : "2"));
++    row(kPlayerRow, "PLAYER", player_ == 0 ? "< 1 >" : "< 2 >");
+--- a/render/src/vk/window.cpp
++++ b/render/src/vk/window.cpp
+@@ -347,0 +348,2 @@
++    resolve(bindings_.keyboard2, key2_, true);
++    resolve(bindings_.gamepad2, gpad2_, false);
+@@ -392,0 +395,4 @@
++                    pad2_held_[i] = false;
++                    pad2_pressed_[i] = false;
++                    pad2_value_[i] = 0.0f;
++                    ramp2_[i] = 0.0f;
+@@ -474,3 +480,2 @@
+-            for (SDL_Gamepad* g : pads_) {
+-                if (!g)
+-                    continue;
++            SDL_Gamepad* g = pads_.empty() ? nullptr : pads_[0];
++            if (g) {
+@@ -513,0 +519,35 @@
++
++        bool digital2 = false;
++        float analogue2 = 0.0f;
++        if (!capturing_) {
++            if (keys && key2_[i].source == BindSource::Key && keys[key2_[i].code])
++                digital2 = true;
++            SDL_Gamepad* g2 = pads_.size() < 2 ? nullptr : pads_[1];
++            if (g2) {
++                if (gpad2_[i].source == BindSource::Button)
++                    digital2 = digital2 || SDL_GetGamepadButton(
++                        g2, static_cast<SDL_GamepadButton>(gpad2_[i].code));
++                else if (gpad2_[i].source == BindSource::Axis) {
++                    const float raw = static_cast<float>(SDL_GetGamepadAxis(
++                        g2, static_cast<SDL_GamepadAxis>(gpad2_[i].code))) / 32767.0f;
++                    const float half = gpad2_[i].sign < 0 ? -raw : raw;
++                    if (half > dead)
++                        analogue2 = std::max(analogue2,
++                            std::min(1.0f, (half - dead) / (1.0f - dead)));
++                }
++            }
++        }
++        float value2 = analogue2;
++        if (is_trigger && bindings_.trigger_ramp) {
++            ramp2_[i] = digital2 ? std::min(1.0f, ramp2_[i] + dt / 0.15f) : 0.0f;
++            value2 = std::max(value2, ramp2_[i]);
++        } else if (digital2) {
++            ramp2_[i] = 0.0f;
++            value2 = 1.0f;
++        } else {
++            ramp2_[i] = 0.0f;
++        }
++        const bool was2 = pad2_held_[i];
++        pad2_held_[i] = value2 > 0.0f;
++        pad2_pressed_[i] = pad2_held_[i] && !was2;
++        pad2_value_[i] = value2;
+@@ -518,2 +558,3 @@
+-bool Window::pad_held(PadControl c) const noexcept {
+-    return pad_held_[static_cast<unsigned>(c)];
++bool Window::pad_held(PadControl c, unsigned player) const noexcept {
++    return player == 0 ? pad_held_[static_cast<unsigned>(c)]
++                       : pad2_held_[static_cast<unsigned>(c)];
+@@ -522,2 +563,3 @@
+-bool Window::pad_pressed(PadControl c) const noexcept {
+-    return pad_pressed_[static_cast<unsigned>(c)];
++bool Window::pad_pressed(PadControl c, unsigned player) const noexcept {
++    return player == 0 ? pad_pressed_[static_cast<unsigned>(c)]
++                       : pad2_pressed_[static_cast<unsigned>(c)];
+@@ -526,2 +568,3 @@
+-float Window::pad_value(PadControl c) const noexcept {
+-    return pad_value_[static_cast<unsigned>(c)];
++float Window::pad_value(PadControl c, unsigned player) const noexcept {
++    return player == 0 ? pad_value_[static_cast<unsigned>(c)]
++                       : pad2_value_[static_cast<unsigned>(c)];
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -350 +350 @@
+-    void read_controls(dream::maple::ControllerState& pad) const {
++    void read_controls(dream::maple::ControllerState& pad, unsigned player = 0) const {
+@@ -353 +353 @@
+-        if (window.pad_held(PadControl::Up))
++        if (window.pad_held(PadControl::Up, player))
+@@ -355 +355 @@
+-        if (window.pad_held(PadControl::Down))
++        if (window.pad_held(PadControl::Down, player))
+@@ -357 +357 @@
+-        if (window.pad_held(PadControl::Left))
++        if (window.pad_held(PadControl::Left, player))
+@@ -359 +359 @@
+-        if (window.pad_held(PadControl::Right))
++        if (window.pad_held(PadControl::Right, player))
+@@ -361 +361 @@
+-        if (window.pad_held(PadControl::A))
++        if (window.pad_held(PadControl::A, player))
+@@ -363 +363 @@
+-        if (window.pad_held(PadControl::B))
++        if (window.pad_held(PadControl::B, player))
+@@ -365 +365 @@
+-        if (window.pad_held(PadControl::C))
++        if (window.pad_held(PadControl::C, player))
+@@ -367 +367 @@
+-        if (window.pad_held(PadControl::Coin))
++        if (window.pad_held(PadControl::Coin, player))
+@@ -369 +369 @@
+-        if (window.pad_held(PadControl::Service))
++        if (window.pad_held(PadControl::Service, player))
+@@ -371 +371 @@
+-        if (window.pad_held(PadControl::Test))
++        if (window.pad_held(PadControl::Test, player))
+@@ -373 +373 @@
+-        if (window.pad_held(PadControl::X))
++        if (window.pad_held(PadControl::X, player))
+@@ -375 +375 @@
+-        if (window.pad_held(PadControl::Y))
++        if (window.pad_held(PadControl::Y, player))
+@@ -377 +377 @@
+-        if (window.pad_held(PadControl::Start))
++        if (window.pad_held(PadControl::Start, player))
+@@ -380,6 +380,6 @@
+-        pad.joy_x = dream::maple::axis_byte(window.pad_value(PadControl::StickLeft),
+-                                            window.pad_value(PadControl::StickRight));
+-        pad.joy_y = dream::maple::axis_byte(window.pad_value(PadControl::StickUp),
+-                                            window.pad_value(PadControl::StickDown));
+-        pad.ltrigger = dream::maple::trigger_byte(window.pad_value(PadControl::LeftTrigger));
+-        pad.rtrigger = dream::maple::trigger_byte(window.pad_value(PadControl::RightTrigger));
++        pad.joy_x = dream::maple::axis_byte(window.pad_value(PadControl::StickLeft, player),
++                                            window.pad_value(PadControl::StickRight, player));
++        pad.joy_y = dream::maple::axis_byte(window.pad_value(PadControl::StickUp, player),
++                                            window.pad_value(PadControl::StickDown, player));
++        pad.ltrigger = dream::maple::trigger_byte(window.pad_value(PadControl::LeftTrigger, player));
++        pad.rtrigger = dream::maple::trigger_byte(window.pad_value(PadControl::RightTrigger, player));

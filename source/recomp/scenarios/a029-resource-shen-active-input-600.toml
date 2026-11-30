@@ -1,0 +1,1226 @@
+version = 1
+seed = 1
+duration_frames = 600
+boot_timeout_frames = 12000
+
+[p1]
+team = ["ash", "shen-woo", "oswald"]
+order = "BAC"
+leader = 2
+
+[p2]
+team = ["kim", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 0
+frames = 8
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 5
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 10
+frames = 6
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 15
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 20
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 25
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 30
+frames = 6
+buttons = ["right", "hp"]
+
+[[actions]]
+player = 1
+at = 35
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 1
+at = 48
+frames = 8
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 53
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 58
+frames = 6
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 63
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 68
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 73
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 78
+frames = 6
+buttons = ["right", "hp"]
+
+[[actions]]
+player = 1
+at = 83
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 1
+at = 96
+frames = 8
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 101
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 106
+frames = 6
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 111
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 116
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 121
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 126
+frames = 6
+buttons = ["right", "hp"]
+
+[[actions]]
+player = 1
+at = 131
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 1
+at = 144
+frames = 8
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 149
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 154
+frames = 6
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 159
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 164
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 169
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 174
+frames = 6
+buttons = ["right", "hp"]
+
+[[actions]]
+player = 1
+at = 179
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 1
+at = 192
+frames = 8
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 197
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 202
+frames = 6
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 207
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 212
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 217
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 222
+frames = 6
+buttons = ["right", "hp"]
+
+[[actions]]
+player = 1
+at = 227
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 1
+at = 240
+frames = 8
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 245
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 250
+frames = 6
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 255
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 260
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 265
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 270
+frames = 6
+buttons = ["right", "hp"]
+
+[[actions]]
+player = 1
+at = 275
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 1
+at = 288
+frames = 8
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 293
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 298
+frames = 6
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 303
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 308
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 313
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 318
+frames = 6
+buttons = ["right", "hp"]
+
+[[actions]]
+player = 1
+at = 323
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 1
+at = 336
+frames = 8
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 341
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 346
+frames = 6
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 351
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 356
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 361
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 366
+frames = 6
+buttons = ["right", "hp"]
+
+[[actions]]
+player = 1
+at = 371
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 1
+at = 384
+frames = 8
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 389
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 394
+frames = 6
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 399
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 404
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 409
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 414
+frames = 6
+buttons = ["right", "hp"]
+
+[[actions]]
+player = 1
+at = 419
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 1
+at = 432
+frames = 8
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 437
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 442
+frames = 6
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 447
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 452
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 457
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 462
+frames = 6
+buttons = ["right", "hp"]
+
+[[actions]]
+player = 1
+at = 467
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 1
+at = 480
+frames = 8
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 485
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 490
+frames = 6
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 495
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 500
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 505
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 510
+frames = 6
+buttons = ["right", "hp"]
+
+[[actions]]
+player = 1
+at = 515
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 1
+at = 528
+frames = 8
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 533
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 538
+frames = 6
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 543
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 548
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 553
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 558
+frames = 6
+buttons = ["right", "hp"]
+
+[[actions]]
+player = 1
+at = 563
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 1
+at = 576
+frames = 8
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 581
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 586
+frames = 6
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 591
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 596
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 0
+frames = 8
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 5
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 10
+frames = 6
+buttons = ["left", "lp"]
+
+[[actions]]
+player = 2
+at = 15
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 20
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 25
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 2
+at = 30
+frames = 6
+buttons = ["left", "hp"]
+
+[[actions]]
+player = 2
+at = 35
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 2
+at = 48
+frames = 8
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 53
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 58
+frames = 6
+buttons = ["left", "lp"]
+
+[[actions]]
+player = 2
+at = 63
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 68
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 73
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 2
+at = 78
+frames = 6
+buttons = ["left", "hp"]
+
+[[actions]]
+player = 2
+at = 83
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 2
+at = 96
+frames = 8
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 101
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 106
+frames = 6
+buttons = ["left", "lp"]
+
+[[actions]]
+player = 2
+at = 111
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 116
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 121
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 2
+at = 126
+frames = 6
+buttons = ["left", "hp"]
+
+[[actions]]
+player = 2
+at = 131
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 2
+at = 144
+frames = 8
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 149
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 154
+frames = 6
+buttons = ["left", "lp"]
+
+[[actions]]
+player = 2
+at = 159
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 164
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 169
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 2
+at = 174
+frames = 6
+buttons = ["left", "hp"]
+
+[[actions]]
+player = 2
+at = 179
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 2
+at = 192
+frames = 8
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 197
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 202
+frames = 6
+buttons = ["left", "lp"]
+
+[[actions]]
+player = 2
+at = 207
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 212
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 217
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 2
+at = 222
+frames = 6
+buttons = ["left", "hp"]
+
+[[actions]]
+player = 2
+at = 227
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 2
+at = 240
+frames = 8
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 245
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 250
+frames = 6
+buttons = ["left", "lp"]
+
+[[actions]]
+player = 2
+at = 255
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 260
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 265
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 2
+at = 270
+frames = 6
+buttons = ["left", "hp"]
+
+[[actions]]
+player = 2
+at = 275
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 2
+at = 288
+frames = 8
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 293
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 298
+frames = 6
+buttons = ["left", "lp"]
+
+[[actions]]
+player = 2
+at = 303
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 308
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 313
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 2
+at = 318
+frames = 6
+buttons = ["left", "hp"]
+
+[[actions]]
+player = 2
+at = 323
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 2
+at = 336
+frames = 8
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 341
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 346
+frames = 6
+buttons = ["left", "lp"]
+
+[[actions]]
+player = 2
+at = 351
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 356
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 361
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 2
+at = 366
+frames = 6
+buttons = ["left", "hp"]
+
+[[actions]]
+player = 2
+at = 371
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 2
+at = 384
+frames = 8
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 389
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 394
+frames = 6
+buttons = ["left", "lp"]
+
+[[actions]]
+player = 2
+at = 399
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 404
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 409
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 2
+at = 414
+frames = 6
+buttons = ["left", "hp"]
+
+[[actions]]
+player = 2
+at = 419
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 2
+at = 432
+frames = 8
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 437
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 442
+frames = 6
+buttons = ["left", "lp"]
+
+[[actions]]
+player = 2
+at = 447
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 452
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 457
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 2
+at = 462
+frames = 6
+buttons = ["left", "hp"]
+
+[[actions]]
+player = 2
+at = 467
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 2
+at = 480
+frames = 8
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 485
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 490
+frames = 6
+buttons = ["left", "lp"]
+
+[[actions]]
+player = 2
+at = 495
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 500
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 505
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 2
+at = 510
+frames = 6
+buttons = ["left", "hp"]
+
+[[actions]]
+player = 2
+at = 515
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 2
+at = 528
+frames = 8
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 533
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 538
+frames = 6
+buttons = ["left", "lp"]
+
+[[actions]]
+player = 2
+at = 543
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 548
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 553
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 2
+at = 558
+frames = 6
+buttons = ["left", "hp"]
+
+[[actions]]
+player = 2
+at = 563
+frames = 4
+buttons = ["hk"]
+
+[[actions]]
+player = 2
+at = 576
+frames = 8
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 581
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 586
+frames = 6
+buttons = ["left", "lp"]
+
+[[actions]]
+player = 2
+at = 591
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 596
+frames = 3
+buttons = ["right"]

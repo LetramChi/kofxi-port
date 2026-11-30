@@ -1,0 +1,362 @@
+diff -ruN a/render/include/dream/render/input_menu.h b/render/include/dream/render/input_menu.h
+--- a/render/include/dream/render/input_menu.h	2026-11-27 20:49:03.167126102 -0300
++++ b/render/include/dream/render/input_menu.h	2026-11-27 20:49:52.076423888 -0300
+@@ -21,6 +21,8 @@
+ // An orange, a white and a near-black that reads as ink rather than as a hole in the card. A
+ // palette and a layout are not anybody's property; a logo is, so this screen carries none.
+ constexpr std::uint32_t kUiOrange = 0xFF2D8BEEu;  // RGBA, red in the low byte
++// SystemSettings::net_delay: el anfitrion elige el retraso de los dos lados segun el ping.
++constexpr unsigned kNetDelayAuto = 7;
+ constexpr std::uint32_t kUiWhite = 0xFFFFFFFFu;
+ constexpr std::uint32_t kUiInk = 0xFF241E1Cu;
+ constexpr std::uint32_t kUiGrey = 0xFF8A8A8Au;
+@@ -127,14 +129,22 @@
+     // NETPLAY (fase 9.3): lo ultimo que se uso, para no escribirlo cada vez.
+     bool net_host = true;            // anfitrion (jugador 1) o invitado (jugador 2)
+     std::string net_address;         // IP del anfitrion, para unirse
+-    unsigned net_delay = 2;          // retraso de entrada en cuadros, 0..6
++    unsigned net_delay = kNetDelayAuto;  // retraso de entrada: 0..6, o automatico segun el ping (anfitrion)
+     unsigned net_window = 6;         // rollback maximo en cuadros, 4..8 (lo decide el anfitrion)
++    std::vector<std::string> net_recent;  // ultimas IPs a las que se unio (hasta 5, la mas nueva primero)
++};
++
++// Partida encontrada en la red local (boot_main la busca mientras NETPLAY esta abierto en JOIN).
++struct NetFoundHost {
++    std::string name, address;
++    bool compatible = true;
+ };
+ 
+ // Lo que el menu muestra de la red; lo llena el anfitrion de la ventana (boot_main).
+ struct NetMenuStatus {
+     int state = 0;           // 0 sin red, 1 conectando, 2 en partida
+     std::string line1, line2, line3;
++    std::vector<NetFoundHost> found;  // hasta 4
+ };
+ 
+ class SystemMenu {
+@@ -148,11 +158,26 @@
+         if (s.state != net_.state && page_ == kNetplayPage) {
+             row_ = 0;
+             armed_ = -1;
++            net_ = s;
++            return;
+         }
++        // Si aparecen o desaparecen partidas en la lista, el cursor sigue en la misma fila.
++        const auto before = visible_rows();
++        const int id = row_ >= 0 && row_ < static_cast<int>(before.size()) ? before[static_cast<std::size_t>(row_)] : -1;
+         net_ = s;
++        if (page_ == kNetplayPage && id >= 0) {
++            const auto after = visible_rows();
++            for (std::size_t i = 0; i < after.size(); ++i)
++                if (after[i] == id) row_ = static_cast<int>(i);
++            if (row_ >= static_cast<int>(after.size())) row_ = static_cast<int>(after.size()) - 1;
++        }
+     }
+     // Texto tecleado (Window::typed()): solo cuenta en la fila ADDRESS de NETPLAY.
+     void type_text(const std::string& text);
++    // NETPLAY abierto en JOIN y sin conectar: boot_main busca partidas en la red local.
++    bool wants_discovery() const noexcept {
++        return open_ && page_ == kNetplayPage && net_.state == 0 && !settings_.net_host;
++    }
+     void close() { open_ = false; }
+     bool is_open() const noexcept { return open_; }
+ 
+@@ -207,7 +232,9 @@
+         kNetDelayRow,
+         kNetWindowRow,
+         kNetStartRow,
+-        kNetLeaveRow
++        kNetLeaveRow,
++        kNetRecentRow,
++        kNetFound0, kNetFound1, kNetFound2, kNetFound3
+     };
+ 
+     // Las filas visibles dependen de la página; row_ es el índice dentro de esa lista.
+@@ -232,6 +259,7 @@
+     bool ip_edit_ = false;
+     std::size_t ip_cursor_ = 0;
+     void ip_edit_end();
++    std::size_t recent_ = 0;  // IP reciente que muestra la fila RECENT
+ };
+ 
+ }  // namespace dream::render
+diff -ruN a/render/src/input_menu.cpp b/render/src/input_menu.cpp
+--- a/render/src/input_menu.cpp	2026-11-27 20:49:03.168784599 -0300
++++ b/render/src/input_menu.cpp	2026-11-27 20:50:09.018182875 -0300
+@@ -248,9 +248,16 @@
+         if (net_.state == 1) return {kNetStartRow, kCloseRow};
+         if (net_.state == 2) return {kNetLeaveRow, kCloseRow};
+         std::vector<int> rows{kNetModeRow};
+-        if (!settings_.net_host) rows.push_back(kNetAddressRow);
+-        rows.push_back(kNetDelayRow);
+-        if (settings_.net_host) rows.push_back(kNetWindowRow);
++        if (settings_.net_host) {
++            rows.push_back(kNetDelayRow);
++            rows.push_back(kNetWindowRow);
++        } else {
++            // Unirse: las partidas que esperan en la red local, la IP a mano y las recientes. El
++            // retraso lo elige el anfitrion.
++            for (std::size_t i = 0; i < net_.found.size() && i < 4; ++i) rows.push_back(kNetFound0 + static_cast<int>(i));
++            rows.push_back(kNetAddressRow);
++            if (!settings_.net_recent.empty()) rows.push_back(kNetRecentRow);
++        }
+         rows.push_back(kNetStartRow);
+         rows.push_back(kCloseRow);
+         return rows;
+@@ -375,8 +382,18 @@
+             settings_.net_host = !settings_.net_host;
+             row_ = 0;
+             break;
+-        case kNetDelayRow:
+-            settings_.net_delay = static_cast<unsigned>(std::clamp(static_cast<int>(settings_.net_delay) + step, 0, 6));
++        case kNetDelayRow: {
++            // AUTO, 0, 1, ... 6
++            const int idx = settings_.net_delay == kNetDelayAuto ? 0 : static_cast<int>(settings_.net_delay) + 1;
++            const int next = std::clamp(idx + step, 0, 7);
++            settings_.net_delay = next == 0 ? kNetDelayAuto : static_cast<unsigned>(next - 1);
++            break;
++        }
++        case kNetRecentRow:
++            if (!settings_.net_recent.empty()) {
++                const auto n = static_cast<int>(settings_.net_recent.size());
++                recent_ = static_cast<std::size_t>(((static_cast<int>(recent_) + step) % n + n) % n);
++            }
+             break;
+         case kNetWindowRow:
+             settings_.net_window = static_cast<unsigned>(std::clamp(static_cast<int>(settings_.net_window) + step, 4, 8));
+@@ -509,6 +526,19 @@
+         armed_ = -1;
+         return Action::NetLeave;
+     }
++    if (id >= kNetFound0 && id <= kNetFound3) {
++        const auto i = static_cast<std::size_t>(id - kNetFound0);
++        if (i >= net_.found.size() || !net_.found[i].compatible) return Action::None;
++        settings_.net_address = net_.found[i].address;
++        dirty_ = true;
++        return Action::NetStart;
++    }
++    if (id == kNetRecentRow) {
++        if (recent_ >= settings_.net_recent.size()) return Action::None;
++        settings_.net_address = settings_.net_recent[recent_];
++        dirty_ = true;
++        return Action::NetStart;
++    }
+     if (id == kNetAddressRow) {
+         if (ip_edit_) {
+             ip_edit_end();
+@@ -584,7 +614,10 @@
+     if (row_ < 0 || row_ >= static_cast<int>(rows.size()) || rows[static_cast<std::size_t>(row_)] != kNetAddressRow)
+         return;
+     for (const char c : text) {
+-        if (c == '\b') {
++        if (c == '\x16') {
++            // Ctrl+V: lo pegado reemplaza la direccion.
++            settings_.net_address.clear();
++        } else if (c == '\b') {
+             if (!settings_.net_address.empty()) settings_.net_address.pop_back();
+         } else if (settings_.net_address.size() < 21) {
+             settings_.net_address += c;
+@@ -667,6 +700,17 @@
+         if (net_.state == 0) {
+             row(kNetModeRow, "MODE", settings_.net_host ? "< HOST (PLAYER 1) >" : "< JOIN (PLAYER 2) >");
+             if (!settings_.net_host) {
++                for (std::size_t i = 0; i < net_.found.size() && i < 4; ++i) {
++                    const auto& f = net_.found[i];
++                    std::string name;
++                    for (char c : f.name) {
++                        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
++                        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == ' ') name += c;
++                        if (name.size() >= 16) break;
++                    }
++                    if (name.empty()) name = "KOF XI";
++                    row(kNetFound0 + static_cast<int>(i), "GAME " + name, f.compatible ? f.address : "OTHER VERSION");
++                }
+                 const bool editing = row_ >= 0 && row_ < row_count && rows[static_cast<std::size_t>(row_)] == kNetAddressRow;
+                 std::string shown;
+                 if (ip_edit_) {
+@@ -680,9 +724,16 @@
+                                                           : settings_.net_address;
+                 }
+                 row(kNetAddressRow, "HOST IP", shown);
++                if (!settings_.net_recent.empty()) {
++                    const std::size_t r = std::min(recent_, settings_.net_recent.size() - 1);
++                    row(kNetRecentRow, "RECENT", "< " + settings_.net_recent[r] + " >");
++                }
++            } else {
++                row(kNetDelayRow, "INPUT DELAY",
++                    settings_.net_delay == kNetDelayAuto ? std::string("< AUTO (PING) >")
++                                                         : "< " + std::to_string(settings_.net_delay) + " >");
++                row(kNetWindowRow, "MAX ROLLBACK", "< " + std::to_string(settings_.net_window) + " >");
+             }
+-            row(kNetDelayRow, "INPUT DELAY", "< " + std::to_string(settings_.net_delay) + " >");
+-            if (settings_.net_host) row(kNetWindowRow, "MAX ROLLBACK", "< " + std::to_string(settings_.net_window) + " >");
+             row(kNetStartRow, settings_.net_host ? "WAIT FOR PLAYER 2" : "CONNECT", "ENTER");
+         } else if (net_.state == 1) {
+             row(kNetStartRow, "CANCEL", "ENTER");
+diff -ruN a/render/src/vk/window.cpp b/render/src/vk/window.cpp
+--- a/render/src/vk/window.cpp	2026-11-27 20:49:03.170459799 -0300
++++ b/render/src/vk/window.cpp	2026-11-27 20:49:11.003412054 -0300
+@@ -527,6 +527,18 @@
+     while (SDL_PollEvent(&ev)) {
+         if (ev.type == SDL_EVENT_KEY_DOWN && !capturing_) {
+             const SDL_Keycode k = ev.key.key;
++            if (k == SDLK_V && (ev.key.mod & SDL_KMOD_CTRL)) {
++                // Ctrl+V: pega una IP. Solo digitos, puntos y dos puntos; '\x16' adelante avisa al menu
++                // que reemplace lo escrito en vez de agregar.
++                if (char* clip = SDL_GetClipboardText()) {
++                    std::string got;
++                    for (const char* c = clip; *c && got.size() < 21; ++c)
++                        if ((*c >= '0' && *c <= '9') || *c == '.' || *c == ':') got += *c;
++                    SDL_free(clip);
++                    if (!got.empty()) typed_ += '\x16' + got;
++                }
++                continue;
++            }
+             if (k >= SDLK_0 && k <= SDLK_9 && !(ev.key.mod & SDL_KMOD_SHIFT)) typed_ += static_cast<char>('0' + (k - SDLK_0));
+             else if (k >= SDLK_KP_1 && k <= SDLK_KP_9) typed_ += static_cast<char>('1' + (k - SDLK_KP_1));
+             else if (k == SDLK_KP_0) typed_ += '0';
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-27 20:49:03.165247794 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-27 20:50:53.281062666 -0300
+@@ -352,8 +352,22 @@
+             std::string v = value;
+             if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
+             s.net_address = v.substr(0, 21);
+-        } else if (key == "net_delay")
+-            s.net_delay = static_cast<unsigned>(std::min(6ul, std::strtoul(value.c_str(), nullptr, 10)));
++        } else if (key == "net_delay") {
++            s.net_delay = value == "auto" ? dream::render::kNetDelayAuto
++                                          : static_cast<unsigned>(std::min(6ul, std::strtoul(value.c_str(), nullptr, 10)));
++        } else if (key == "net_recent") {
++            std::string v = value;
++            if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
++            s.net_recent.clear();
++            std::size_t at = 0;
++            while (at <= v.size() && s.net_recent.size() < 5) {
++                std::size_t comma = v.find(',', at);
++                if (comma == std::string::npos) comma = v.size();
++                const std::string ip = v.substr(at, comma - at).substr(0, 21);
++                if (!ip.empty()) s.net_recent.push_back(ip);
++                at = comma + 1;
++            }
++        }
+         else if (key == "net_window")
+             s.net_window = static_cast<unsigned>(std::clamp(std::strtoul(value.c_str(), nullptr, 10), 4ul, 8ul));
+     }
+@@ -391,7 +405,13 @@
+     out << "cheat_cpu_stop=" << (s.cheat_cpu_stop ? "on" : "off") << '\n';
+     out << "net_mode=" << (s.net_host ? "host" : "join") << '\n';
+     if (!s.net_address.empty()) out << "net_address=" << s.net_address << '\n';
+-    out << "net_delay=" << s.net_delay << '\n';
++    if (s.net_delay == dream::render::kNetDelayAuto) out << "net_delay=auto\n";
++    else out << "net_delay=" << s.net_delay << '\n';
++    if (!s.net_recent.empty()) {
++        out << "net_recent=";
++        for (std::size_t i = 0; i < s.net_recent.size(); ++i) out << (i ? "," : "") << s.net_recent[i];
++        out << '\n';
++    }
+     out << "net_window=" << s.net_window << '\n';
+ #ifdef KOFXI_WINDOWS_UI
+     if (std::filesystem::path(path).extension() == ".toml")
+@@ -1196,6 +1216,18 @@
+     std::atomic<int> net_lobby{0};  // 0 nada, 1 en curso, 2 lista, 3 fallo
+     std::mutex net_mutex;
+     std::string net_last, net_error;
++    // Busqueda de partidas en la red local mientras NETPLAY esta abierto en JOIN (cada ~1.5 s).
++    std::thread find_thread;
++    std::atomic<bool> find_busy{false};
++    std::chrono::steady_clock::time_point find_at{};
++    std::vector<dream::render::NetFoundHost> found;
++    int find_rounds = 0;
++    struct FindThreadGuard {
++        std::thread& t;
++        ~FindThreadGuard() {
++            if (t.joinable()) t.join();
++        }
++    } find_thread_guard{find_thread};
+     // Al cerrar con la sala en curso: cortarla y esperar al hilo (un std::thread vivo al destruirse
+     // termina el programa).
+     struct NetThreadGuard {
+@@ -1226,11 +1258,14 @@
+         const auto& s = settings;
+         std::string net;
+         if (s.net_host) {
+-            net = "host,port=7000,delay=" + std::to_string(s.net_delay) + ",window=" + std::to_string(s.net_window);
++            const std::string delay =
++                s.net_delay == dream::render::kNetDelayAuto ? std::string("auto") : std::to_string(s.net_delay);
++            net = "host,port=7000,delay=" + delay + ",window=" + std::to_string(s.net_window);
+         } else {
++            // El retraso lo elige el anfitrion (viaja en el GO); este es solo el valor de partida.
+             std::string addr = s.net_address;
+             if (addr.find(':') == std::string::npos) addr += ":7000";
+-            net = "join=" + addr + ",port=7000,delay=" + std::to_string(s.net_delay);
++            net = "join=" + addr + ",port=7000,delay=2";
+         }
+         put_env("KOFXI_NET", net);
+         {
+@@ -1280,10 +1315,20 @@
+         } else if (net_lobby == 0 && system.is_open()) {
+             st.line1 = system.settings().net_host ? "YOUR IP: " + local_ips() : "";
+         }
++        discover_tick(st);
+         system.set_net_status(st);
+         if (net_lobby == 2) {
+             net_lobby = 0;
+             if (net_thread.joinable()) net_thread.join();
++            // Unirse funciono: esa IP queda primera en las recientes.
++            if (!settings.net_host && !settings.net_address.empty()) {
++                auto& r = settings.net_recent;
++                r.erase(std::remove(r.begin(), r.end(), settings.net_address), r.end());
++                r.insert(r.begin(), settings.net_address);
++                if (r.size() > 5) r.resize(5);
++                settings_dirty = true;
++                save_settings_if_dirty();
++            }
+             // La sala dejo KOFXI_NET en la forma de la sesion; el proceso nuevo usa esa carpeta.
+             put_env("KOFXI_NET_SESSION", "saves_red");
+             put_env("KOFXI_SAVE_DIR", "saves_red");
+@@ -1297,6 +1342,44 @@
+         }
+     }
+ 
++    // Mientras NETPLAY esta en JOIN: buscar partidas en segundo plano y mostrarlas como filas.
++    void discover_tick(dream::render::NetMenuStatus& st) {
++        if (!system.wants_discovery() || net_lobby == 1 || net_lobby == 2) {
++            find_rounds = 0;
++            std::lock_guard<std::mutex> lock(net_mutex);
++            found.clear();
++            return;
++        }
++        const auto now = std::chrono::steady_clock::now();
++        if (!find_busy && now >= find_at) {
++            if (find_thread.joinable()) find_thread.join();
++            find_busy = true;
++            find_thread = std::thread([this] {
++                auto hosts = kofxi_net_discover(7000, 700);
++                std::vector<dream::render::NetFoundHost> list;
++                for (const auto& h : hosts) {
++                    if (list.size() >= 4) break;
++                    list.push_back({h.name, h.address, h.compatible});
++                }
++                {
++                    std::lock_guard<std::mutex> lock(net_mutex);
++                    found = std::move(list);
++                    ++find_rounds;
++                }
++                find_busy = false;
++            });
++            find_at = now + std::chrono::milliseconds(1500);
++        }
++        std::lock_guard<std::mutex> lock(net_mutex);
++        st.found = found;
++        if (net_lobby == 3) return;  // se queda a la vista el motivo del fallo
++        if (!found.empty())
++            st.line1 = "GAMES ON YOUR NETWORK: CHOOSE ONE AND PRESS ENTER";
++        else
++            st.line1 = find_rounds == 0 ? "SEARCHING YOUR NETWORK..." : "NO GAMES FOUND ON YOUR NETWORK, TYPE THE HOST IP";
++        st.line2 = "CTRL+V PASTES AN IP";
++    }
++
+     void net_leave() {
+         settings = system.settings();
+         settings_dirty = true;

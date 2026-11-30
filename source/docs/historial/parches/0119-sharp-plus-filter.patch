@@ -1,0 +1,161 @@
+diff -ruN a/render/include/dream/render/input_menu.h b/render/include/dream/render/input_menu.h
+--- a/render/include/dream/render/input_menu.h	2026-11-29 22:34:09.799988366 -0300
++++ b/render/include/dream/render/input_menu.h	2026-11-29 22:34:33.838283399 -0300
+@@ -92,6 +92,7 @@
+ struct SystemSettings {
+     unsigned scale = 1;     // 1..3, applied on the next launch
+     bool smooth = false;    // magnify with bilinear rather than showing pixels as pixels
++    bool sharp_plus = false;  // SHARP+: whole-number scale, only the remainder smoothed (fase 10.3)
+     // Guest texture filtering. true keeps the TSP FilterMode the game asks for; false forces
+     // nearest-neighbour in the host sampler (the Dreamcast port's bilinear-off look) without
+     // touching guest code or state.
+diff -ruN a/render/include/dream/render/vk/present.h b/render/include/dream/render/vk/present.h
+--- a/render/include/dream/render/vk/present.h	2026-11-29 22:34:09.791181290 -0300
++++ b/render/include/dream/render/vk/present.h	2026-11-29 22:34:33.838181622 -0300
+@@ -57,6 +57,9 @@
+     // shader averages them, so --scale finally produces the anti-aliasing it was already paying
+     // for.
+     bool smooth = false;
++    // SHARP+ (KOF XI, fase 10.3): whole-number magnification with only the remainder smoothed. Needs
++    // the linear sampler, so set_smooth(true) goes with it.
++    bool sharp_plus = false;
+ #ifdef KOFXI_WINDOWS_UI
+     // Select before create(). Artwork is a separate premultiplied layer over the final frame.
+     bool artwork = false;
+diff -ruN a/render/shaders/present.frag b/render/shaders/present.frag
+--- a/render/shaders/present.frag	2026-11-29 22:34:09.824345036 -0300
++++ b/render/shaders/present.frag	2026-11-29 22:34:33.837885117 -0300
+@@ -18,6 +18,7 @@
+     vec2 offset;
+     vec2 texel;  // one source texel in texture coordinates
+     vec2 taps;   // source texels covered per output pixel, per axis; 1 when magnifying
++    vec2 mode;   // x: 1 = SHARP+ (KOF XI, fase 10.3), 0 = the sampler's own filter
+ } push;
+ 
+ layout(location = 0) in vec2 v_uv;
+@@ -35,6 +36,22 @@
+     // one tap and get nothing.
+     const ivec2 n = ivec2(clamp(ceil(push.taps - 0.05), vec2(1.0), vec2(float(kMaxTaps))));
+     if (n.x == 1 && n.y == 1) {
++        if (push.mode.x > 0.5) {
++            // SHARP+ (KOF XI, fase 10.3): the image as if it were first magnified by the largest whole
++            // number that fits, pixel for pixel, and only the remainder were smoothed. Inside each
++            // source texel the colour stays flat; only a band of 1/prescale of a texel at the edges is
++            // blended (the sampler is linear in this mode). At 480 -> 1080 every pixel is the same
++            // size and sharp, without the blur of plain bilinear or the uneven columns of nearest.
++            // Same idea as the public-domain sharp-bilinear shader (rsn8887, libretro).
++            const vec2 prescale = max(floor(1.0 / max(push.taps, vec2(1e-4))), vec2(1.0));
++            const vec2 t = v_uv / push.texel;
++            const vec2 cell = floor(t);
++            const vec2 from_centre = t - cell - 0.5;
++            const vec2 flat_half = 0.5 - 0.5 / prescale;
++            const vec2 f = (from_centre - clamp(from_centre, -flat_half, flat_half)) * prescale + 0.5;
++            colour = vec4(texture(image, (cell + f) * push.texel).rgb, 1.0);
++            return;
++        }
+         colour = vec4(texture(image, v_uv).rgb, 1.0);
+         return;
+     }
+diff -ruN a/render/shaders/present.vert b/render/shaders/present.vert
+--- a/render/shaders/present.vert	2026-11-29 22:34:09.829990224 -0300
++++ b/render/shaders/present.vert	2026-11-29 22:34:33.838007202 -0300
+@@ -10,6 +10,7 @@
+     vec2 offset;
+     vec2 texel;
+     vec2 taps;
++    vec2 mode;
+ } push;
+ 
+ layout(location = 0) out vec2 v_uv;
+diff -ruN a/render/src/input_menu.cpp b/render/src/input_menu.cpp
+--- a/render/src/input_menu.cpp	2026-11-29 22:34:09.808345136 -0300
++++ b/render/src/input_menu.cpp	2026-11-29 22:34:33.838874017 -0300
+@@ -460,9 +460,14 @@
+             settings_.scale = static_cast<unsigned>(
+                 std::clamp(static_cast<int>(settings_.scale) + step, 1, 3));
+             break;
+-        case kFilterRow:
+-            settings_.smooth = !settings_.smooth;
++        case kFilterRow: {
++            // SHARP -> SHARP+ -> SMOOTH (fase 10.3); hacia la izquierda, al reves.
++            int f = settings_.sharp_plus ? 1 : settings_.smooth ? 2 : 0;
++            f = (f + (step < 0 ? 2 : 1)) % 3;
++            settings_.sharp_plus = f == 1;
++            settings_.smooth = f == 2;
+             break;
++        }
+         case kTspFilterRow:
+             settings_.bilinear = !settings_.bilinear;
+             break;
+@@ -969,7 +974,7 @@
+         row(kDisplayModeRow, "DISPLAY MODE", fullscreen_ ? "< FULLSCREEN >" : "< WINDOWED >");
+ #endif
+         row(kScaleRow, "SCALE", "< " + std::to_string(settings_.scale) + "X >");
+-        row(kFilterRow, "FILTER", settings_.smooth ? "< SMOOTH >" : "< SHARP >");
++        row(kFilterRow, "FILTER", settings_.sharp_plus ? "< SHARP+ >" : settings_.smooth ? "< SMOOTH >" : "< SHARP >");
+         row(kTspFilterRow, "TEXTURES", settings_.bilinear ? "< BILINEAR >" : "< POINT >");
+         row(kPresentRow, "PRESENT", "< " + std::string(kPresent[present]) + " >");
+         row(kLatencyRow, "INPUT LAG", settings_.low_latency ? "< LOW >" : "< CLASSIC >");
+diff -ruN a/render/src/vk/present.cpp b/render/src/vk/present.cpp
+--- a/render/src/vk/present.cpp	2026-11-29 22:34:09.782516035 -0300
++++ b/render/src/vk/present.cpp	2026-11-29 22:34:33.838104455 -0300
+@@ -20,6 +20,7 @@
+     float offset[2];
+     float texel[2];  // one source texel in texture coordinates
+     float taps[2];   // source texels per output pixel, per axis; 1 or less when magnifying
++    float mode[2];   // x: 1 = SHARP+ (KOF XI, fase 10.3)
+ };
+ 
+ VkShaderModule make_module(VkDevice device, const std::uint32_t* code, std::size_t bytes) {
+@@ -407,7 +408,7 @@
+     const float image_aspect = static_cast<float>(width_) / static_cast<float>(height_);
+     const float target_aspect =
+         static_cast<float>(target.width) / static_cast<float>(target.height);
+-    PushConstants push{{1.0f, 1.0f}, {0.0f, 0.0f}, {0.0f, 0.0f}, {1.0f, 1.0f}};
++    PushConstants push{{1.0f, 1.0f}, {0.0f, 0.0f}, {0.0f, 0.0f}, {1.0f, 1.0f}, {sharp_plus ? 1.0f : 0.0f, 0.0f}};
+     if (target_aspect > image_aspect)
+         push.scale[0] = image_aspect / target_aspect;
+     else
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-29 22:34:09.816885486 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-29 22:34:33.840590477 -0300
+@@ -323,7 +323,10 @@
+             s.scale = std::clamp(static_cast<unsigned>(std::strtoul(value.c_str(), nullptr, 10)),
+                                  1u, 3u);
+         else if (key == "filter")
++        {
+             s.smooth = value == "smooth";
++            s.sharp_plus = value == "sharp+";
++        }
+         else if (key == "textures")
+             s.bilinear = value != "point";
+         else if (key == "present")
+@@ -436,7 +439,7 @@
+ bool save_settings(const std::string& path, const dream::render::SystemSettings& s) {
+     std::ostringstream out;
+     out << "scale=" << s.scale << '\n';
+-    out << "filter=" << (s.smooth ? "smooth" : "sharp") << '\n';
++    out << "filter=" << (s.sharp_plus ? "sharp+" : s.smooth ? "smooth" : "sharp") << '\n';
+     out << "textures=" << (s.bilinear ? "bilinear" : "point") << '\n';
+     out << "present=" << (s.present == 1 ? "immediate" : s.present == 2 ? "mailbox" : "vsync")
+         << '\n';
+@@ -704,7 +707,8 @@
+             error = presenter.error();
+             return false;
+         }
+-        presenter.set_smooth(settings.smooth);
++        presenter.sharp_plus = settings.sharp_plus;
++        presenter.set_smooth(settings.smooth || settings.sharp_plus);
+         // Opt-in host override. The guest's TSP FilterMode is left untouched, so gameplay logic
+         // (cancels, meter, input) sees exactly the same state as the original.
+         renderer.textures().set_force_point_sampling(!settings.bilinear);
+@@ -1476,7 +1480,8 @@
+         settings_dirty = true;
+         apply_cheats_from_settings(settings);
+         kofxi_runahead_set(settings.run_ahead);
+-        presenter.set_smooth(settings.smooth);
++        presenter.sharp_plus = settings.sharp_plus;
++        presenter.set_smooth(settings.smooth || settings.sharp_plus);
+ #ifdef KOFXI_WINDOWS_UI
+         if (display.overlay_enabled != settings.overlay) {
+             display.overlay_enabled = settings.overlay;

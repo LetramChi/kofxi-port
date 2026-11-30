@@ -1,0 +1,24 @@
+version = 1
+seed = 1
+duration_frames = 120
+boot_timeout_frames = 12000
+
+# Lote de equipos: candidato a cambio (tag) AISLADO. En la secuencia de prioridades, el
+# control paso a otro personaje despues del ensayo de x+y; aqui se pulsa solo esa
+# combinacion, sin direccion y con el jugador 2 sin acciones, y se mira a que personaje
+# pasa el control y en que frame.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 20
+frames = 3
+buttons = ["lk", "hk"]

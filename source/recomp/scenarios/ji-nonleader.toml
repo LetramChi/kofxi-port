@@ -1,0 +1,103 @@
+version = 1
+seed = 1
+duration_frames = 400
+boot_timeout_frames = 40000
+
+[p1]
+team = ["shen-woo", "ash", "oswald"]
+order = "ABC"
+leader = 2
+
+[p2]
+team = ["malin", "kim", "duck-king"]
+order = "ABC"
+leader = 1
+
+[[clock]]
+at = 0
+value = 99
+hold = true
+
+[[resource_controls]]
+player = 1
+at = 10
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 10
+first = 336
+second = 224
+
+[[actions]]
+player = 1
+at = 6
+frames = 7
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 13
+frames = 7
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 20
+frames = 8
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 28
+frames = 7
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 35
+frames = 6
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 44
+frames = 6
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 53
+frames = 6
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 64
+frames = 5
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 73
+frames = 84
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 187
+frames = 8
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 215
+frames = 14
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 265
+frames = 6
+buttons = ["lk"]

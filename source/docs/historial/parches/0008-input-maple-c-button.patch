@@ -1,0 +1,47 @@
+--- a/render/include/dream/render/input.h
++++ b/render/include/dream/render/input.h
+@@ -37,6 +37,7 @@
+     StickDown,
+     StickLeft,
+     StickRight,
++    C,
+     Count
+ };
+ constexpr unsigned kPadControlCount = static_cast<unsigned>(PadControl::Count);
+--- a/render/src/input.cpp
++++ b/render/src/input.cpp
+@@ -30,6 +30,7 @@
+     {PadControl::StickDown, "stick_down", "STICK DOWN"},
+     {PadControl::StickLeft, "stick_left", "STICK LEFT"},
+     {PadControl::StickRight, "stick_right", "STICK RIGHT"},
++    {PadControl::C, "c", "C"},
+ };
+ static_assert(sizeof kEntries / sizeof kEntries[0] == kPadControlCount,
+               "every PadControl needs a file key and a label");
+@@ -128,6 +129,7 @@
+     // as before this existed.
+     k.keyboard[PadControl::A] = key("Z");
+     k.keyboard[PadControl::B] = key("X");
++    k.keyboard[PadControl::C] = key("C");
+     k.keyboard[PadControl::X] = key("A");
+     k.keyboard[PadControl::Y] = key("S");
+     k.keyboard[PadControl::Start] = key("Return");
+@@ -151,6 +153,7 @@
+     // The Dreamcast's A and B sit where a modern pad's A and B do; X and Y likewise.
+     k.gamepad[PadControl::A] = btn("a");
+     k.gamepad[PadControl::B] = btn("b");
++    k.gamepad[PadControl::C] = btn("rightshoulder");
+     k.gamepad[PadControl::X] = btn("x");
+     k.gamepad[PadControl::Y] = btn("y");
+     k.gamepad[PadControl::Start] = btn("start");
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -342,6 +342,8 @@
+             held |= dream::maple::kA;
+         if (window.pad_held(PadControl::B))
+             held |= dream::maple::kB;
++        if (window.pad_held(PadControl::C))
++            held |= dream::maple::kC;
+         if (window.pad_held(PadControl::X))
+             held |= dream::maple::kX;
+         if (window.pad_held(PadControl::Y))

@@ -1,0 +1,147 @@
+#include "kofxi_restart.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
+namespace kofxi {
+namespace {
+std::vector<std::string> g_command;
+std::function<void()> g_before_restart;
+constexpr int kMaxRestarts = 10;
+bool g_pending = false;
+int g_quick_restarts = 0;
+
+int restart_count() {
+    const char* v = std::getenv("KOFXI_RESTART_COUNT");
+    return v ? std::atoi(v) : 0;
+}
+
+void set_restart_count(int n) {
+#ifdef _WIN32
+    _putenv_s("KOFXI_RESTART_COUNT", std::to_string(n).c_str());
+#else
+    ::setenv("KOFXI_RESTART_COUNT", std::to_string(n).c_str(), 1);
+#endif
+}
+}
+
+void remember_command_line(int argc, char** argv) {
+    g_command.clear();
+    for (int i = 0; i < argc; ++i)
+        if (argv[i]) g_command.emplace_back(argv[i]);
+}
+
+const std::vector<std::string>& restart_command() { return g_command; }
+
+std::string quote_windows_arg(const std::string& arg) {
+    if (!arg.empty() && arg.find_first_of(" \t\"") == std::string::npos) return arg;
+    std::string out = "\"";
+    std::size_t backslashes = 0;
+    for (const char c : arg) {
+        if (c == '\\') {
+            ++backslashes;
+        } else if (c == '"') {
+            out.append(backslashes * 2 + 1, '\\');
+            out += '"';
+            backslashes = 0;
+        } else {
+            out.append(backslashes, '\\');
+            backslashes = 0;
+            out += c;
+        }
+    }
+    out.append(backslashes * 2, '\\');
+    out += '"';
+    return out;
+}
+
+void set_before_restart(std::function<void()> hook) { g_before_restart = std::move(hook); }
+
+bool restart_game(unsigned long long session_frames) {
+    if (std::getenv("KOFXI_RESTART_EXEC")) return restart_process();
+    g_quick_restarts = session_frames < 600ull ? g_quick_restarts + 1 : 1;
+    if (g_quick_restarts > kMaxRestarts) {
+        std::fprintf(stderr, "kofxi restart: %d reinicios seguidos con sesiones muy cortas; no se reinicia otra vez\n",
+                     kMaxRestarts);
+        g_quick_restarts = 0;
+        return false;
+    }
+    if (g_before_restart) g_before_restart();
+    g_pending = true;
+    throw RestartRequested{};
+}
+
+bool take_restart_request() {
+    const bool pending = g_pending;
+    g_pending = false;
+    return pending;
+}
+
+bool restart_process() {
+    if (g_command.empty()) return false;
+    if (restart_count() >= kMaxRestarts) {
+        std::fprintf(stderr, "kofxi restart: %d reinicios seguidos; no se relanza otra vez\n", restart_count());
+        return false;
+    }
+    if (g_before_restart) g_before_restart();
+    set_restart_count(restart_count() + 1);
+    std::fflush(stdout);
+    std::fflush(stderr);
+#ifdef _WIN32
+    // Proceso nuevo SIN heredar handles: con _execv el hijo heredaba el socket UDP de la partida en
+    // red (GekkoNet) y el puerto 7000 quedaba tomado, asi que el siguiente NETPLAY fallaba con "no se
+    // pudo abrir el puerto UDP 7000" (ronda 9.1a). El entorno (KOFXI_NET...) si pasa.
+    std::string line;
+    for (const auto& arg : g_command) line += (line.empty() ? "" : " ") + quote_windows_arg(arg);
+    auto widen = [](const std::string& t) {
+        std::wstring w(static_cast<std::size_t>(MultiByteToWideChar(CP_UTF8, 0, t.c_str(), -1, nullptr, 0)), L'\0');
+        if (!w.empty()) MultiByteToWideChar(CP_UTF8, 0, t.c_str(), -1, w.data(), static_cast<int>(w.size()));
+        if (!w.empty() && w.back() == L'\0') w.pop_back();
+        return w;
+    };
+    // El ejecutable de este proceso (argv[0] puede venir sin ruta).
+    wchar_t self[MAX_PATH * 2] = {};
+    const DWORD self_n = GetModuleFileNameW(nullptr, self, MAX_PATH * 2);
+    const std::wstring app = self_n ? std::wstring(self, self_n) : widen(g_command.front());
+    std::wstring cmd = widen(line);
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (CreateProcessW(app.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        std::fflush(nullptr);
+        ExitProcess(0);
+    }
+    std::fprintf(stderr, "kofxi restart: CreateProcess fallo (%lu); se intenta con _execv\n", GetLastError());
+    std::vector<std::string> quoted;
+    for (const auto& arg : g_command) quoted.push_back(quote_windows_arg(arg));
+    std::vector<const char*> argv;
+    for (const auto& arg : quoted) argv.push_back(arg.c_str());
+    argv.push_back(nullptr);
+    _execv(g_command.front().c_str(), argv.data());
+#else
+    std::vector<char*> argv;
+    for (auto& arg : g_command) argv.push_back(arg.data());
+    argv.push_back(nullptr);
+    execvp(g_command.front().c_str(), argv.data());
+#endif
+    std::perror("kofxi restart");
+    return false;
+}
+
+}  // namespace kofxi

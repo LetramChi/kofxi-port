@@ -1,0 +1,97 @@
+diff -ruN a/render/include/dream/render/vk/texture_cache.h b/render/include/dream/render/vk/texture_cache.h
+--- a/render/include/dream/render/vk/texture_cache.h	2026-11-05 14:03:50
++++ b/render/include/dream/render/vk/texture_cache.h	2026-11-05 14:04:05
+@@ -42,6 +42,8 @@
+     void invalidate_changed_vram();
+     std::uint32_t guest_updates = 0;
+     double vram_tracking_ms = 0.0, texture_get_ms = 0.0;
++    double decode_ms = 0.0, upload_ms = 0.0;
++    std::uint64_t render_serial = 0;
+     // Re-reads palette memory and drops everything only if it actually changed. A title rewrites
+     // the palette registers far more often than it changes what is in them, and dropping the cache
+     // every frame would decode every texture every frame. Returns true when it invalidated.
+diff -ruN a/render/src/vk/renderer.cpp b/render/src/vk/renderer.cpp
+--- a/render/src/vk/renderer.cpp	2026-11-05 14:03:50
++++ b/render/src/vk/renderer.cpp	2026-11-05 14:04:05
+@@ -316,6 +316,7 @@
+ // Textures are decoded and uploaded before the render pass begins, because a copy cannot be
+ // recorded inside one. The descriptor sets are remembered for the draw that follows.
+ void Renderer::prepare(VkCommandBuffer upload, const Frame& frame) {
++    ++textures_.render_serial;
+     textures_.invalidate_changed_vram();
+     frame_sets_.clear();
+     fallback_set_ = textures_.fallback(upload);
+diff -ruN a/render/src/vk/texture_cache.cpp b/render/src/vk/texture_cache.cpp
+--- a/render/src/vk/texture_cache.cpp	2026-11-05 14:03:50
++++ b/render/src/vk/texture_cache.cpp	2026-11-05 14:04:33
+@@ -250,6 +252,7 @@
+ }
+ 
+ bool TextureCache::upload(VkCommandBuffer cmd, Entry& e, const std::vector<std::uint32_t>& pixels) {
++    AccumulateMillis timing{upload_ms};
+     const VkDeviceSize bytes = pixels.size() * 4;
+     if (!e.staging.ensure(*ctx_, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT))
+         return false;
+@@ -349,6 +352,44 @@
+     AccumulateMillis timing{texture_get_ms};
+     if (!vram_ || !ctx_)
+         return VK_NULL_HANDLE;
++    struct TraceFile {
++        std::FILE* file = nullptr;
++        TraceFile() {
++            if (const auto* path = std::getenv("KOFXI_TEXTURE_TRACE")) {
++                file = std::fopen(path, "wb");
++                if (file) std::fputs("render,tcw,tsp,width,height,address,format,vq,mip,decoded,hits,decode_ms,upload_ms,total_ms\n", file);
++                else std::fprintf(stderr, "texture trace: cannot open output\n");
++            }
++        }
++        ~TraceFile() { if (file) std::fclose(file); }
++    };
++    static TraceFile trace;
++    struct TraceGet {
++        TextureCache& cache;
++        std::FILE* file;
++        std::uint32_t tcw, tsp, decodes, hits;
++        double decode, upload;
++        std::chrono::steady_clock::time_point start;
++        ~TraceGet() {
++            if (!file) return;
++            TextureInfo info;
++            describe_texture(tcw, tsp, 0, info);
++            const auto total = std::chrono::duration<double, std::milli>(
++                std::chrono::steady_clock::now() - start).count();
++            std::fprintf(file, "%llu,%08x,%08x,%u,%u,%u,%u,%u,%u,%u,%u,%.6f,%.6f,%.6f\n",
++                static_cast<unsigned long long>(cache.render_serial), tcw, tsp,
++                info.width, info.height, info.address, static_cast<unsigned>(info.format),
++                static_cast<unsigned>(info.vq), static_cast<unsigned>(info.mipmapped),
++                cache.decoded - decodes, cache.hits - hits,
++                cache.decode_ms - decode, cache.upload_ms - upload, total);
++        }
++    };
++    TraceGet trace_get{*this, trace.file, tcw, tsp, decoded, hits, decode_ms, upload_ms,
++                       std::chrono::steady_clock::now()};
++    const auto decode = [&](const TextureInfo& info, std::vector<std::uint32_t>& pixels) {
++        AccumulateMillis decode_timing{decode_ms};
++        return decode_texture(info, vram_, vram_size_, palette_, pixels);
++    };
+     // The size lives in the TSP word, the rest in the TCW; together they identify the texture, and
+     // the addressing the polygons need decides the sampler bound with it.
+     const std::uint64_t key =
+@@ -382,7 +423,7 @@
+             std::vector<std::uint32_t> pixels;
+             // Only successful entries are retained when invalidated. Dimensions,
+             // image/view/descriptor and sampler still belong to this exact key.
+-            if (!decode_texture(e.info, vram_, vram_size_, palette_, pixels) ||
++            if (!decode(e.info, pixels) ||
+                 !upload(cmd, e, pixels)) {
+                 ++failed;
+                 return VK_NULL_HANDLE;
+@@ -434,7 +475,7 @@
+     }
+     const bool seen_before = !seen_.insert(key).second;
+     std::vector<std::uint32_t> pixels;
+-    if (!decode_texture(e.info, vram_, vram_size_, palette_, pixels)) {
++    if (!decode(e.info, pixels)) {
+         ++failed;
+         entries_.emplace(key, std::move(e));
+         return VK_NULL_HANDLE;

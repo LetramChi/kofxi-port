@@ -1,0 +1,115 @@
+diff --git a/audio/include/dream/audio/sink.h b/audio/include/dream/audio/sink.h
+--- a/audio/include/dream/audio/sink.h
++++ b/audio/include/dream/audio/sink.h
+@@ -53,12 +53,20 @@
+     // y la cola mas baja vista despues de arrancar (cuanto margen quedo).
+     std::uint64_t starved = 0;
+     unsigned min_queued = ~0u;
++    // Colchon objetivo: el dispositivo arranca (y vuelve a arrancar tras un corte) solo cuando hay
++    // al menos esta cantidad de muestras en cola, para que un cuadro lento no lo deje sin sonido.
++    // KOFXI_AUDIO_MS lo cambia (por defecto 60 ms).
++    unsigned target_queued = 2646;
++    // Tiempo del juego (muestras empujadas) en que ocurrio cada corte, para ubicarlo en un cuadro.
++    std::vector<std::uint64_t> starve_at;
+     const std::string& error() const noexcept { return error_; }
+ 
+ private:
+     static constexpr std::size_t kBlockFrames = 512;  // stereo frames per send
+ 
+     SDL_AudioStream* stream_ = nullptr;
++    bool buffering_ = true;  // dispositivo en pausa hasta juntar target_queued
++    std::uint64_t last_block_ms_ = 0;  // reloj real del ultimo bloque (para distinguir pausas)
+     std::vector<std::int16_t> block_;
+     unsigned rate_ = 44100;
+     std::string error_;
+diff --git a/audio/src/sdl_sink.cpp b/audio/src/sdl_sink.cpp
+--- a/audio/src/sdl_sink.cpp
++++ b/audio/src/sdl_sink.cpp
+@@ -3,6 +3,9 @@
+ 
+ #include <SDL3/SDL.h>
+ 
++#include <cstdio>
++#include <cstdlib>
++
+ namespace dream::audio {
+ 
+ Sink::~Sink() {
+@@ -27,13 +30,12 @@
+         error_ = std::string("SDL_OpenAudioDeviceStream: ") + SDL_GetError();
+         return false;
+     }
+-    // A device opened this way starts paused, so that an application can queue something before
+-    // the first sample is due.
+-    if (!SDL_ResumeAudioStreamDevice(stream_)) {
+-        error_ = std::string("SDL_ResumeAudioStreamDevice: ") + SDL_GetError();
+-        close();
+-        return false;
++    // A device opened this way starts paused; it stays paused until the cushion is full (push()).
++    if (const char* ms = std::getenv("KOFXI_AUDIO_MS"); ms && *ms) {
++        const long v = std::strtol(ms, nullptr, 10);
++        if (v >= 10 && v <= 300) target_queued = static_cast<unsigned>(v * static_cast<long>(rate) / 1000);
+     }
++    buffering_ = true;
+     block_.reserve(kBlockFrames * 2);
+     return true;
+ }
+@@ -72,13 +74,30 @@
+         block_.clear();
+         return;
+     }
+-    // Pasado el arranque (unos 2 s de bloques), una cola vacia significa que el dispositivo
+-    // termino de tocar todo y quedo en silencio hasta este bloque.
+-    if (blocks > 172) {
+-        if (queued == 0) ++starved;
+-        if (queued < min_queued) min_queued = queued;
++    if (!buffering_) {
++        // Una cola vacia significa que el dispositivo termino de tocar todo: se pausa y se vuelve a
++        // juntar el colchon, un solo silencio corto en vez de cortes seguidos.
++        const std::uint64_t now_ms = SDL_GetTicks();
++        // Mas de 250 ms sin bloques es el juego en pausa (menu F2, ventana minimizada): la cola se
++        // vacia sin que sea un corte, asi que no se cuenta.
++        const bool paused = last_block_ms_ != 0 && now_ms - last_block_ms_ > 250;
++        if (queued == 0) {
++            if (!paused) {
++                ++starved;
++                if (starve_at.size() < 64) starve_at.push_back(pushed);
++            }
++            SDL_PauseAudioStreamDevice(stream_);
++            buffering_ = true;
++        } else if (queued < min_queued) {
++            min_queued = queued;
++        }
+     }
++    last_block_ms_ = SDL_GetTicks();
+     flush();
++    if (buffering_ && queued_samples() >= target_queued) {
++        SDL_ResumeAudioStreamDevice(stream_);
++        buffering_ = false;
++    }
+     // Diagnostic only: shows whether the queue drifts upwards (the guest producing faster than the
+     // device consumes) or oscillates around the watermark. Not an acceptance mechanism.
+     static std::FILE* trace = [] {
+diff --git a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -3022,10 +3022,17 @@
+                     static_cast<unsigned long long>(sink.pushed),
+                     static_cast<unsigned long long>(sink.blocks),
+                     static_cast<unsigned long long>(sink.dropped), sink.queued_samples());
+-        std::printf("audio cortes: %llu veces sin muestras, cola minima %u muestras (%.1f ms)\n",
++        std::printf("audio cortes: %llu veces sin muestras, cola minima %u muestras (%.1f ms), colchon %u muestras (%.1f ms)\n",
+                     static_cast<unsigned long long>(sink.starved),
+                     sink.min_queued == ~0u ? 0u : sink.min_queued,
+-                    sink.min_queued == ~0u ? 0.0 : sink.min_queued * 1000.0 / 44100.0);
++                    sink.min_queued == ~0u ? 0.0 : sink.min_queued * 1000.0 / 44100.0,
++                    sink.target_queued, sink.target_queued * 1000.0 / 44100.0);
++        if (!sink.starve_at.empty()) {
++            std::string at;
++            for (const auto pushed : sink.starve_at)
++                at += " " + std::to_string(static_cast<unsigned long long>(pushed * 59.94 / 44100.0));
++            std::printf("audio cortes en los cuadros:%s\n", at.c_str());
++        }
+     }
+ #endif
+     if (hash_file) {

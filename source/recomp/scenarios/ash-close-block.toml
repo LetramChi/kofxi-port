@@ -1,0 +1,37 @@
+version = 1
+seed = 1
+duration_frames = 600
+boot_timeout_frames = 12000
+
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["kim", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+# Approach using normal pad input; contact must be confirmed from the capture.
+[[actions]]
+player = 1
+at = 10
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 75
+frames = 8
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 75
+frames = 45
+buttons = ["right"]
+
+[[captures]]
+at = 90
+label = "ash-contact-candidate"

@@ -1,0 +1,41 @@
+version = 1
+seed = 1
+duration_frames = 2000
+boot_timeout_frames = 12000
+
+# Variación diagnóstica del Quick Shift natural medido en
+# f4-teams-quick-shift-window.toml: se conserva el input y se cambia solo el
+# orden/líder P1 para iniciar con Oswald activo.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "BAC"
+leader = 2
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 1640
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 1700
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 1710
+frames = 3
+buttons = ["lp", "hp"]
+
+[[actions]]
+player = 1
+at = 1900
+frames = 3
+buttons = ["lp"]

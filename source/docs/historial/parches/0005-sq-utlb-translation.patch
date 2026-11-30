@@ -1,0 +1,96 @@
+--- a/runtime/include/dream/runtime/mem/dc_memory.h
++++ b/runtime/include/dream/runtime/mem/dc_memory.h
+@@ -237,6 +237,7 @@
+     std::vector<Range> phys_mmio_, p4_mmio_;
+     std::uint32_t sq_[2][8]{};
+     std::uint32_t qacr_[2]{};
++    std::uint32_t utlb_addr_[64]{}, utlb_data_[64]{};
+     std::uint32_t ccn_[16]{};  // PTEH..QACR1 word registers at 0xFF000000 + 4n (CCR, TRA, EXPEVT,
+                                // INTEVT, QACR aliased)
+     FaultLog faults_;
+--- a/runtime/src/mem/dc_memory.cpp
++++ b/runtime/src/mem/dc_memory.cpp
+@@ -3,6 +3,7 @@
+ #include <algorithm>
+ #include <cstdio>
+ #include <cstring>
++#include <stdexcept>
+ #include <type_traits>
+ 
+ namespace dream::mem {
+@@ -241,6 +242,12 @@
+     return load<std::uint16_t>(a);
+ }
+ std::uint32_t DcMemory::read32(std::uint32_t a) {
++    const unsigned slot = (a >> 8) & 63u;
++    if ((a & 0xFF000000u) == 0xF6000000u)
++        return utlb_addr_[slot] | ((utlb_data_[slot] & 0x100u)) |
++               ((utlb_data_[slot] & 4u) << 7);
++    if ((a & 0xFF800000u) == 0xF7000000u)
++        return utlb_data_[slot];
+     if ((a & 0xFFFFFFC0u) == 0xFF000000u) {  // CCN: MMU and cache control, exception registers
+         switch (a & 0x3Cu) {
+             case 0x20:
+@@ -278,6 +285,19 @@
+     store<std::uint16_t>(a, v);
+ }
+ void DcMemory::write32(std::uint32_t a, std::uint32_t v) {
++    const unsigned slot = (a >> 8) & 63u;
++    if ((a & 0xFF000000u) == 0xF6000000u) {
++        if (a & 0x80u)
++            throw std::runtime_error("UTLB associative write is not implemented");
++        utlb_addr_[slot] = v & 0xFFFFFCFFu;
++        utlb_data_[slot] = (utlb_data_[slot] & ~0x104u) |
++                                (v & 0x100u) | ((v >> 7) & 4u);
++        return;
++    }
++    if ((a & 0xFF800000u) == 0xF7000000u) {
++        utlb_data_[slot] = v;
++        return;
++    }
+     if ((a & 0xFFFFFFC0u) == 0xFF000000u) {
+         switch (a & 0x3Cu) {
+             case 0x20:
+@@ -294,6 +314,11 @@
+                 return;
+             case 0x3C:
+                 set_qacr(1, v);
++                return;
++            case 0x10:  // MMUCR.TI invalidates the UTLB and self-clears.
++                if (v & 4u)
++                    for (auto& entry : utlb_data_) entry &= ~0x100u;
++                ccn_[4] = v & ~4u;
+                 return;
+             default:
+                 ccn_[(a >> 2) & 15] = v;
+@@ -335,7 +360,29 @@
+ // physical (QACRn.AREA << 26) | (Rn & 0x03FFFFE0); SH7750 manual 4.6 and Flycast storeq.cpp.
+ void DcMemory::sq_flush(std::uint32_t a) {
+     const unsigned n = (a >> 5) & 1;
+-    const std::uint32_t dest = (qacr_[n] << 24) | (a & 0x03FFFFE0u);
++    std::uint32_t dest = (qacr_[n] << 24) | (a & 0x03FFFFE0u);
++    // KOF XI enables MMUCR.AT and programs the UTLB directly. QACR is then ignored.
++    // This models SQ translation only, not the general SH-4 virtual address space.
++    if (ccn_[4] & 1u) {
++        static constexpr std::uint32_t masks[] = {0x3FFu, 0xFFFu, 0xFFFFu, 0xFFFFFu};
++        bool found = false;
++        for (unsigned i = 0; i < 64; ++i) {
++            const auto data = utlb_data_[i];
++            const auto mask = masks[((data >> 4) & 1u) | ((data >> 6) & 2u)];
++            if (!(data & 0x100u) || ((utlb_addr_[i] ^ a) & ~(mask | 0x3FFu)))
++                continue;
++            // Shared pages or privileged single-virtual mode ignore ASID.
++            if (!(data & 2u) && !(ccn_[4] & 0x100u) &&
++                ((utlb_addr_[i] ^ ccn_[0]) & 0xFFu))
++                continue;
++            if (found)
++                throw std::runtime_error("multiple UTLB matches for store queue");
++            dest = (data & 0x1FFFFC00u & ~mask) | (a & mask & ~31u);
++            found = true;
++        }
++        if (!found)
++            throw std::runtime_error("UTLB miss for store queue");
++    }
+     const std::uint32_t* words = sq_[n];
+     const Target t = resolve(dest, 4, true);
+     if (t.kind == Target::kBytes) {

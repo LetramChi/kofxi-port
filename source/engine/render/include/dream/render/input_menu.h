@@ -1,0 +1,346 @@
+// The binding screen: what it shows, what the keys do, and how it draws.
+//
+// Device-independent, so the navigation and the rebinding state machine are unit-tested without a
+// window. The caller feeds it presses and captured inputs; it owns the Bindings and says when they
+// need saving.
+//
+// The look is a white card with an orange banner and black type, which is of the period without
+// reproducing anyone's mark. Hand-drawn rather than built on a general widget toolkit because the
+// screen is a fixed list of nineteen rows, and a toolkit would mean a vendored dependency and an
+// ADR for something that fits in a few hundred lines.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "dream/render/input.h"
+
+namespace dream::render {
+
+// An orange, a white and a near-black that reads as ink rather than as a hole in the card. A
+// palette and a layout are not anybody's property; a logo is, so this screen carries none.
+constexpr std::uint32_t kUiOrange = 0xFF2D8BEEu;  // RGBA, red in the low byte
+// SystemSettings::net_delay: el anfitrion elige el retraso de los dos lados segun el ping.
+constexpr unsigned kNetDelayAuto = 7;
+constexpr std::uint32_t kUiWhite = 0xFFFFFFFFu;
+constexpr std::uint32_t kUiInk = 0xFF241E1Cu;
+constexpr std::uint32_t kUiGrey = 0xFF8A8A8Au;
+constexpr std::uint32_t kUiShade = 0xB4000000u;  // dims the game behind the card
+
+class InputMenu {
+public:
+    // OpenPadTest / QuickRemap: abrir TEST CONTROLLER para el jugador elegido (fase 10.4), con el
+    // remapeo rapido empezado en el segundo caso.
+    enum class Action { None, Close, Save, OpenPadTest, QuickRemap };
+
+    void open(const Bindings& b);
+    void close() { open_ = false; }
+    bool is_open() const noexcept { return open_; }
+
+    // Which device's bindings are being edited. Both are always live in play; this is the list the
+    // screen shows.
+    unsigned device() const noexcept { return device_; }
+    unsigned player() const noexcept { return player_; }
+    void set_player(unsigned p) noexcept { player_ = p > 1 ? 1 : p; }
+
+    const Bindings& bindings() const noexcept { return bindings_; }
+    bool dirty() const noexcept { return dirty_; }
+    void mark_saved() noexcept { dirty_ = false; }
+
+    // True while the screen is waiting for a physical input to bind.
+    bool awaiting() const noexcept { return awaiting_; }
+
+    // Navigation. `devices` is how many device rows exist, so the device selector can wrap.
+    void move(int delta);
+    void adjust(int delta, unsigned device_count);  // left/right on the current row
+    Action activate();                              // return/A on the current row
+    void back();                                    // escape/B
+
+    // The result of a capture the caller ran on our behalf.
+    void apply_capture(const Binding& b, bool cancelled);
+
+    void draw(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height,
+              const std::vector<std::string>& devices) const;
+
+private:
+    // Rows above the bindings, then one row per control, then the rows below.
+    enum Row : int { kPlayerRow = 0, kDeviceRow, kDeadzoneRow, kRampRow, kFirstBinding };
+    int binding_count() const {
+        int n = 0;
+        for (unsigned i = 0; i < kPadControlCount; ++i)
+            if (pad_control_menu_visible(static_cast<PadControl>(i))) ++n;
+        return n;
+    }
+    int row_count() const { return kFirstBinding + binding_count() + 4; }
+    int test_row() const { return kFirstBinding + binding_count(); }
+    int remap_row() const { return test_row() + 1; }
+    int reset_row() const { return remap_row() + 1; }
+    int close_row() const { return reset_row() + 1; }
+    bool on_binding(int row, PadControl& out) const;
+
+    Bindings bindings_{};
+    DeviceBindings& editing();
+    const DeviceBindings& editing() const;
+
+    bool open_ = false;
+    bool awaiting_ = false;
+    bool dirty_ = false;
+    unsigned device_ = 0;  // 0 is the keyboard; anything else is the player's gamepad set
+    unsigned player_ = 0;
+    int row_ = kFirstBinding;
+};
+
+
+// The main menu, system settings and cheats. Same card and keys as the binding
+// screen, with its own rows. Kept apart from InputMenu because a binding row is a capture state
+// machine and these rows are plain choices.
+struct SystemSettings {
+    unsigned scale = 1;     // 1..3, applied on the next launch
+    bool smooth = false;    // magnify with bilinear rather than showing pixels as pixels
+    bool sharp_plus = false;  // SHARP+: whole-number scale, only the remainder smoothed (fase 10.3)
+    // Guest texture filtering. true keeps the TSP FilterMode the game asks for; false forces
+    // nearest-neighbour in the host sampler (the Dreamcast port's bilinear-off look) without
+    // touching guest code or state.
+    bool bilinear = true;
+    unsigned present = 0;   // 0 vsync, 1 immediate, 2 mailbox
+    unsigned gpu = 0;       // 0 auto, 1 integrada, 2 dedicada; se aplica al proximo inicio
+    unsigned master_volume = 10;  // volumen general del host, 0 (mudo) a 10; curva cuadratica
+    bool show_fps = false;
+    // Orden de cuadro de baja latencia (fase 9.5): el cuadro se presenta apenas el juego lo termina y la
+    // espera del ritmo va antes de leer los controles. false: el orden clasico (esperar, presentar, leer).
+    bool low_latency = true;
+    // Run-ahead sin red (fase 9.6): 0 apagado, 1-2 cuadros. KOF XI dibuja un golpe 2 cuadros despues
+    // de leerlo (el port ya muestra cada dibujo al instante, sin el cuadro extra del doble bufer de la
+    // placa); cada cuadro de run-ahead quita uno (cuesta emular ese cuadro de mas en cada cuadro).
+    unsigned run_ahead = 0;
+    // Marco PNG (overlay) en pantalla completa. overlay_set: el ajuste se guardo alguna vez desde el
+    // menu y manda sobre mostrar_overlay del perfil.
+    bool overlay = true;
+    bool overlay_set = false;
+    // Desbloquea todos los luchadores (time release + jefes), como el port AllFighters de Darksoft.
+    // Se aplica en el runtime del juego; off por defecto.
+    bool unlock_bosses = false;
+    // Etapa forzada: 0 = automatica, 1..9 = 00_CAMBODIA .. 08_BOSS2 (byte 0x8C2179A0).
+    unsigned cheat_stage = 0;
+    // Límite de victorias del versus (byte 0x8C369E13): 0 = el de los ajustes del juego, 1..5 = SIN LIMITE, 10, 20, 30
+    // o EVENT (código 4 de VS MODE: tras cada victoria se dispara el «límite alcanzado»).
+    unsigned cheat_vs_limit = 0;
+    // Permite repetir un personaje dentro del equipo (flag de debug PS SAME del juego).
+    bool same_chars = false;
+    // Cheats de entrenamiento: opt-in y off por defecto. Se aplican en el runtime una vez por
+    // frame; no forman parte de la aceptación del port.
+    bool cheat_health[2] = {false, false};
+    bool cheat_super[2] = {false, false};
+    bool cheat_tag[2] = {false, false};
+    bool cheat_p2_ko = false;
+    bool cheat_p1_ko = false;  // con cheat_p2_ko forma ONE HIT KILL: OFF / P1 / P2 / BOTH
+    unsigned cheat_judge = 0;        // judgement fijo: 0 off, 1 gana P1 (+90), 2 empate (0), 3 gana P2 (-90)
+    unsigned cheat_round_time = 0;   // tope del reloj de ronda en segundos; 0 = sin tope
+    bool cheat_time_stop = false;    // reloj de ronda congelado (flag de debug Time Stop)
+    bool cheat_ldm_any = false;      // LDM con cualquier personaje, no solo el líder (flag L CMD FREE)
+    bool cheat_cpu_stop = false;     // la CPU no hace nada (flag de debug Seq Stop)
+    // NETPLAY (fase 9.3): lo ultimo que se uso, para no escribirlo cada vez.
+    bool net_host = true;            // anfitrion (jugador 1) o invitado (jugador 2)
+    std::string net_address;         // IP del anfitrion, para unirse
+    unsigned net_delay = kNetDelayAuto;  // retraso de entrada: 0..6, o automatico segun el ping (anfitrion)
+    unsigned net_window = 6;         // rollback maximo en cuadros, 4..8 (lo decide el anfitrion)
+    std::vector<std::string> net_recent;  // ultimas IPs a las que se unio (hasta 5, la mas nueva primero)
+    std::vector<std::string> net_recent_names;  // nombre del rival de cada IP reciente (puede ir vacio)
+    // Nombre del jugador en red (fase 9.4): hasta 24 caracteres A-Z 0-9 espacio - . | (boot_main pone
+    // el del PC si esta vacio).
+    std::string net_name;
+    // Overlay de la partida en red (fase 9.4b), como las opciones de Fightcade: nombres, marcador y el
+    // detalle de la linea de FPS y red (que se enciende con show_fps / F10).
+    bool net_show_names = true;   // F7
+    bool net_show_score = true;
+    bool net_full_stats = false;  // segunda linea: variacion del ping y rollback
+    bool combo_damage = true;     // dano del combo bajo HIT COMBO (fase 10.3), sin red y en red
+};
+
+// Partida encontrada en la red local (boot_main la busca mientras NETPLAY esta abierto en JOIN).
+struct NetFoundHost {
+    std::string name, address;
+    bool compatible = true;
+};
+
+// Lo que el menu muestra de la red; lo llena el anfitrion de la ventana (boot_main).
+struct NetMenuStatus {
+    int state = 0;           // 0 sin red, 1 conectando, 2 en partida
+    int delay = -1;          // en partida: retraso del control propio (fase 10.3), se cambia desde el menu
+    std::string line1, line2, line3;
+    std::vector<NetFoundHost> found;  // hasta 4
+};
+
+class SystemMenu {
+public:
+    enum class Action { None, Changed, Exit, Close, Launch, Reset, Controllers, ToggleFullscreen,
+                        NetStart, NetCancel, NetLeave, NetDelay, BackToControllers };
+    // En partida: retraso pedido para el control propio (Action::NetDelay).
+    int net_session_delay() const noexcept { return net_.delay; }
+
+    void open(const SystemSettings& settings, bool launcher = false);
+    // Version en la barra de la portada del menu y aviso de version nueva (fase 10.5). Vacio: nada.
+    void set_version(const std::string& version, const std::string& newer = {}) {
+        version_ = version;
+        newer_ = newer;
+    }
+    void set_net_status(const NetMenuStatus& s) {
+        // Al cambiar de estado cambian las filas de NETPLAY: el cursor vuelve a la primera.
+        if (s.state != net_.state && page_ == kNetplayPage) {
+            row_ = 0;
+            armed_ = -1;
+            net_ = s;
+            return;
+        }
+        // Si aparecen o desaparecen partidas en la lista, el cursor sigue en la misma fila.
+        const auto before = visible_rows();
+        const int id = row_ >= 0 && row_ < static_cast<int>(before.size()) ? before[static_cast<std::size_t>(row_)] : -1;
+        net_ = s;
+        if (page_ == kNetplayPage && id >= 0) {
+            const auto after = visible_rows();
+            for (std::size_t i = 0; i < after.size(); ++i)
+                if (after[i] == id) row_ = static_cast<int>(i);
+            if (row_ >= static_cast<int>(after.size())) row_ = static_cast<int>(after.size()) - 1;
+        }
+    }
+    // Texto tecleado (Window::typed()): cuenta en las filas NAME y HOST IP de NETPLAY.
+    void type_text(const std::string& text);
+    // El cursor esta en una fila de texto (NAME): las letras tecleadas no deben activar la fila
+    // (la Z del teclado tambien es el boton A del menu).
+    bool on_text_row() const;
+    // Editando un texto con mando o flechas (NAME o HOST IP).
+    bool text_editing() const noexcept { return ip_edit_ || name_edit_; }
+    // NETPLAY abierto en JOIN y sin conectar: boot_main busca partidas en la red local.
+    // Pantalla CONTROLLER TEST (NETPLAY): boot_main le pasa en cada cuadro los botones del jugador 1
+    // como los ve la placa (activos en bajo), que es justo lo que viaja en la partida en red.
+    bool pad_test_open() const noexcept { return open_ && page_ == kPadTestPage; }
+    // TEST CONTROLLER abierto desde CONTROLLERS para P1 o P2 (fase 10.4). Al salir, back() devuelve
+    // Action::BackToControllers para que el llamador vuelva a abrir esa pantalla.
+    void open_pad_test(unsigned player) {
+        page_ = kPadTestPage;
+        pad_test_player_ = player > 1 ? 1 : player;
+        pad_test_from_controllers_ = true;
+        row_ = 0;
+    }
+    unsigned pad_test_player() const noexcept { return page_ == kPadTestPage ? pad_test_player_ : 0; }
+    void set_pad_test(std::uint16_t buttons) noexcept { pad_test_ = buttons; }
+    // Remapeo rapido dentro de CONTROLLER TEST (fase 9.4): boot_main lo maneja (captura la entrada con
+    // la ventana) y le dice al menu que paso mostrar. step -1: sin remapeo; 0..6: A, B, C, D, E,
+    // START, COIN. done: texto del ultimo resultado ("A LP: KEY Z").
+    void set_remap(int step, const std::string& last) { remap_step_ = step; remap_last_ = last; }
+    void set_remap_hold(float progress) noexcept { remap_hold_ = progress; }
+    bool wants_discovery() const noexcept {
+        return open_ && page_ == kNetplayPage && net_.state == 0 && !settings_.net_host;
+    }
+    void close() { open_ = false; }
+    bool is_open() const noexcept { return open_; }
+
+    const SystemSettings& settings() const noexcept { return settings_; }
+    bool dirty() const noexcept { return dirty_; }
+    void mark_saved() noexcept { dirty_ = false; }
+
+    void move(int delta);
+    Action adjust(int delta);
+    Action activate();
+    Action back();
+    void set_fullscreen(bool enabled) noexcept { fullscreen_ = enabled; }
+
+    void draw(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height) const;
+
+private:
+    enum Page : int { kHomePage, kSystemPage, kCheatsPage, kNetplayPage, kPadTestPage, kOverlayPage };
+    enum Row : int {
+        kStartRow = 0,
+        kControllersRow, kSystemRow, kCheatsRow,
+        kResumeRow,
+        kOverlayRow,
+        kGpuRow,
+        kUnlockBossesRow,
+        kSameCharsRow,
+        kStageRow,
+        kVsLimitRow,
+        kDisplayModeRow,
+        kScaleRow,
+        kFilterRow,
+        kTspFilterRow,
+        kPresentRow,
+        kLatencyRow,
+        kRunAheadRow,
+        kFpsRow,
+        kVolumeRow,
+        kExitRow,
+        kResetRow,
+        kCloseRow,
+        kCheatP1Life,
+        kCheatP2Life,
+        kCheatP1Super,
+        kCheatP2Super,
+        kCheatP1Tag,
+        kCheatP2Tag,
+        kCheatJudge,
+        kCheatRoundTime,
+        kCheatTimeStop,
+        kCheatLdmAny,
+        kCheatCpuStop,
+        kNetplayRow,
+        kNetModeRow,
+        kNetAddressRow,
+        kNetDelayRow,
+        kNetWindowRow,
+        kNetStartRow,
+        kNetLeaveRow,
+        kNetRecentRow,
+        kNetFound0, kNetFound1, kNetFound2, kNetFound3,
+        kNetPadTestRow,
+        kNetNameRow,
+        kNetOverlayRow,
+        kOvlNamesRow,
+        kOvlScoreRow,
+        kOvlStatsRow,
+        kOvlFullRow,
+        kOvlComboRow
+    };
+
+    // Las filas visibles dependen de la página; row_ es el índice dentro de esa lista.
+    std::vector<int> visible_rows() const;
+    int current_row() const {
+        const auto r = visible_rows();
+        return row_ >= 0 && row_ < static_cast<int>(r.size()) ? r[static_cast<std::size_t>(row_)] : -1;
+    }
+    // Una opcion que se acaba de activar desactiva la que se anula con ella: TIME STOP / ROUND TIME.
+    void enforce_exclusions(int changed_row);
+    // Vida por lado: 0 normal, 1 infinita, 2 un golpe (excluyentes: un lado no puede tener dos).
+    unsigned life_state(unsigned side) const;
+    void set_life_state(unsigned side, unsigned state);
+
+    SystemSettings settings_{};
+    Page page_ = kHomePage;
+    bool open_ = false;
+    bool dirty_ = false;
+    bool launcher_ = false;
+    bool fullscreen_ = false;
+    int row_ = 0;
+    int armed_ = -1;  // RESET GAME y EXIT GAME piden una segunda pulsacion: la fila armada
+    NetMenuStatus net_{};
+    // HOST IP con mando o flechas: ENTER entra a editar; ARRIBA/ABAJO cambian el caracter
+    // (0-9, punto, espacio = borrar), IZQUIERDA/DERECHA mueven el cursor, ENTER o ESC terminan.
+    bool ip_edit_ = false;
+    std::size_t ip_cursor_ = 0;
+    void ip_edit_end();
+    std::size_t recent_ = 0;  // IP reciente que muestra la fila RECENT
+    std::uint16_t pad_test_ = 0xFFFFu;
+    int remap_step_ = -1;
+    std::string remap_last_;
+    std::string version_, newer_;
+    unsigned pad_test_player_ = 0;          // jugador que se prueba (desde CONTROLLERS puede ser P2)
+    bool pad_test_from_controllers_ = false;
+    float remap_hold_ = 0;  // 0..1 mientras se mantiene START para empezar el remapeo
+    // NAME con mando o flechas: igual que HOST IP, con letras.
+    bool name_edit_ = false;
+    std::size_t name_cursor_ = 0;
+    void name_edit_end();
+    void draw_pad_test(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height) const;
+};
+
+}  // namespace dream::render

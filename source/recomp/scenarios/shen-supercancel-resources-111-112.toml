@@ -1,0 +1,372 @@
+# Diagnostic: one explicit resource intervention before supercancel inputs.
+# Not natural gameplay resource accumulation.
+# Ordinary-input resource warmup; no RAM or resource edits.
+version = 1
+seed = 1
+duration_frames = 2500
+boot_timeout_frames = 12000
+
+[p1]
+team = ["shen-woo", "ash", "oswald"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["adelheid", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 10
+frames = 170
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 200
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 203
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 206
+frames = 3
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 280
+frames = 100
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 380
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 383
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 386
+frames = 3
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 460
+frames = 100
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 560
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 563
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 566
+frames = 3
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 640
+frames = 100
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 740
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 743
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 746
+frames = 3
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 820
+frames = 100
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 920
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 923
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 926
+frames = 3
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 1000
+frames = 100
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 1100
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 1103
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 1106
+frames = 3
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 1180
+frames = 100
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 1280
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 1283
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 1286
+frames = 3
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 1360
+frames = 100
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 1460
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 1463
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 1466
+frames = 3
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 1540
+frames = 100
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 1640
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 1643
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 1646
+frames = 3
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 1720
+frames = 100
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 1820
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 1823
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 1826
+frames = 3
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 1900
+frames = 100
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 2000
+frames = 225
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 2250
+frames = 5
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 2255
+frames = 2
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 2257
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 2259
+frames = 2
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 2261
+frames = 2
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 2264
+frames = 4
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 2268
+frames = 1
+buttons = ["right", "hp"]
+
+[[actions]]
+player = 1
+at = 2269
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 2304
+frames = 4
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 2308
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 2311
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 2314
+frames = 1
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 2315
+frames = 4
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 2319
+frames = 2
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 2321
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 2324
+frames = 3
+buttons = ["lp"]
+
+
+[[resource_controls]]
+player = 1
+at = 2324
+first = 111
+second = 112

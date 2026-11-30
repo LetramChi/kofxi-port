@@ -1,0 +1,116 @@
+version = 1
+seed = 1
+duration_frames = 2400
+boot_timeout_frames = 12000
+
+# M1/M1.1: moneda con el menú abierto después del timeout de 6 s.
+# El driver de versus inserta una moneda al arrancar; KOFXI_REMATCH_CREDIT_BASE=1
+# resta esa moneda para simular "0 fichas" al abrir el menú. La moneda del frame
+# 1400 (después del timeout de 360) debe hacer 0->1, reiniciar la ventana y
+# habilitar A/B. Después P2 vota A y P1 vota C; gana rematch por prioridad.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[health]]
+player = 2
+at = 59
+value = 1
+
+[[resource_controls]]
+player = 2
+at = 60
+first = 1
+second = 0x00700070
+address = 0x8C27CCC8
+
+[[resource_controls]]
+player = 2
+at = 61
+first = 1
+second = 0x00700070
+address = 0x8C27CCE8
+
+[[actions]]
+player = 1
+at = 10
+frames = 1190
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 75
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 150
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 225
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 300
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 375
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 450
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 525
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 600
+frames = 8
+buttons = ["hp"]
+
+# Moneda después del timeout de 360 (el menú abrió en ~991).
+[[actions]]
+player = 1
+at = 1400
+frames = 5
+buttons = ["coin"]
+
+# Votos después de la moneda: P2 rematch, P1 continuar.
+[[actions]]
+player = 2
+at = 1410
+frames = 4
+buttons = ["lp"]
+[[actions]]
+player = 1
+at = 1420
+frames = 4
+buttons = ["hp"]
+
+[[captures]]
+at = 1400
+label = "coin"
+
+[[captures]]
+at = 1500
+label = "after-extension"
+
+[[captures]]
+at = 2200
+label = "after"

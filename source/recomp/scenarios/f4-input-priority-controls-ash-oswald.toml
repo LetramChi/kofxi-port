@@ -1,0 +1,78 @@
+version = 1
+seed = 1
+duration_frames = 900
+boot_timeout_frames = 12000
+
+# Lote de input de combate: prioridades, con orden corregido. Cada pulsacion va con la
+# direccion contraria al rival (izquierda para el jugador 1) para no conectar. Las
+# combinaciones que NO son el cambio van primero y 'a+b' va al final: tras 'a+b' el estado
+# del luchador queda en 87 y las pulsaciones siguientes las ejecuta otro actor.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 20
+frames = 3
+buttons = ["left", "lp"]
+
+[[actions]]
+player = 1
+at = 108
+frames = 3
+buttons = ["left", "hp"]
+
+[[actions]]
+player = 1
+at = 196
+frames = 3
+buttons = ["left", "blowback"]
+
+[[actions]]
+player = 1
+at = 284
+frames = 3
+buttons = ["left", "lk"]
+
+[[actions]]
+player = 1
+at = 372
+frames = 3
+buttons = ["left", "hk"]
+
+[[actions]]
+player = 1
+at = 460
+frames = 3
+buttons = ["left", "lp", "blowback"]
+
+[[actions]]
+player = 1
+at = 548
+frames = 3
+buttons = ["left", "hp", "blowback"]
+
+[[actions]]
+player = 1
+at = 636
+frames = 3
+buttons = ["left", "lk", "hk"]
+
+[[actions]]
+player = 1
+at = 724
+frames = 3
+buttons = ["left", "lp", "hp", "blowback"]
+
+[[actions]]
+player = 1
+at = 812
+frames = 3
+buttons = ["left", "lp", "hp"]

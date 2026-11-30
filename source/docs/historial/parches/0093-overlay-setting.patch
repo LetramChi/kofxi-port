@@ -1,0 +1,55 @@
+diff --git a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -287,6 +287,10 @@
+             s.show_fps = value == "on";
+         else if (key == "gpu")
+             s.gpu = value == "integrated" ? 1u : value == "dedicated" ? 2u : 0u;
++        else if (key == "overlay") {
++            s.overlay = value == "on";
++            s.overlay_set = true;
++        }
+         else if (key == "volume")
+             s.master_volume = static_cast<unsigned>(std::min(10ul, std::strtoul(value.c_str(), nullptr, 10)));
+         else if (key == "cheat_p1_health")
+@@ -338,6 +342,7 @@
+     out << "present=" << (s.present == 1 ? "immediate" : s.present == 2 ? "mailbox" : "vsync")
+         << '\n';
+     out << "fps=" << (s.show_fps ? "on" : "off") << '\n';
++    if (s.overlay_set) out << "overlay=" << (s.overlay ? "on" : "off") << '\n';
+     out << "gpu=" << (s.gpu == 1 ? "integrated" : s.gpu == 2 ? "dedicated" : "auto") << '\n';
+     out << "volume=" << s.master_volume << '\n';
+     out << "cheat_p1_health=" << (s.cheat_health[0] ? "on" : "off") << '\n';
+@@ -750,6 +755,9 @@
+             if (window.fullscreen() && window.pressed(dream::render::vk::Control::ToggleOverlay)) {
+                 display.overlay_enabled = !display.overlay_enabled;
+                 if (display.overlay_enabled && !artwork_ready) artwork_tried = false;
++                settings.overlay = display.overlay_enabled;  // el menu SYSTEM muestra lo mismo
++                settings.overlay_set = true;
++                settings_dirty = true;
+             }
+ #endif
+             pump_menu();
+@@ -1070,6 +1078,12 @@
+         settings_dirty = true;
+         apply_cheats_from_settings(settings);
+         presenter.set_smooth(settings.smooth);
++#ifdef KOFXI_WINDOWS_UI
++        if (display.overlay_enabled != settings.overlay) {
++            display.overlay_enabled = settings.overlay;
++            if (display.overlay_enabled && !artwork_ready) artwork_tried = false;
++        }
++#endif
+         renderer.textures().set_force_point_sampling(!settings.bilinear);
+         show_fps = settings.show_fps;
+         g_master_volume = std::min(settings.master_volume, 10u);
+@@ -2506,6 +2520,9 @@
+ #ifdef KOFXI_WINDOWS_UI
+         live->display_profile = std::filesystem::u8path(config);
+         live->display = kofxi::desktop::read_display(live->display_profile);
++        // OVERLAY del menu SYSTEM: si ya se guardo, manda sobre mostrar_overlay del perfil.
++        if (boot_settings.overlay_set) live->display.overlay_enabled = boot_settings.overlay;
++        boot_settings.overlay = live->display.overlay_enabled;
+ #endif
+         live->writeback = writeback;
+         live->show_fps = start_with_fps;

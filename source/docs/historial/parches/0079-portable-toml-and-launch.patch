@@ -1,0 +1,165 @@
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -94,6 +94,10 @@
+ #include "dream/render/vk/window.h"
+ #ifdef KOFXI_WINDOWS_UI
+ #include "player_display.h"
++#include "portable_profile.h"
++#ifdef _WIN32
++#include "portable_win.h"
++#endif
+ #endif
+ #endif
+ 
+@@ -258,7 +262,15 @@
+     dream::render::SystemSettings s{};
+     bool legacy_judge_p1 = false;
+     bool named_free_play = false;
+-    std::ifstream in(path);
++    std::ifstream file;
++    std::istringstream profile;
++#ifdef KOFXI_WINDOWS_UI
++    const bool unified = std::filesystem::path(path).extension() == ".toml";
++    if (unified) profile.str(kofxi::desktop::profile_text(path, kofxi::desktop::ProfilePart::system));
++    else
++#endif
++        file.open(path);
++    std::istream& in = file.is_open() ? static_cast<std::istream&>(file) : profile;
+     std::string line;
+     while (std::getline(in, line)) {
+         const auto eq = line.find('=');
+@@ -351,9 +363,7 @@
+ }
+ 
+ bool save_settings(const std::string& path, const dream::render::SystemSettings& s) {
+-    std::ofstream out(path);
+-    if (!out)
+-        return false;
++    std::ostringstream out;
+     out << "mode=" << (s.mode == 1 ? "versus" : s.mode == 2 ? "training" : "arcade") << '\n';
+     out << "scale=" << s.scale << '\n';
+     out << "filter=" << (s.smooth ? "smooth" : "sharp") << '\n';
+@@ -384,7 +394,14 @@
+     for (unsigned i = 0; i < 6; ++i) out << "char" << i << '=' << s.characters[i] << '\n';
+     if (!s.versus_spec.empty())
+         out << "versus_spec=" << s.versus_spec << '\n';
+-    return static_cast<bool>(out);
++#ifdef KOFXI_WINDOWS_UI
++    if (std::filesystem::path(path).extension() == ".toml")
++        return kofxi::desktop::store_profile(path, kofxi::desktop::ProfilePart::system, out.str());
++#endif
++    std::ofstream file(path);
++    file << out.str();
++    file.close();
++    return bool(file);
+ }
+ 
+ // La página CHEATS escribe estas opciones en el runtime de KOF XI; el menú las cambia en vivo y
+@@ -1144,10 +1161,17 @@
+     // launcher always had, so nothing needs to exist for the keyboard to work.
+     void load_bindings() {
+         dream::render::Bindings b = dream::render::Bindings::defaults();
+-        std::ifstream in(bindings_path, std::ios::binary);
+-        if (!bindings_path.empty() && in) {
+-            const std::string text((std::istreambuf_iterator<char>(in)),
+-                                   std::istreambuf_iterator<char>());
++        std::string text;
++#ifdef KOFXI_WINDOWS_UI
++        if (std::filesystem::path(bindings_path).extension() == ".toml") {
++            text = kofxi::desktop::profile_text(bindings_path, kofxi::desktop::ProfilePart::bindings);
++        } else
++#endif
++        if (!bindings_path.empty()) {
++            std::ifstream in(bindings_path, std::ios::binary);
++            text.assign(std::istreambuf_iterator<char>(in), {});
++        }
++        if (!text.empty()) {
+             std::string warnings;
+             b = dream::render::Bindings::from_text(text, &warnings);
+             if (!warnings.empty())
+@@ -1158,6 +1182,11 @@
+     }
+ 
+     bool save_bindings() const {
++#ifdef KOFXI_WINDOWS_UI
++        if (std::filesystem::path(bindings_path).extension() == ".toml")
++            return kofxi::desktop::store_profile(bindings_path, kofxi::desktop::ProfilePart::bindings,
++                                                 menu.bindings().to_text());
++#endif
+         std::ofstream out(bindings_path, std::ios::binary);
+         if (!out)
+             return false;
+@@ -1780,7 +1809,11 @@
+ void usage(const char* argv0, std::FILE* out) {
+     std::fprintf(
+         out,
+-        "usage: %s --config GAME.toml [options]\n"
++        "usage: %s [--config GAME.toml] [options]\n"
++#if defined(_WIN32) && defined(KOFXI_WINDOWS_UI)
++        "  No arguments: play using config/kofxi.toml next to the portable kit.\n"
++        "  --console | --no-console   show or hide the game console for this run\n"
++#endif
+         "\n"
+         "Runs a recompiled title. Without --window it runs headless and prints a report, which is\n"
+         "usually the faster way to find out what happened.\n"
+@@ -1802,7 +1835,11 @@
+         "  --mode MODE            arcade, versus, training; built-in teams, no external spec\n"
+         "  --launch-menu          choose mode and teams before the guest starts (--window)\n"
+         "  --settings FILE        the system screen's choices (mode, teams, scale, filter, textures, fps);\n"
++#ifdef KOFXI_WINDOWS_UI
++        "                         the game TOML stores the portable profile. F2 opens the menu.\n"
++#else
+         "                         the default is settings.txt next to the bindings. F2 opens it.\n"
++#endif
+         "  --vmu FILE             a 128 KB memory-card image; writes are saved back to it.\n"
+         "  --flash-persist        write the console flash back to the --flash file at the stop and\n"
+         "                         before a restart, so the test menu's SAVE&EXIT survives\n"
+@@ -2121,8 +2158,11 @@
+         }
+     }
+ #ifdef DREAM_WITH_RENDERER
+-    if (!settings_file_set)
+-        settings_file = default_settings_path();
++#ifdef KOFXI_WINDOWS_UI
++    if (!settings_file_set && !config.empty()) settings_file = config;
++    else
++#endif
++    if (!settings_file_set) settings_file = default_settings_path();
+     dream::render::SystemSettings boot_settings = load_settings(settings_file);
+     // A/B switch for captures and one-off runs. The settings file keeps the persistent choice;
+     // these only override this launch. Both force nearest-neighbour in the host sampler, never a
+@@ -2521,7 +2561,12 @@
+         }
+         // After the window, because resolving a binding's name to a code needs SDL initialised.
+         live->bindings_path =
+-            bindings_file_set ? bindings_file : dream::render::vk::default_bindings_path();
++            bindings_file_set ? bindings_file :
++#ifdef KOFXI_WINDOWS_UI
++            config;
++#else
++            dream::render::vk::default_bindings_path();
++#endif
+         live->load_bindings();
+         // Stop before the first guest instruction. A launcher is not a savestate and does not
+         // write a guessed scene PC. Timed diagnostic runs never open it implicitly.
+@@ -3267,6 +3312,20 @@
+ }
+ 
+ int main(int argc, char** argv) {
++#if defined(_WIN32) && defined(KOFXI_WINDOWS_UI)
++    std::vector<std::string> launch_args(argv, argv + argc);
++    try {
++        if (!kofxi::desktop::prepare_windows_launch(launch_args)) return 2;
++    } catch (const std::exception& error) {
++        std::fprintf(stderr, "Error de arranque: %s\n", error.what());
++        return 2;
++    }
++    std::vector<char*> launch_argv;
++    for (auto& arg : launch_args) launch_argv.push_back(arg.data());
++    argc = static_cast<int>(launch_argv.size());
++    launch_argv.push_back(nullptr);
++    argv = launch_argv.data();
++#endif
+     kofxi::remember_command_line(argc, argv);
+     SessionKeep keep;
+     int rc = 0;

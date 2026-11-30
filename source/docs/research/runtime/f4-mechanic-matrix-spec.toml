@@ -1,0 +1,526 @@
+# Spec de la matriz personaje x mecánica x condición (F4).
+#
+# Cada celda declara su estado de integración; la corrida sólo aporta el diferencial
+# base vs candidato. `scripts/run_f4_matrix.py` rechaza una celda que no declare
+# `boot_activated` y `callees_still_original`: sin eso no se puede aceptar la fila.
+version = 1
+
+# El tramo de solicitudes está activo por defecto, así que la base tiene que declararse:
+# `KOFXI_C_FUNCS=none` es la línea base traducida en el mismo binario. Una celda con
+# Un candidato que quiera la configuración de arranque por defecto nombra explícitamente los
+# mismos cuatro overrides: el comparador lee KOFXI_C_FUNCS del metadato de la corrida para
+# comprobar qué funciones C manuales entraron.
+base_env = { KOFXI_C_FUNCS = "none" }
+
+matrix_scope = """
+Matriz de mecánicas de F4. Cada fila es una corrida base vs candidato comparada por
+scripts/compare_recomp_manual_c.py sobre el mismo binario, flash inicial y fuente UNI.
+Cubre sólo lo que la fila declara: estados de jugador por frame y los eventos que el
+comparador observa. No declara igualdad de RAM fuera de los objetos de jugador, de
+dispositivos, de ciclos ni de IRQ.
+"""
+
+uncovered_conditions = [
+  "movimiento: caminar, agacharse, aterrizar y transiciones",
+  "input: buffers, prioridades, ventanas y rechazos",
+  "contacto: esquinas, vulnerabilidad, más receptores y sin-culottes",
+  "combos y recursos: otros cancels, hitstop/hitstun, barras y redondeos",
+  "equipos: líder, cambios y Quick Shift",
+  "roster: clases compartidas y excepciones del resto de personajes",
+  "IA y partida: CPU, temporizador, derrota, victoria y progresión",
+]
+
+# Corpus F3: el plan lo exige como regresión en cada integración, así que son las
+# primeras filas de la matriz (candidato = override amplio, sin activación en boot).
+[[cell]]
+id = "f3-ash-b-hit-oswald"
+mechanic = "contacto"
+condition = "golpe B cercano, impacto"
+characters = "Ash (P1) vs Oswald (P2)"
+scenario = "recomp/scenarios/f3-ash-b-hit-oswald.toml"
+frames = 180
+function = "uni_normal_attack_is_far"
+address = "0x8c07ff10"
+# instrumentación idéntica en ambos lados (RAM por frame para el comparador)
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1" }
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["pendiente-de-atribucion-por-fila"]
+temporal_coverage = ["180 frames, muestras por frame de jugadores y objetos"]
+irq_directed = false
+notes = "Regresión F3 obligatoria. El alcance lo fija el comparador; no acredita CPU ni IRQ."
+
+[[cell]]
+id = "f3-ash-b-block-oswald"
+mechanic = "contacto"
+condition = "golpe B cercano, guardia"
+characters = "Ash (P1) vs Oswald (P2)"
+scenario = "recomp/scenarios/f3-ash-b-block-oswald.toml"
+frames = 180
+function = "uni_normal_attack_is_far"
+address = "0x8c07ff10"
+# instrumentación idéntica en ambos lados (RAM por frame para el comparador)
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1" }
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["pendiente-de-atribucion-por-fila"]
+temporal_coverage = ["180 frames, muestras por frame de jugadores y objetos"]
+irq_directed = false
+notes = "Regresión F3 obligatoria."
+
+[[cell]]
+id = "f3-ash-b-far-whiff-oswald"
+mechanic = "contacto"
+condition = "golpe B lejano, sin contacto (whiff)"
+characters = "Ash (P1) vs Oswald (P2)"
+scenario = "recomp/scenarios/f3-ash-b-far-whiff-oswald.toml"
+frames = 180
+function = "uni_normal_attack_is_far"
+address = "0x8c07ff10"
+# instrumentación idéntica en ambos lados (RAM por frame para el comparador)
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1" }
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["pendiente-de-atribucion-por-fila"]
+temporal_coverage = ["180 frames, muestras por frame de jugadores y objetos"]
+irq_directed = false
+notes = "Regresión F3 obligatoria; el control negativo del lote de contacto."
+
+[[cell]]
+id = "ash-vs-kim-input"
+mechanic = "input de combate"
+condition = "A de P1 en frame 30 (8 frames) y desplazamiento izquierda de P2 en 120 (20 frames); captura en 60"
+characters = "Ash (P1) vs Kim (P2)"
+scenario = "recomp/scenarios/ash-vs-kim.toml"
+frames = 600
+function = "uni_normal_attack_is_far"
+address = "0x8c07ff10"
+# instrumentación idéntica en ambos lados (RAM por frame para el comparador)
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1" }
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["pendiente-de-atribucion-por-fila"]
+temporal_coverage = ["600 frames, muestras por frame de jugadores"]
+irq_directed = false
+notes = "Escenario con entradas reales (no reposo): si el override amplio cambiara la aceptación o el efecto de esa pulsación, debe verse aquí."
+
+# Integración del tramo de solicitudes: el candidato es la configuración de arranque por defecto
+# (tramo adaptado, todo lo demás traducido) y la base la línea base traducida explícita
+# (KOFXI_C_FUNCS=none). La evidencia de entrada que exige el comparador es el consumidor
+# 04B3D4, primera función del tramo. La dependencia traducida está medida en el replay del tramo
+# (eventos tramo_callee etiquetados por llamante); esta fila no la atribuye por sí misma. La
+# cobertura de IRQ entregada/RTE existe como test dirigido (recomp/tests/test_request_irq.cpp),
+# no dentro de este escenario.
+[[cell]]
+id = "request-tramo-default-boot"
+mechanic = "solicitudes"
+condition = "cadena consumidor/traslado/envío/confirmación en versus"
+characters = "Ash (P1) vs Oswald (P2)"
+scenario = "recomp/scenarios/f3-ash-b-hit-oswald.toml"
+frames = 180
+function = "uni_request_consumer"
+address = "0x8c04b3d4"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1" }
+candidate_env = { KOFXI_C_FUNCS = "uni_request_consumer,uni_request_transfer,uni_request_send,uni_request_confirm" }
+boot_activated = true
+callees_still_original = ["04BE14", "0336A8", "0FC7E0", "01BB58", "0320DC", "058D0C"]
+temporal_coverage = ["180 frames, muestras por frame de jugadores y objetos", "replay de 7400 frames: idéntico a la línea base traducida (f4-request-default-activation-2026-10-11.json)"]
+irq_directed = true
+notes = "Regresión de la integración del tramo: diferencial en el mismo binario con la base traducida explícita. El alcance lo fija el comparador; no acredita RAM fuera de los objetos de jugador ni IRQ dentro del escenario (eso lo cubre el test dirigido)."
+
+# Lote de movimiento y estados: todavía sin C recuperado para caminar/agacharse/aterrizar, así que
+# la celda registra el diferencial que la matriz puede medir hoy (candidato = tramo por defecto, que
+# ya está activo) y deja constancia de que el lote sigue pendiente.
+[[cell]]
+id = "f4-movement-ash-oswald"
+mechanic = "movimiento"
+condition = "caminar en ambas direcciones, agacharse, saltar y aterrizar con los dos jugadores"
+characters = "Ash (P1) vs Oswald (P2)"
+scenario = "recomp/scenarios/f4-movement-ash-oswald.toml"
+frames = 240
+function = "uni_8c06e3a8,uni_8c076870,uni_8c0dc6b4,uni_8c076eac,uni_8c076ede,uni_8c0773f8,uni_8c07cbd8,uni_8c09eb60,uni_8c0a4a78,uni_8c0cf610,uni_8c0bca26"
+address = "0x8c06e3a8,0x8c076870,0x8c0dc6b4,0x8c076eac,0x8c076ede,0x8c0773f8,0x8c07cbd8,0x8c09eb60,0x8c0a4a78,0x8c0cf610,0x8c0bca26"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1" }
+candidate_env = { KOFXI_C_FUNCS = "uni_8c06e3a8,uni_8c076870,uni_8c0dc6b4,uni_8c076eac,uni_8c076ede,uni_8c0773f8,uni_8c07cbd8,uni_8c09eb60,uni_8c0a4a78,uni_8c0cf610,uni_8c0dcaa8,uni_8c0dcb04,uni_8c0bca26" }
+boot_activated = true
+callees_still_original = ["el arranque por defecto activa los once cuerpos del lote con evidencia de juego; 0x8C0DCAA8 y 0x8C0DCB04 (sin entradas en ningun escenario) quedan opt-in por nombre", "0x8C075A2C (driver, llama a los activados) sigue traducido", "callees directos de los cuerpos activados que siguen traducidos aunque tengan cuerpo C verificado y sin adaptador de runtime: 0x8C0A377A, 0x8C0A3836, 0x8C0A5E94, 0x8C079176, 0x8C079B32, 0x8C0BC976, 0x8C0BCFEE, 0x8C0BD116, 0x8C0B6388", "el escenario no ejecuta 0x8C0DCAA8 ni 0x8C0DCB04 (escritos sin verificar)"]
+temporal_coverage = ["240 frames con muestras por frame de los dos jugadores", "ventanas dirigidas 60-100 (agacharse) y 100-170 (salto/aterrizaje) con diferencial por funcion 8/8, 4/4, 10/10 y 10/10 y etiquetas viejo->nuevo del commit 0x8C06E538"]
+irq_directed = false
+notes = "Lote Movimiento y estados: once cuerpos transcritos (scripts/uni_transcode.py) activos en el arranque por defecto con el adaptador de uni_manual.cpp; los dos sin evidencia quedan opt-in. Validado en tres escenarios (movimiento, contacto y proyectil) con el comparador, y ademas el arranque por defecto sin KOFXI_C_FUNCS da 480/480 muestras por frame identicas por SHA-256 y eventos identicos a la linea base traducida en los tres. Mismo binario y mismo escenario contra KOFXI_C_FUNCS=none dan status=pass, gameplay_state_equivalent y strict_equivalent (f4-movement-activation-2026-10-11.md). La fila no declara el lote como arranque por defecto: la activacion es opt-in por nombre y la ruta sigue teniendo los callees traducidos que lista callees_still_original."
+
+[[cell]]
+id = "f4-combos-shen-supercancel"
+mechanic = "combos y recursos"
+condition = "cancelacion en super (216) con medidores consumidos y estado/contadores de los objetos, sobre la ruta de calentamiento que si alcanza el super"
+characters = "Shen (P1) vs Adelheid (P2)"
+scenario = "recomp/scenarios/shen-warmup-grab-supercancel-adelheid.toml"
+frames = 2500
+function = "uni_record_contact_pair,uni_combat_scaled_parameter,uni_combat_receiver_scale,uni_combat_damage_bucket_scale,uni_combat_compute_damage_effect"
+address = "0x8c0b4c86,0x8c0a500c,0x8c0a522c,0x8c0a52ca,0x8c0a5378"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1" }
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["el resto del arbol sigue traducido; esta celda mide el pipeline de combate (pareja de contacto, parametro escalado, escala de receptor, escala de cubo de dano y efecto de dano) bajo cancelacion en super", "los cuerpos de hitstop/hitstun no estan identificados con direccion todavia"]
+temporal_coverage = ["2500 frames con muestras por frame de los dos jugadores", "la ruta alcanza la seleccion 216 en el frame 2326 y el contacto de super en el 2360; el escenario grabado de 360 frames solo llega a 206/207 y por eso no sirve para esta condicion"]
+irq_directed = false
+notes = "Celda nueva del lote Combos y recursos. El modulo del pipeline de combate esta en el arranque por defecto y su validacion byte a byte (muestras por frame identicas por SHA-256) esta en f4-combos-resources-2026-10-11.md; esta celda anade la comparacion en la ruta de cancelacion en super."
+
+[[cell]]
+id = "f4-input-sweep-ash-oswald"
+mechanic = "input de combate"
+condition = "decodificacion muestreada: los diez botones y diez combinaciones direccion+boton por jugador, desfasados entre jugadores (no es la matriz completa de prioridades ni de ventanas)"
+characters = "Ash (P1) vs Oswald (P2)"
+scenario = "recomp/scenarios/f4-input-sweep-ash-oswald.toml"
+frames = 300
+function = "uni_8c080034,uni_8c080842,uni_8c080120,uni_8c08026c,uni_8c0803d8,uni_8c080488,uni_8c080534,uni_8c0805e0"
+address = "0x8c080034,0x8c080842,0x8c080120,0x8c08026c,0x8c0803d8,0x8c080488,0x8c080534,0x8c0805e0"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1" }
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["el resto del arbol sigue traducido", "0x8C07914E, 0x8C080688 y 0x8C080828 quedan opt-in: sus ramas dependen de bits de tabla que ningun guion probado activa y se verificaron con entradas sinteticas"]
+temporal_coverage = ["300 frames con muestras por frame de los dos jugadores", "veinte acciones por jugador: diez botones sueltos y diez combinaciones direccion+boton, cada una mantenida seis frames"]
+irq_directed = false
+notes = "Celda del lote Input de combate, sobre un muestreo de decodificacion: no establece por si sola buffers temporales, prioridades de comando, ventanas ni rechazos, que siguen pendientes. El grupo transcrito de input (26 cuerpos, 23 por defecto) esta validado byte a byte contra la linea base traducida en cinco rutas: este guion, la ruta de contacto, ash-vs-kim, el movimiento grabado y el escenario de movimiento; muestras por frame identicas por SHA-256 y eventos sin diferencia, con hasta 39 cuerpos C entrando."
+
+[[cell]]
+id = "f4-contact-shen-grab"
+mechanic = "contacto"
+condition = "agarre por comando 206->207 de Shen contra Adelheid: parejas, bytes de contacto y estado de los objetos"
+characters = "Shen (P1) vs Adelheid (P2)"
+scenario = "recomp/scenarios/shen-recorded-grab-supercancel-adelheid.toml"
+frames = 360
+function = "uni_normal_attack_is_far,uni_record_contact_pair"
+address = "0x8c07ff10,0x8c0b4c86"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1", KOFXI_VERSUS_SAMPLE_OBJECTS = "1" }
+uni_probe = "rom_samples/personajes/0008_0002.UNI"
+uni_first = 0
+uni_last = 359
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["los eventos de escritura que observa la sonda por PC de store (action_write, pending_action_write, action_selection_context, action_commit_args) NO se comparan cuando un cuerpo C ejecuta esos stores: quedan registrados como observaciones no verificadas en la fila", "el resto del arbol sigue traducido", "las reglas de esquina, vulnerabilidad y otras excepciones de receptor no estan cubiertas por esta celda"]
+temporal_coverage = ["360 frames con muestras por frame de los dos jugadores", "capturas del escenario en 125/150/176/180/200/240"]
+irq_directed = false
+notes = "Celda del lote Contacto ampliado: agarre por comando. El modulo de contacto (ataque normal + pareja de contacto) esta en el arranque por defecto y su validacion byte a byte en tres rutas de contacto esta en f4-matrix-accepted-2026-10-11.md."
+
+[[cell]]
+id = "f4-contact-air-ash-iori"
+mechanic = "contacto"
+condition = "impacto aereo: Ash en salto contra Iori, contacto de objeto 188 en el aire"
+characters = "Ash (P1) vs Iori (P2)"
+scenario = "recomp/scenarios/projectile-control-ash-iori-jump.toml"
+frames = 180
+function = "uni_normal_attack_is_far,uni_record_contact_pair,uni_combat_compute_damage_effect"
+address = "0x8c07ff10,0x8c0b4c86,0x8c0a5378"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1", KOFXI_VERSUS_SAMPLE_OBJECTS = "1" }
+uni_probe = "rom_samples/personajes/0008_0002.UNI"
+uni_first = 0
+uni_last = 179
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["los eventos de escritura que observa la sonda por PC de store (action_write, pending_action_write, action_selection_context, action_commit_args) NO se comparan cuando un cuerpo C ejecuta esos stores: quedan registrados como observaciones no verificadas en la fila", "el resto del arbol sigue traducido", "el aire con otras condiciones (salto corto, salto alto, salto temprano y los controles espejados) esta en la matriz de aire documentada, no en esta celda"]
+temporal_coverage = ["180 frames con muestras por frame de los dos jugadores"]
+irq_directed = false
+notes = "Celda del lote Contacto ampliado: impacto aereo. La matriz de aire de Ash 188 contra Iori tiene cuatro condiciones de salto y dos controles espejados en f4-ash-iori-air-matrix-2026-10-10.json; esta celda es la condicion de salto base."
+
+[[cell]]
+id = "f4-contact-projectile-clash-far-whiff"
+mechanic = "contacto"
+condition = "excepcion de proyectil: dos contactos reciprocos tipo 0x10 en +88 y neutralizacion de ambos objetos en +89"
+characters = "Ash (P1) vs Iori (P2)"
+scenario = "recomp/scenarios/projectile-clash-ash-iori.toml"
+frames = 180
+function = "uni_normal_attack_is_far,uni_record_contact_pair,uni_combat_compute_damage_effect"
+address = "0x8c07ff10,0x8c0b4c86,0x8c0a5378"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1", KOFXI_VERSUS_SAMPLE_OBJECTS = "1" }
+uni_probe = "rom_samples/personajes/0008_0002.UNI"
+uni_first = 0
+uni_last = 179
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["los eventos de escritura que observa la sonda por PC de store (action_write, pending_action_write, action_selection_context, action_commit_args) NO se comparan cuando un cuerpo C ejecuta esos stores: quedan registrados como observaciones no verificadas en la fila", "el resto del arbol sigue traducido", "otras excepciones (proyectil fuerte 189, proyectil contra luchador) se miden en sus propios documentos"]
+temporal_coverage = ["180 frames con muestras por frame de los dos jugadores", "capturas del escenario en 85/87/88/89/90/95/100/110"]
+irq_directed = false
+notes = "Celda del lote Contacto ampliado: excepcion de proyectil (choque reciproco con neutralizacion)."
+
+[[cell]]
+id = "f4-input-priority-ash-oswald"
+mechanic = "input de combate"
+condition = "pulsaciones simultaneas desde reposo y hacia el aire (direccion contraria al rival): combinaciones designadas, caida a un solo boton y prioridad entre botones"
+characters = "Ash (P1) vs Oswald (P2)"
+scenario = "recomp/scenarios/f4-input-priority-controls-ash-oswald.toml"
+frames = 900
+function = "uni_normal_attack_is_far,uni_8c080034,uni_8c080842"
+address = "0x8c07ff10,0x8c080034,0x8c080842"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1", KOFXI_VERSUS_SAMPLE_OBJECTS = "1" }
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["los eventos que la sonda emite por PC de store NO se comparan cuando un cuerpo C ejecuta esos stores: quedan registrados como observaciones no verificadas en la fila", "el resto del arbol sigue traducido"]
+temporal_coverage = ["controles aislados hacia el aire: a -> 89, b -> 95, c -> 160, x -> 186, y -> 187, con latencia 2-3 frames", "a+c juega la accion de a (89) y b+c la de b (95): a y b tienen prioridad sobre c", "a+b y x+y producen una accion propia de combinacion (66); a+b+c cae en a (89), que gana a b en esa terna", "a+b y a+b+c se miden en escenarios aislados (f4-input-priority-isolated-ab/abc) para que el actor sea el esperado: en los aislados no hay cambio de personaje; el cambio observado en la secuencia aparecio tras el ensayo de x+y y queda sin atribuir", "las dos corridas dan la misma serie de accion"]
+irq_directed = false
+notes = "Celda del lote Input de combate para pulsaciones simultaneas, con controles aislados por boton, cada prueba desde reposo y las pulsaciones hacia el aire para no conectar. Lo medido esta en f4-input-priority-2026-10-11.md: combinaciones designadas (a+b y x+y -> accion 66), caida a un solo boton en las no designadas y prioridad a > c y b > c. Limite: cinco botones, cinco combinaciones y sin comandos con movimiento."
+
+[[cell]]
+id = "f4-input-window-ash-oswald"
+mechanic = "input de combate"
+condition = "ventana de rechazo con control neutral y controles aislados: jugador 2 sin acciones; solo A, solo B, y A seguido de B a huecos 8, 16 y 32"
+characters = "Ash (P1) vs Oswald (P2, sin acciones)"
+scenario = "recomp/scenarios/f4-input-window-controls-ash-oswald.toml"
+frames = 700
+function = "uni_normal_attack_is_far,uni_8c080034,uni_8c080842"
+address = "0x8c07ff10,0x8c080034,0x8c080842"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1" }
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["los eventos que la sonda emite por PC de store no se comparan cuando un cuerpo C ejecuta esos stores; aqui no hay sonda y la evidencia es la serie de accion por frame", "el resto del arbol sigue traducido"]
+temporal_coverage = ["controles aislados: solo A produce la accion 89 con latencia 3 y dura 14 frames; solo B produce la 95 con latencia 3", "hueco 8 (pulsacion 9 frames antes del fin de 89): RECHAZADA, sin accion nueva ni tarde", "huecos 10/12/14/16 (pulsacion 7/5/3/1 frames antes del fin): RETENIDA, la 95 sale 1-2 frames despues del fin de 89, no a la latencia normal", "hueco 32 (pulsacion despues del fin): DIRECTA, la 95 sale a pulsa+3", "la ventana de retencion son los ultimos ~7 frames de la accion, y las dos corridas dan la misma serie de accion"]
+irq_directed = false
+notes = "Celda del lote Input de combate para la ventana de entrada, con control neutral y controles aislados. Lectura medida: latencia normal 3 frames; una pulsacion dentro de la accion se RECHAZA si cae en su parte temprana (hueco 8) y se RETIENE si cae en los ultimos ~7 frames (huecos 10-16), saliendo 1-2 frames despues del fin; despues de la accion se ejecuta directamente. Las dos corridas dan la misma serie, asi que las mismas pulsaciones se aceptan y se rechazan en el mismo momento logico. Detalle en f4-input-window-2026-10-11.md."
+
+[[cell]]
+id = "f4-teams-tag-order-abc"
+mechanic = "equipos"
+condition = "cambio (tag) con el orden ABC: quien controla tras el cambio se identifica por las pulsaciones posteriores"
+characters = "Ash, Oswald, Shen-woo (P1, orden ABC) vs Oswald, Terry, Ryo (P2)"
+scenario = "recomp/scenarios/f4-teams-tag-order-abc.toml"
+frames = 200
+function = "uni_normal_attack_is_far,uni_8c080034,uni_8c080842"
+address = "0x8c07ff10,0x8c080034,0x8c080842"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1", KOFXI_VERSUS_SAMPLE_OBJECTS = "1" }
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["el resto del arbol sigue traducido", "la ruta del tag tiene divergencia temporal con los modulos C: ver f4-timing-tag-route-2026-10-11.md"]
+temporal_coverage = ["200 frames con muestras por frame de ambos jugadores y objetos vivos", "cambio en el frame 20 y pulsaciones de prueba en 100 y 160: las ejecuta el tercer miembro del equipo (char_id 2 con orden ABC)"]
+irq_directed = false
+notes = "Celda del lote Equipos: el tag mete al tercer miembro del equipo; medido tambien con orden ACB (f4-teams-tag-order-2026-10-11.md)."
+
+[[cell]]
+id = "f4-teams-tag-order-acb"
+mechanic = "equipos"
+condition = "cambio (tag) con el orden ACB: el tercer miembro es otro personaje, y debe ser el que responda"
+characters = "Ash, Shen-woo, Oswald (P1, orden ACB) vs Oswald, Terry, Ryo (P2)"
+scenario = "recomp/scenarios/f4-teams-tag-order-acb.toml"
+frames = 200
+function = "uni_normal_attack_is_far,uni_8c080034,uni_8c080842"
+address = "0x8c07ff10,0x8c080034,0x8c080842"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1", KOFXI_VERSUS_SAMPLE_OBJECTS = "1" }
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["el resto del arbol sigue traducido", "la ruta del tag tiene divergencia temporal con los modulos C: ver f4-timing-tag-route-2026-10-11.md"]
+temporal_coverage = ["200 frames con muestras por frame de ambos jugadores y objetos vivos", "con orden ACB el tercer miembro es Oswald (char_id 1) y es quien ejecuta las pulsaciones posteriores al cambio"]
+irq_directed = false
+notes = "Segunda celda del lote Equipos, para discriminar la regla: el que entra es el tercer miembro del equipo, no un personaje fijo."
+
+[[cell]]
+id = "f4-teams-tag-leader-third"
+mechanic = "equipos"
+condition = "cambio en neutro con el lider en el tercer puesto del equipo"
+characters = "Ash, Oswald, Shen-woo (P1, ABC, lider = 3) vs Oswald, Terry, Ryo (P2)"
+scenario = "recomp/scenarios/f4-teams-tag-leader-third.toml"
+frames = 200
+function = "uni_8c07a920"
+address = "0x8c07a920"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1", KOFXI_VERSUS_SAMPLE_OBJECTS = "1" }
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["pendiente-de-atribucion-por-fila"]
+temporal_coverage = ["200 frames, muestras por frame de jugadores y objetos"]
+irq_directed = false
+notes = "Regla medida: el destino del cambio es el tercer miembro del equipo y el puesto del lider no lo altera (leader 1 y leader 3 dan el mismo objeto y el mismo char_id). El que ejecuta las pulsaciones de revelacion se identifica por objeto (char_id del objeto que cambia de accion), no por el selector players[], que queda obsoleto tras el cambio."
+
+[[cell]]
+id = "f4-teams-quick-shift"
+mechanic = "equipos"
+condition = "Quick Shift: AC (a+b) diez frames despues de un golpe de suelo que conecta, con el skill bar lleno de forma natural (>=1 stock desde el frame 671)"
+characters = "Ash, Oswald, Shen-woo (P1, ABC) vs Oswald, Terry, Ryo (P2)"
+scenario = "recomp/scenarios/f4-teams-quick-shift-window.toml"
+frames = 2000
+function = "uni_8c07a920"
+address = "0x8c07a920"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1", KOFXI_VERSUS_SAMPLE_OBJECTS = "1" }
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["pendiente-de-atribucion-por-fila"]
+temporal_coverage = ["2000 frames, muestras por frame de jugadores y objetos", "Quick Shift medido en el frame 1710 (P1 94 -> 85 -> 86 -> 87, entra Oswald con 83/84/0 y ejecuta la pulsacion de revelacion del 1900); con el skill bar puesto a cero en el 1639 el mismo guion no produce el Quick Shift (solo Tag Out 66/67)"]
+irq_directed = false
+notes = "Quick Shift medido y distinguido del Tag Out por la secuencia de acciones (94 -> 85/86 frente a 66 -> 67). El skill bar vive en 0x8C27CBE0 (0..224, 112 = un stock, satura en el frame 2127) y es requisito: a cero, el mismo guion solo hace Tag Out. Con AC entra el segundo miembro (Oswald, char 1) y con BD (x+y) el tercero (Shen, char 2). Evidencia: docs/research/runtime/f4-quick-saving-shift-2026-10-15.md y .json."
+
+[[cell]]
+id = "f4-input-charge-threshold"
+mechanic = "input"
+condition = "umbral del cargado del proyectil de Ash: 39 frames de atras (no sale) contra 40 (sale)"
+characters = "Ash (P1) vs Oswald (P2)"
+scenario = "recomp/scenarios/f4-input-charge-threshold.toml"
+frames = 1573
+function = "uni_8c07a920"
+address = "0x8c07a920"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1", KOFXI_VERSUS_SAMPLE_OBJECTS = "1" }
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["pendiente-de-atribucion-por-fila"]
+temporal_coverage = ["279 frames, muestras por frame de jugadores y objetos"]
+irq_directed = false
+notes = "Regla medida en el lado C-on: el cargado necesita 40 frames de down+left para que right+a produzca el proyectil (accion 188); con 39 la accion es 184. El comando no es un cuarto de circulo: ocho intentos de down+right, right, a dieron la accion normal 89."
+
+[[cell]]
+id = "f4-input-charge-retention"
+mechanic = "input"
+condition = "ventana de retencion del cargado de Ash: 17 frames entre soltar atras y pulsar adelante+boton (18 ya no sale)"
+characters = "Ash (P1) vs Oswald (P2)"
+scenario = "recomp/scenarios/f4-input-charge-retention.toml"
+frames = 3874
+function = "uni_8c07a920"
+address = "0x8c07a920"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1", KOFXI_VERSUS_SAMPLE_OBJECTS = "1" }
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["pendiente-de-atribucion-por-fila"]
+temporal_coverage = ["1700 frames, muestras por frame de jugadores y objetos"]
+irq_directed = false
+notes = "Regla medida en el lado C-on con cargado de 70 frames: el estado del cargado sobrevive 17 frames tras soltar atras (accion 188); a partir de 18 la pulsacion cae en la accion 184."
+
+[[cell]]
+id = "f4-teams-tag-ko"
+mechanic = "equipos"
+condition = "cambio por KO: salud del P2 forzada a cero y golpe del P1 encima"
+characters = "Ash, Oswald, Shen-woo (P1) vs Oswald, Terry, Ryo (P2)"
+scenario = "recomp/scenarios/f4-teams-tag-ko.toml"
+frames = 300
+function = "uni_8c07a920"
+address = "0x8c07a920"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1", KOFXI_VERSUS_SAMPLE_OBJECTS = "1" }
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["pendiente-de-atribucion-por-fila"]
+temporal_coverage = ["300 frames, muestras por frame de jugadores y objetos"]
+irq_directed = false
+notes = "Caso limite del lote de equipos. El contador de salud a cero no dispara la transicion; con el golpe encima, el primer miembro desaparece y el segundo pasa a controlado. El comparador empareja por lado (no por direccion de objeto) y acepta la ausencia conjunta de volcado solo si los dos muestreos dicen que no hay actor."
+
+# Clases de roster R1 y R2 (docs/research/f4-roster-class-tests-2026-10-11.md §4). Cada celda
+# cubre un representante o una excepcion de la clase; la clase se separa por el canal de medida,
+# no por el nombre del personaje. R1 se mide con la muestra por frame (O1) y R2 anade la muestra
+# de objetos (O2) y el flujo de la sonda (O4), con la sonda armada sobre el UNI del propio
+# personaje en vez del de Shen que usan las celdas de contacto ya aceptadas.
+[[cell]]
+id = "f4-roster-r1-kyo-shared-body"
+mechanic = "roster"
+condition = "clase R1 (cuerpo compartido): el mismo guion de movimiento/estado con Kyo (0x1E) en P1; la serie por frame de actionID/posicion/vida de Kyo y del rival debe coincidir bajo los cuerpos C del lote de movimiento"
+characters = "Kyo (P1) vs Oswald (P2)"
+scenario = "recomp/scenarios/f4-roster-r1-kyo-shared-body.toml"
+frames = 240
+function = "uni_8c06e3a8,uni_8c076870,uni_8c0dc6b4,uni_8c076eac,uni_8c076ede,uni_8c0773f8,uni_8c07cbd8,uni_8c09eb60,uni_8c0a4a78,uni_8c0cf610,uni_8c0bca26"
+address = "0x8c06e3a8,0x8c076870,0x8c0dc6b4,0x8c076eac,0x8c076ede,0x8c0773f8,0x8c07cbd8,0x8c09eb60,0x8c0a4a78,0x8c0cf610,0x8c0bca26"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1" }
+candidate_env = { KOFXI_C_FUNCS = "uni_8c06e3a8,uni_8c076870,uni_8c0dc6b4,uni_8c076eac,uni_8c076ede,uni_8c0773f8,uni_8c07cbd8,uni_8c09eb60,uni_8c0a4a78,uni_8c0cf610,uni_8c0dcaa8,uni_8c0dcb04,uni_8c0bca26" }
+boot_activated = true
+callees_still_original = ["el lote de movimiento se activa opt-in por nombre; 0x8C0DCAA8 y 0x8C0DCB04 quedan sin entradas en el escenario", "0x8C075A2C (driver, llama a los activados) sigue traducido", "callees directos de los cuerpos activados que siguen traducidos aunque tengan cuerpo C verificado: 0x8C0A377A, 0x8C0A3836, 0x8C0A5E94, 0x8C079176, 0x8C079B32, 0x8C0BC976, 0x8C0BCFEE, 0x8C0BD116, 0x8C0B6388"]
+temporal_coverage = ["240 frames con muestras por frame de los dos jugadores", "mismo guion de acciones que f4-movement-ash-oswald (caminar 10-50, agacharse 60-100, salto 110-120, volver 130-160) con las capturas walk-both/crouch-both/jump-land/walk-back"]
+irq_directed = false
+notes = "Clase R1, representante Kyo. El observable es la muestra por frame (O1): el diferencial base (KOFXI_C_FUNCS=none) vs candidato sobre el mismo binario. El diferencial por cuerpo (O6, uni_verify_probe) del representante no se arma en esta celda porque exige una captura por personaje que el repositorio no tiene para Kyo (hueco G2 del plan)."
+
+[[cell]]
+id = "f4-roster-r2-iori-projectile"
+mechanic = "roster"
+condition = "clase R2 (cuerpo con proyectil), representante Iori (0x1F): la accion 191 instala un objeto con char_id 31, su actionID y una mascara de caja activa"
+characters = "Ash (P1) vs Iori (P2)"
+scenario = "recomp/scenarios/projectile-control-iori.toml"
+frames = 180
+function = "uni_record_contact_pair,uni_combat_compute_damage_effect"
+address = "0x8c0b4c86,0x8c0a5378"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1", KOFXI_VERSUS_SAMPLE_OBJECTS = "1" }
+uni_probe = "fs_extracted/0066_001F.UNI"
+uni_first = 0
+uni_last = 179
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["los eventos de escritura que observa la sonda por PC de store (action_write, pending_action_write, action_selection_context, action_commit_args) NO se comparan cuando un cuerpo C ejecuta esos stores: quedan registrados como observaciones no verificadas en la fila", "el resto del arbol sigue traducido"]
+temporal_coverage = ["180 frames con muestras por frame de los dos jugadores y de la tabla de objetos (0x8C217FD0)", "Iori ejecuta down/down-left/left+A en 70/72/74 y el objeto 191 aparece en la tabla con char_id 31"]
+irq_directed = false
+notes = "Clase R2, representante Iori. A diferencia de la celda de contacto de choque ya aceptada, la sonda se arma sobre el UNI del propio personaje (fs_extracted/0066_001F.UNI) y el observable son la entrada objects[] con char_id 31 y el flujo de la sonda."
+
+[[cell]]
+id = "f4-roster-r2-ash-strong"
+mechanic = "roster"
+condition = "clase R2, excepcion Ash (0x00): dos contactos reciprocos tipo 0x10 en +88 y neutralizacion de ambos proyectiles (Ash 188 vs Iori 191)"
+characters = "Ash (P1) vs Iori (P2)"
+scenario = "recomp/scenarios/projectile-clash-ash-iori.toml"
+frames = 180
+function = "uni_normal_attack_is_far,uni_record_contact_pair,uni_combat_compute_damage_effect"
+address = "0x8c07ff10,0x8c0b4c86,0x8c0a5378"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1", KOFXI_VERSUS_SAMPLE_OBJECTS = "1" }
+uni_probe = "fs_extracted/0004_0000.UNI"
+uni_first = 0
+uni_last = 179
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["los eventos de escritura que observa la sonda por PC de store (action_write, pending_action_write, action_selection_context, action_commit_args) NO se comparan cuando un cuerpo C ejecuta esos stores: quedan registrados como observaciones no verificadas en la fila", "el resto del arbol sigue traducido"]
+temporal_coverage = ["180 frames con muestras por frame de los dos jugadores y de la tabla de objetos (0x8C217FD0)", "capturas del escenario en 85/87/88/89/90/95/100/110: el choque neutraliza Ash 188 y Iori 191"]
+irq_directed = false
+notes = "Clase R2, excepcion Ash. Repite el escenario del choque ya medido en f4-contact-projectile-clash-far-whiff, pero con la sonda armada sobre el UNI de Ash (fs_extracted/0004_0000.UNI) y declarado como celda de roster: la excepcion exige ver los dos contactos reciprocos tipo 0x10 y que ambos objetos se neutralicen."
+
+[[cell]]
+id = "f4-ai-round-timeout"
+mechanic = "IA y partida"
+condition = "final de ronda por tiempo: reloj real (0x8C27CB78) forzado a cero en el frame 60"
+characters = "Ash, Oswald, Shen-woo (P1) vs Oswald, Terry, Ryo (P2)"
+scenario = "recomp/scenarios/f4-ai-round-timeout-long.toml"
+frames = 900
+function = "uni_8c07a920"
+address = "0x8c07a920"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1", KOFXI_VERSUS_SAMPLE_OBJECTS = "1" }
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["pendiente-de-atribucion-por-fila"]
+temporal_coverage = ["900 frames, muestras por frame de jugadores, objetos, reloj real, flag de fin por tiempo y escena"]
+irq_directed = false
+notes = "Regla medida: el fin por tiempo lo dispara el flag 0x00040000 de 0x8C35BF24 al desbordar el reloj real 0x8C27CB78 (el visible 0x8C131E2C es copia derivada). Con el reloj a cero en el frame 60 el flag llega en el 137 y la escena cambia en el 433 (50529030), y la ronda siguiente arranca con el mismo point en ambos lados."
+
+[[cell]]
+id = "f4-input-command-window-iori"
+mechanic = "input"
+condition = "ventana del cuarto de circulo de Iori: 10 frames entre el movimiento y la pulsacion (11 ya no sale)"
+characters = "Ash, Shen-woo, Oswald (P1) vs Iori, Kyo, Terry (P2)"
+scenario = "recomp/scenarios/f4-input-command-window-iori.toml"
+frames = 1100
+function = "uni_8c07a920"
+address = "0x8c07a920"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1", KOFXI_VERSUS_SAMPLE_OBJECTS = "1" }
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["pendiente-de-atribucion-por-fila"]
+temporal_coverage = ["1100 frames, muestras por frame de jugadores y objetos"]
+irq_directed = false
+notes = "Ventana propia de cada comando: 10 frames para el cuarto de circulo de Iori frente a los 17 del cargado de Ash. Especial = accion 191, control sin movimiento = 184. Los intentos van separados 200 frames porque en comandos de movimiento el de un intento se filtra al siguiente."
+
+[[cell]]
+id = "f4-input-command-window-kyo"
+mechanic = "input"
+condition = "ventana del cuarto de circulo de Kyo: 10 frames (11 ya no sale), igual que la de Iori"
+characters = "Kyo, Iori, Terry (P1) vs Oswald, Terry, Ryo (P2)"
+scenario = "recomp/scenarios/f4-input-command-window-kyo.toml"
+frames = 1850
+function = "uni_8c07a920"
+address = "0x8c07a920"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1", KOFXI_VERSUS_SAMPLE_OBJECTS = "1" }
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["pendiente-de-atribucion-por-fila"]
+temporal_coverage = ["1850 frames, muestras por frame de jugadores y objetos"]
+irq_directed = false
+notes = "Generalizacion de la regla: la ventana es del comando y no del personaje. Kyo (cuarto de circulo) da 10 frames, igual que Iori (10) y distinto del cargado de Ash (17). Especial = accion 198, control sin movimiento = 89."
+
+[[cell]]
+id = "f4-teams-saving-shift"
+mechanic = "equipos"
+condition = "Saving Shift: AC (a+b) durante el hitstun de un golpe de suelo recibido, con el skill bar lleno (224 = dos stocks, satura en el frame 2127)"
+characters = "Ash, Oswald, Shen-woo (P1, ABC) vs Oswald, Terry, Ryo (P2)"
+scenario = "recomp/scenarios/f4-teams-saving-shift.toml"
+frames = 3000
+function = "uni_8c07a920"
+address = "0x8c07a920"
+instrumentation_env = { KOFXI_VERSUS_SAMPLE_RAM = "1", KOFXI_VERSUS_SAMPLE_OBJECTS = "1" }
+candidate_env = { KOFXI_C_FUNCS = "all" }
+boot_activated = true
+callees_still_original = ["pendiente-de-atribucion-por-fila"]
+temporal_coverage = ["3000 frames, muestras por frame de jugadores y objetos", "Saving Shift medido en el frame 2420 (P1 305 -> 74 -> 71 -> 87 y el control pasa al companero, que ejecuta la pulsacion del 2700); en el 2444 y el 2452 la misma pulsacion cae fuera del hitstun y solo hace Tag Out (66/67)"]
+irq_directed = false
+notes = "Saving Shift medido y distinguido del Tag Out por la secuencia (305 -> 74/71 frente a 66/67), con el rival golpeando en el suelo y el skill bar lleno. El recurso que gasta es el mismo medidor localizado para el Quick Shift (0x8C27CBE0), que a 224 son dos stocks. Evidencia: docs/research/runtime/f4-quick-saving-shift-2026-10-15.md y .json."

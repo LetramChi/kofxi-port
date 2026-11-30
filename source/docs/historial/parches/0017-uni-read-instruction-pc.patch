@@ -1,0 +1,61 @@
+--- a/runtime/include/dream/runtime/memory.h
++++ b/runtime/include/dream/runtime/memory.h
+@@ -15,6 +15,28 @@
+ 
+ class Memory {
+ public:
++    // Scoped instruction tag for UNI consumers; never changes the guest CPU context.
++    std::uint32_t read_instruction_pc = 0;
++    struct ReadPcScope {
++        Memory& memory;
++        std::uint32_t previous;
++        ReadPcScope(Memory& m, std::uint32_t pc) : memory(m), previous(m.read_instruction_pc) {
++            m.read_instruction_pc = pc;
++        }
++        ~ReadPcScope() { memory.read_instruction_pc = previous; }
++    };
++    std::uint8_t read8_at(std::uint32_t pc, std::uint32_t addr) {
++        ReadPcScope scope(*this,pc); return read8(addr);
++    }
++    std::uint16_t read16_at(std::uint32_t pc, std::uint32_t addr) {
++        ReadPcScope scope(*this,pc); return read16(addr);
++    }
++    std::uint32_t read32_at(std::uint32_t pc, std::uint32_t addr) {
++        ReadPcScope scope(*this,pc); return read32(addr);
++    }
++    std::uint64_t read64_at(std::uint32_t pc, std::uint32_t addr) {
++        ReadPcScope scope(*this,pc); return read64(addr);
++    }
+     virtual ~Memory() = default;
+     virtual std::uint8_t read8(std::uint32_t addr) = 0;
+     virtual std::uint16_t read16(std::uint32_t addr) = 0;
+--- a/translator/src/emit/emit.cpp
++++ b/translator/src/emit/emit.cpp
+@@ -1225,6 +1225,27 @@
+     }
+ 
+     std::string lower(std::uint32_t pc, const Instr& ins) {
++        auto code = lower_untagged(pc, ins);
++        // KOF XI: exact PCs for observed UNI script/animation/descriptor consumers.
++        // Includes delay-slot lowering; other functions keep their existing accessors.
++        if ((pc >= 0x8c082000u && pc < 0x8c085000u) ||
++            (pc >= 0x8c08e000u && pc < 0x8c091000u) ||
++            (pc >= 0x8c096000u && pc < 0x8c09a000u) ||
++            (pc >= 0x8c0b6000u && pc < 0x8c0b6800u) ||
++            (pc >= 0x8c0bc000u && pc < 0x8c0bd800u)) {
++            for (const auto* width : {"8", "16", "32", "64"}) {
++                const std::string old = std::string("m.read") + width + "(";
++                const std::string replacement = std::string("m.read") + width + "_at(" + hexu(pc) + ", ";
++                std::size_t pos = 0;
++                while ((pos = code.find(old,pos)) != std::string::npos) {
++                    code.replace(pos,old.size(),replacement); pos += replacement.size();
++                }
++            }
++        }
++        return code;
++    }
++
++    std::string lower_untagged(std::uint32_t pc, const Instr& ins) {
+         const unsigned n = ins.n, m = ins.m;
+         const std::int32_t imm = ins.imm;
+         const std::string rn = R(n), rm = R(m), r0 = R(0);

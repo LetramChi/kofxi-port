@@ -1,0 +1,32 @@
+# Early short-hop exploration; observed outcome not yet accepted.
+version = 1
+seed = 1
+duration_frames = 180
+boot_timeout_frames = 12000
+[p1]
+team = ["ash", "shen-woo", "oswald"]
+order = "ABC"
+leader = 1
+[p2]
+team = ["iori", "kyo", "terry"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 0
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 70
+frames = 3
+buttons = ["right", "lp"]
+
+
+[[actions]]
+player = 2
+at = 55
+frames = 1
+buttons = ["up"]

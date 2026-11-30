@@ -1,0 +1,29 @@
+version = 1
+seed = 1
+duration_frames = 200
+boot_timeout_frames = 12000
+
+# Lote de equipos: tercer orden para discriminar la regla del cambio. Con CAB el tercer
+# miembro es Oswald (char_id 1), mientras que en ABC el tercero es Shen-woo (char_id 2):
+# si la regla es 'entra el tercer miembro', aqui debe controlar char_id 1.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "CAB"
+leader = 3
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 20
+frames = 3
+buttons = ["lk", "hk"]
+
+[[actions]]
+player = 1
+at = 100
+frames = 3
+buttons = ["lp"]

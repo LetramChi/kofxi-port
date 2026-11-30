@@ -1,0 +1,164 @@
+Optional ARM7 activity diagnostics, off by default. Counts executed steps and splits their
+memory/register traffic (reads and writes), plus an exact per-instruction PC histogram over
+the 2 MB ARAM (0x80000 words). DREAM_ARM7_DUMP=pc[,pc...] also prints the 4 KB ARAM page
+containing each address the first time that page executes, so a sound driver's own code can
+be read once it has been uploaded. The counters are file-local, so the Arm7 object layout and
+arm7.h do not change. Read-only: no guest state, order, cycles, output or device access
+changes.
+
+--- a/runtime/src/aica/arm7.cpp
++++ b/runtime/src/aica/arm7.cpp
+@@ -2,9 +2,12 @@
+ // register model follow Flycast's core/hw/arm7/arm7.cpp and arm_mem.cpp (GPL-2.0, ADR 1).
+ #include "dream/runtime/aica/arm7.h"
+ 
++#include <algorithm>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
++#include <utility>
++#include <vector>
+ 
+ namespace dream::aica {
+ 
+@@ -34,11 +37,105 @@
+ constexpr BitsSet kBitsSet{};
+ }  // namespace
+ 
+-Arm7::Arm7(ArmBus& bus) noexcept : bus_(bus) {}
++namespace {
++// Diagnostic only, enabled by DREAM_ARM7_STATS. Counts each executed step and the memory and
++// register traffic it produced, plus an exact per-instruction PC histogram over ARAM (2 MB =
++// 0x80000 words). Kept file-local so the Arm7 object layout never changes: a header-visible
++// member would make every translation unit that includes arm7.h disagree with the ones that
++// see the pinned submodule copy.
++bool g_stats_on = false;
++std::uint64_t g_steps = 0, g_reads = 0, g_writes = 0, g_aram_writes = 0, g_reg_writes = 0;
++std::uint64_t g_aram_reads = 0, g_reg_reads = 0;
++std::vector<std::uint32_t> g_pc_counts;
++// DREAM_ARM7_DUMP=pc[,pc...]: dump 1 KB of ARAM around each address the first time that address
++// executes. Read-only; it only exists to read a sound driver's own code once it is uploaded.
++std::vector<std::uint32_t> g_dump_pcs;
++std::vector<bool> g_dump_done;
++bool g_dump_on = false;
++
++void arm7_dump_region(ArmBus& bus, std::uint32_t pc) {
++    const std::uint8_t* a = bus.aram();
++    const std::uint32_t base = pc & ~0xFFFu;
++    std::fprintf(stderr, "arm7 dump: aram %06x..%06x (pc %08x)\n", base, base + 0xFFFu, pc);
++    for (std::uint32_t off = 0; off < 0x1000u; off += 16) {
++        std::fprintf(stderr, "%06x:", base + off);
++        for (std::uint32_t i = 0; i < 16; i += 4) {
++            const std::uint32_t w = static_cast<std::uint32_t>(a[base + off + i]) |
++                                    (static_cast<std::uint32_t>(a[base + off + i + 1]) << 8) |
++                                    (static_cast<std::uint32_t>(a[base + off + i + 2]) << 16) |
++                                    (static_cast<std::uint32_t>(a[base + off + i + 3]) << 24);
++            std::fprintf(stderr, " %08x", w);
++        }
++        std::fprintf(stderr, "\n");
++    }
++}
++
++void arm7_stats_init() {
++    static bool done = false;
++    if (done)
++        return;
++    done = true;
++    const char* v = std::getenv("DREAM_ARM7_STATS");
++    const char* d = std::getenv("DREAM_ARM7_DUMP");
++    if (!d || !*d)
++        d = nullptr;
++    if ((!v || !*v || *v == '0') && !d)
++        return;
++    if (v && *v && *v != '0') {
++        g_pc_counts.assign(0x80000u, 0);
++        g_stats_on = true;
++    }
++    if (d) {
++        const char* p = d;
++        while (*p && g_dump_pcs.size() < 16) {
++            char* end = nullptr;
++            const std::uint32_t pc = static_cast<std::uint32_t>(std::strtoul(p, &end, 16));
++            if (end == p)
++                break;
++            g_dump_pcs.push_back(pc & 0x1FFFFFu);
++            p = end;
++            while (*p == ',' || *p == ' ')
++                ++p;
++        }
++        g_dump_done.assign(g_dump_pcs.size(), false);
++        g_dump_on = true;
++    }
++    if (!g_stats_on && !g_dump_on)
++        return;
++    std::atexit([] {
++        std::fprintf(stderr,
++                     "arm7 stats: steps=%llu reads=%llu (aram=%llu reg=%llu) writes=%llu "
++                     "(aram=%llu reg=%llu)\n",
++                     (unsigned long long)g_steps, (unsigned long long)g_reads,
++                     (unsigned long long)g_aram_reads, (unsigned long long)g_reg_reads,
++                     (unsigned long long)g_writes, (unsigned long long)g_aram_writes,
++                     (unsigned long long)g_reg_writes);
++        std::vector<std::pair<std::uint32_t, std::uint32_t>> top;  // (steps, pc)
++        for (std::size_t i = 0; i < g_pc_counts.size(); ++i)
++            if (g_pc_counts[i])
++                top.push_back({g_pc_counts[i], static_cast<std::uint32_t>(i << 2)});
++        std::sort(top.rbegin(), top.rend());
++        std::fprintf(stderr, "arm7 stats: top pcs (executed steps):");
++        for (std::size_t i = 0; i < top.size() && i < 16; ++i)
++            std::fprintf(stderr, " %08x:%llu", top[i].second,
++                         (unsigned long long)top[i].first);
++        std::fprintf(stderr, "\n");
++    });
++}
++}  // namespace
++
++Arm7::Arm7(ArmBus& bus) noexcept : bus_(bus) { arm7_stats_init(); }
+ 
+ template <typename T>
+ T Arm7::read(std::uint32_t addr) {
+     addr &= 0x00FFFFFFu;
++    if (g_stats_on) {
++        ++g_reads;
++        if (addr < 0x800000u)
++            ++g_aram_reads;
++        else
++            ++g_reg_reads;
++    }
+     if (addr < 0x800000u) {
+         T v;
+         std::memcpy(&v, bus_.aram() + (addr & (kAramMask - (sizeof(T) - 1))), sizeof(T));
+@@ -55,6 +152,13 @@
+ template <typename T>
+ void Arm7::write(std::uint32_t addr, T value) {
+     addr &= 0x00FFFFFFu;
++    if (g_stats_on) {
++        ++g_writes;
++        if (addr < 0x800000u)
++            ++g_aram_writes;
++        else
++            ++g_reg_writes;
++    }
+     if (addr < 0x800000u) {
+         std::memcpy(bus_.aram() + (addr & (kAramMask - (sizeof(T) - 1))), &value, sizeof(T));
+         return;
+@@ -317,6 +421,19 @@
+             std::fprintf(stderr, "arm7 @%08x:", watch.pc);
+             for (int i = 0; i < 15; ++i) std::fprintf(stderr, " r%d=%08x", i, r_[i].I);
+             std::fprintf(stderr, " mode=%02x\n", mode_);
++        }
++        if (g_stats_on) {
++            ++g_pc_counts[(r_[R15_ARM_NEXT].I >> 2) & 0x7FFFFu];
++            ++g_steps;
++        }
++        if (g_dump_on) {
++            const std::uint32_t here = r_[R15_ARM_NEXT].I & 0x1FFFFFu;
++            for (std::size_t i = 0; i < g_dump_pcs.size(); ++i) {
++                if (!g_dump_done[i] && (g_dump_pcs[i] & ~0xFFFu) == (here & ~0xFFFu)) {
++                    g_dump_done[i] = true;
++                    arm7_dump_region(bus_, here);
++                }
++            }
+         }
+         r_[15].I = r_[R15_ARM_NEXT].I + 8;
+         ++instructions;

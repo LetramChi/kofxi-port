@@ -1,0 +1,66 @@
+version = 1
+seed = 1
+duration_frames = 2200
+boot_timeout_frames = 12000
+
+# Lote de equipos / F5: cierre del combate por KO, los tres miembros.
+#
+# Receta medida antes (artifacts/versus/ko-test2/): forzar el contador de salud a cero NO basta, el
+# golpe es lo que dispara la transicion, y al caer entra el siguiente miembro. Aqui se repite el
+# ciclo tres veces, una por miembro del jugador 2, para ver si el tercero cierra el combate y que
+# pantalla sigue.
+#
+# Observables: `scene`, `clock_real` y el `point`/`health` de cada lado por frame.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+# el jugador 1 se acerca una vez y luego golpea en cada ciclo
+[[actions]]
+player = 1
+at = 10
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 75
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 675
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 1275
+frames = 8
+buttons = ["hp"]
+
+[[health]]
+player = 2
+at = 60
+value = 0
+
+[[health]]
+player = 2
+at = 660
+value = 0
+
+[[health]]
+player = 2
+at = 1260
+value = 0
+
+[[captures]]
+at = 1000
+label = "tras-primer-ko"

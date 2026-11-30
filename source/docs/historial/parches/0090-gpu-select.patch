@@ -1,0 +1,96 @@
+diff --git a/render/src/vk/context.cpp b/render/src/vk/context.cpp
+--- a/render/src/vk/context.cpp
++++ b/render/src/vk/context.cpp
+@@ -1,7 +1,11 @@
+ // See context.h.
+ #include "dream/render/vk/context.h"
+ 
++#include <algorithm>
++#include <cctype>
+ #include <cstdio>
++#include <cstdlib>
++#include <string>
+ #include <cstring>
+ #include <vector>
+ 
+@@ -113,6 +117,16 @@
+     vkEnumeratePhysicalDevices(instance_, &count, devices.data());
+ 
+     // Prefer a device that can do per-pixel transparency, then a discrete one.
++    // KOFXI_GPU fuerza la eleccion en equipos con dos GPU: "integrada" (o "integrated"),
++    // "dedicada" (o "discrete"), o parte del nombre del dispositivo (p. ej. "radeon").
++    std::string want;
++    if (const char* e = std::getenv("KOFXI_GPU"); e && *e) {
++        want = e;
++        std::transform(want.begin(), want.end(), want.begin(),
++                       [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
++    }
++    const bool want_integrated = want == "integrada" || want == "integrated";
++    const bool want_discrete = want == "dedicada" || want == "discrete";
+     int best_score = -1;
+     for (VkPhysicalDevice d : devices) {
+         VkPhysicalDeviceProperties props{};
+@@ -126,11 +140,27 @@
+             score += 2;
+         else if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU)
+             score += 1;
++        if (!want.empty()) {
++            std::string name = props.deviceName;
++            std::transform(name.begin(), name.end(), name.begin(),
++                           [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
++            const bool match =
++                want_integrated ? props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
++                : want_discrete ? props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
++                                : name.find(want) != std::string::npos;
++            if (match) score += 100;
++        }
++        std::fprintf(stderr, "vulkan: dispositivo %s (tipo %d, Vulkan %u.%u)\n", props.deviceName,
++                     static_cast<int>(props.deviceType), VK_VERSION_MAJOR(props.apiVersion),
++                     VK_VERSION_MINOR(props.apiVersion));
+         if (score > best_score) {
+             best_score = score;
+             physical_ = d;
+         }
+     }
++    if (!want.empty() && best_score < 100)
++        std::fprintf(stderr, "vulkan: KOFXI_GPU=%s no coincide con ningun dispositivo; se usa el de siempre\n",
++                     want.c_str());
+ 
+     VkPhysicalDeviceProperties props{};
+     vkGetPhysicalDeviceProperties(physical_, &props);
+diff --git a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -285,6 +285,8 @@
+             s.present = value == "immediate" ? 1u : value == "mailbox" ? 2u : 0u;
+         else if (key == "fps")
+             s.show_fps = value == "on";
++        else if (key == "gpu")
++            s.gpu = value == "integrated" ? 1u : value == "dedicated" ? 2u : 0u;
+         else if (key == "volume")
+             s.master_volume = static_cast<unsigned>(std::min(10ul, std::strtoul(value.c_str(), nullptr, 10)));
+         else if (key == "cheat_p1_health")
+@@ -336,6 +338,7 @@
+     out << "present=" << (s.present == 1 ? "immediate" : s.present == 2 ? "mailbox" : "vsync")
+         << '\n';
+     out << "fps=" << (s.show_fps ? "on" : "off") << '\n';
++    out << "gpu=" << (s.gpu == 1 ? "integrated" : s.gpu == 2 ? "dedicated" : "auto") << '\n';
+     out << "volume=" << s.master_volume << '\n';
+     out << "cheat_p1_health=" << (s.cheat_health[0] ? "on" : "off") << '\n';
+     out << "cheat_p2_health=" << (s.cheat_health[1] ? "on" : "off") << '\n';
+@@ -2135,6 +2138,15 @@
+     }
+     if (std::getenv("KOFXI_POINT_TEXTURES")) boot_settings.bilinear = false;
+     apply_cheats_from_settings(boot_settings);
++    // GPU elegida en SYSTEM (equipos con dos GPU). La variable KOFXI_GPU, si existe, gana.
++    if (boot_settings.gpu != 0 && !std::getenv("KOFXI_GPU")) {
++        const char* gpu = boot_settings.gpu == 1 ? "integrada" : "dedicada";
++#ifdef _WIN32
++        _putenv_s("KOFXI_GPU", gpu);
++#else
++        setenv("KOFXI_GPU", gpu, 1);
++#endif
++    }
+     g_master_volume = std::min(boot_settings.master_volume, 10u);
+     // An explicit flag wins over the file: the file is for a player, the flag for a measurement.
+     if (!scale_set)

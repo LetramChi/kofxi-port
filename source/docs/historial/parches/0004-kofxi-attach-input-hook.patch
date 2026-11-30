@@ -1,0 +1,36 @@
+Segundo gancho de KOF XI: kofxi_attach_input() sustituye maple.attach(0, pad) (mandos AW, registros de placa) y --press acepta nombres canonicos (lp/hp/blowback/lk/hk/coin), service y test.
+
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -43,6 +43,9 @@
+ 
+ // KOF XI: defined in recomp/devices/register_devices.cpp (patches/0002).
+ void kofxi_register_devices(dream::System& sys);
++// KOF XI: defined in recomp/devices/register_devices.cpp (patches/0004); replaces maple.attach(0, pad).
++void kofxi_attach_input(dream::System& sys, dream::maple::Bus& maple,
++                        std::unique_ptr<dream::maple::Controller> pad);
+ #ifdef DREAM_WITH_AUDIO
+ #include "dream/audio/sink.h"
+ #endif
+@@ -1552,7 +1555,7 @@
+         card_ptr = card.get();
+         maple.attach_expansion(0, 0, std::move(card));
+     }
+-    maple.attach(0, std::move(pad));
++    kofxi_attach_input(sys, maple, std::move(pad));  // KOF XI: AW pads + board registers
+     sys.memory.map_mmio(dream::maple::Bus::kBase, dream::maple::Bus::kEnd, &maple);
+     // Scripted controller presses (--press start@120,lp@300): each is held for 8 frames.
+     std::vector<std::pair<std::uint64_t, std::uint16_t>> scripted;
+@@ -1565,7 +1568,11 @@
+                       {"up", dream::maple::kUp},     {"down", dream::maple::kDown},
+                       {"left", dream::maple::kLeft}, {"right", dream::maple::kRight},
+                       {"z", dream::maple::kZ},       {"y", dream::maple::kY},
+-                      {"x", dream::maple::kX}};
++                      {"x", dream::maple::kX},       {"lp", dream::maple::kA},
++                      {"hp", dream::maple::kB},      {"blowback", dream::maple::kC},
++                      {"lk", dream::maple::kX},      {"hk", dream::maple::kY},
++                      {"coin", dream::maple::kD},
++                      {"service", 1u << 12},         {"test", 1u << 13}};  // KOF XI: nombres canonicos
+         std::string rest = presses;
+         while (!rest.empty()) {
+             const std::size_t comma = rest.find(',');

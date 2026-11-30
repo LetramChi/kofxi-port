@@ -1,0 +1,65 @@
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -35,6 +35,7 @@
+ #include "dream/runtime/sh4/dmac.h"
+ #include "dream/runtime/sh4/ops.h"
+ #include "dream/runtime/system.h"
++#include "versus.h"
+ #ifdef DREAM_DEV_INTERPRETER
+ #include "dream/runtime/devinterp/interpreter.h"
+ #include "dream/runtime/devinterp/replay.h"
+@@ -51,6 +52,7 @@
+ #endif
+ #ifdef DREAM_WITH_RENDERER
+ #include <thread>
++#include <SDL3/SDL.h>
+
+ #include "dream/render/background.h"
+ #include "dream/render/display_list.h"
+@@ -1609,8 +1611,19 @@
+                     scripted.push_back({frame, n.bit});
+         }
+     }
++    if (kofxi_versus_active()) {
++        auto previous = std::move(pvr.on_render);
++        pvr.on_render = [&, previous](const std::vector<std::uint32_t>& stream) {
++            if (previous) previous(stream);
++            kofxi_versus_capture(sys, stream, pvr.reg_block());
++        };
++    }
+     sys.spg.on_vblank_out = [&] {
+-        if (!scripted.empty()) {
++        if (kofxi_versus_active()) {
++            bool stop = kofxi_versus_tick(sys, pad_ptr->state);
++            if (stop) throw StopRun{"versus scenario ended"};
++        }
++        if (!kofxi_versus_active() && !scripted.empty()) {
+             const std::uint64_t f = sys.spg.frames();
+             std::uint16_t held = 0;
+             for (const auto& [start, bit] : scripted)
+@@ -1681,7 +1694,17 @@
+                 paused_for += std::chrono::steady_clock::now() - paused_at;
+             }
+             // Scripted presses win while they are held, so --press still works with a window open.
+-            if (scripted.empty() || pad_ptr->state.buttons == 0xFFFFu)
++            if (kofxi_versus_active()) {
++                if (kofxi_versus_interactive()) {
++                    dream::maple::ControllerState manual;
++                    live->read_controls(manual);
++                    dream::maple::ControllerState player2;
++                    live->read_controls(player2, 1);
++                    kofxi_versus_manual(manual.buttons, player2.buttons);
++                    if (kofxi_versus_arcade_capture())
++                        kofxi_versus_arcade_controls(manual, player2.buttons);
++                }
++            } else if (scripted.empty() || pad_ptr->state.buttons == 0xFFFFu)
+                 live->read_controls(pad_ptr->state);
+             if (unthrottled)
+                 return;
+@@ -2244,5 +2271,6 @@
+     }
+     if (stop_on_ta && !reached_ta && rc == 0)
+         rc = 1;
++    if (!kofxi_versus_error().empty()) rc = 2;
+     return rc;
+ }

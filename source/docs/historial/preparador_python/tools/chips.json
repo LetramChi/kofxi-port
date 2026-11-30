@@ -1,0 +1,58 @@
+[
+  {
+    "nombre": "ax3201p01.fmem1",
+    "tamano": 8388608,
+    "offset": 0,
+    "sha256": "4131ec97f94f5311f40888342436b8aec59ee98e9359d971cf0f8a4a2543db39",
+    "sha256_dec": "6374d8cf90ff81c6c93475b1a24a27fa1e1be6460ba21337bd4f182de5cc9657"
+  },
+  {
+    "nombre": "ax3201m01.mrom1",
+    "tamano": 33554432,
+    "offset": 33554432,
+    "sha256": "2dffe80f337b51ddc1e7fde402e05415a4f840f1ccf785a293fbb176edcc0c59",
+    "sha256_dec": "b01f6c9aa008857e8ec61d3946e3381f6d061d76f5981b202daff834f531abbc"
+  },
+  {
+    "nombre": "ax3202m01.mrom2",
+    "tamano": 33554432,
+    "offset": 67108864,
+    "sha256": "85c262d9d531f54c8bbd9b22057c0e3cd1a3911ad6b60546021be154344d0f53",
+    "sha256_dec": "e35fa0be1be86bae932d8c97e035e27b9940dd9e7305284666e167d1f1ad7abd"
+  },
+  {
+    "nombre": "ax3203m01.mrom3",
+    "tamano": 33554432,
+    "offset": 100663296,
+    "sha256": "cc3547f1001f87858069ccf4f37ec1909feaf5d29cdc6d645fec57250253120a",
+    "sha256_dec": "a757f2673f36da7ee1b5a9ab5437d4e998b6b4108811df5f7cf958bd29a11696"
+  },
+  {
+    "nombre": "ax3204m01.mrom4",
+    "tamano": 33554432,
+    "offset": 167772160,
+    "sha256": "9359c6af59ae5b0bbecc0d63f37934baa9d1eb29c4cd59792809c571708477b8",
+    "sha256_dec": "0e0d7dd02d1582faf277f9446197b9f748145aec3f783d061d3d65a4e41dc03f"
+  },
+  {
+    "nombre": "ax3205m01.mrom5",
+    "tamano": 33554432,
+    "offset": 201326592,
+    "sha256": "e7c6289c9c0f19dc31479b97a023eb6f2ab51b8201dbb81d619ee64ca4dd8749",
+    "sha256_dec": "aea526fb086e863674908e6a2cc16d61b537f71395f8203ebd5ef210584b698e"
+  },
+  {
+    "nombre": "ax3206m01.mrom6",
+    "tamano": 33554432,
+    "offset": 234881024,
+    "sha256": "dcef894f4de4728bcda786a28af72326d3b619cb804e9643bae055f92a091862",
+    "sha256_dec": "8564eefe87826b31fb5c683daeadca9664f356e9ea21bfd3c2cec34d026d7497"
+  },
+  {
+    "nombre": "ax3207m01.mrom7",
+    "tamano": 33554432,
+    "offset": 301989888,
+    "sha256": "9fdb926d069b7d13b1e82a3e0ea1a11a2000a65c4bb0b2792f3c4e65444be702",
+    "sha256_dec": "12f4d36453fb73acb80bdc9dedf8a7bdb113ec449c8605d50c786ed09e1e1f92"
+  }
+]

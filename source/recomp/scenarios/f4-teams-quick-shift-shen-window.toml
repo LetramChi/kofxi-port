@@ -1,0 +1,40 @@
+version = 1
+seed = 1
+duration_frames = 2200
+boot_timeout_frames = 12000
+
+# Variante BD de la receta AC: Ash -> Shen, con barra acumulada naturalmente.
+# Se verifica la transición real en events.ndjson, no un offset global supuesto.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 1640
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 1700
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 1710
+frames = 3
+buttons = ["lk", "hk"]
+
+[[actions]]
+player = 1
+at = 1900
+frames = 3
+buttons = ["lp"]

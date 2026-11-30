@@ -1,0 +1,23 @@
+version = 1
+seed = 1
+duration_frames = 12000
+boot_timeout_frames = 12000
+
+# Long-running combat for soak measurements: the round clock is held at 99 so the fight does not
+# end on time and the same scene keeps rendering. No actions: this measures the idle combat loop,
+# which is where a leak or an audio underrun would accumulate. It is a diagnostic scenario, not
+# gameplay evidence.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[clock]]
+at = 0
+value = 99
+hold = true

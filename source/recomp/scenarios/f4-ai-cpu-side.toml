@@ -1,0 +1,23 @@
+version = 1
+seed = 1
+duration_frames = 480
+boot_timeout_frames = 12000
+
+# Lote de IA: el jugador 1 no pulsa nada; el jugador 2 pasa a ser CPU en el frame 60 con la orden
+# `cpu`, que pone el bit 0x200 del descriptor (y quita el 0x100) en sus luchadores vivos, los mismos
+# que la tabla 0x217FD0 que recorre el muestreador de objetos. El observable es la accion del
+# jugador 2 por frame: si la IA decide, su `actionID` deja de ser el de reposo y sus `x` cambian sin
+# que nadie pulse. Antes de la intervencion la corrida es el control (P2 quieto).
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[cpu]]
+player = 2
+at = 60

@@ -1,0 +1,110 @@
+KOF XI: oculta triggers y stick analogicos del menu F1.
+
+--- a/render/include/dream/render/input.h
++++ b/render/include/dream/render/input.h
+@@ -47,6 +47,8 @@
+ 
+ // For the UI. Upper case because the overlay font is.
+ const char* pad_control_label(PadControl c);
++// KOF XI: controls that do not appear in the binding screen.
++bool pad_control_menu_visible(PadControl c) noexcept;
+ // For the file. Stable forever once written: changing one silently drops that binding.
+ const char* pad_control_key(PadControl c);
+ bool pad_control_from_key(std::string_view key, PadControl& out);
+--- a/render/src/input.cpp
++++ b/render/src/input.cpp
+@@ -51,6 +51,20 @@
+ 
+ }  // namespace
+ 
++bool pad_control_menu_visible(PadControl c) noexcept {
++    switch (c) {
++        case PadControl::LeftTrigger:
++        case PadControl::RightTrigger:
++        case PadControl::StickUp:
++        case PadControl::StickDown:
++        case PadControl::StickLeft:
++        case PadControl::StickRight:
++            return false;
++        default:
++            return true;
++    }
++}
++
+ const char* pad_control_label(PadControl c) {
+     return kEntries[static_cast<unsigned>(c)].label;
+ }
+@@ -204,6 +218,7 @@
+         o << "\n[" << name << "]\n";
+         for (unsigned i = 0; i < kPadControlCount; ++i) {
+             const auto c = static_cast<PadControl>(i);
++            if (!pad_control_menu_visible(c)) continue;
+             o << pad_control_key(c) << " = " << d[c].text() << "\n";
+         }
+     };
+@@ -276,6 +291,8 @@
+             warn("line " + std::to_string(lineno) + ": unknown control " + key);
+             continue;
+         }
++        if (!pad_control_menu_visible(c))
++            continue;  // legacy analog control; keep the file clean without a warning
+         if (value.empty()) {
+             (*current)[c] = Binding{};  // deliberately unbound
+             continue;
+--- a/render/include/dream/render/input_menu.h
++++ b/render/include/dream/render/input_menu.h
+@@ -60,8 +60,14 @@
+ private:
+     // Rows above the bindings, then one row per control, then the rows below.
+     enum Row : int { kPlayerRow = 0, kDeviceRow, kDeadzoneRow, kRampRow, kFirstBinding };
+-    int row_count() const { return kFirstBinding + static_cast<int>(kPadControlCount) + 2; }
+-    int reset_row() const { return kFirstBinding + static_cast<int>(kPadControlCount); }
++    int binding_count() const {
++        int n = 0;
++        for (unsigned i = 0; i < kPadControlCount; ++i)
++            if (pad_control_menu_visible(static_cast<PadControl>(i))) ++n;
++        return n;
++    }
++    int row_count() const { return kFirstBinding + binding_count() + 2; }
++    int reset_row() const { return kFirstBinding + binding_count(); }
+     int close_row() const { return reset_row() + 1; }
+     bool on_binding(int row, PadControl& out) const;
+ 
+--- a/render/src/input_menu.cpp
++++ b/render/src/input_menu.cpp
+@@ -31,8 +31,16 @@
+ bool InputMenu::on_binding(int row, PadControl& out) const {
+     if (row < kFirstBinding || row >= reset_row())
+         return false;
+-    out = static_cast<PadControl>(row - kFirstBinding);
+-    return true;
++    int n = row - kFirstBinding;
++    for (unsigned i = 0; i < kPadControlCount; ++i) {
++        const auto c = static_cast<PadControl>(i);
++        if (!pad_control_menu_visible(c)) continue;
++        if (n-- == 0) {
++            out = c;
++            return true;
++        }
++    }
++    return false;
+ }
+ 
+ void InputMenu::move(int delta) {
+@@ -179,11 +187,13 @@
+     fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
+     y += static_cast<int>(s) * 3;
+ 
++    int binding_row = kFirstBinding;
+     for (unsigned i = 0; i < kPadControlCount; ++i) {
+         const auto c = static_cast<PadControl>(i);
+-        const int index = kFirstBinding + static_cast<int>(i);
+-        const bool waiting = awaiting_ && index == row_;
+-        row(index, pad_control_label(c), waiting ? "PRESS ANY INPUT" : editing()[c].label());
++        if (!pad_control_menu_visible(c)) continue;
++        const bool waiting = awaiting_ && binding_row == row_;
++        row(binding_row, pad_control_label(c), waiting ? "PRESS ANY INPUT" : editing()[c].label());
++        ++binding_row;
+     }
+ 
+     y += static_cast<int>(s) * 2;

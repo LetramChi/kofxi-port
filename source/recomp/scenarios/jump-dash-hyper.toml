@@ -1,0 +1,45 @@
+# Dash 6,6 y 9 tocado 3F durante el estado 30: sale hyper hop F (18), altura 84.
+version = 1
+seed = 1
+duration_frames = 240
+boot_timeout_frames = 40000
+
+[p1]
+team = ["ash", "gato", "ryo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["terry", "kim", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 84
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 87
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 90
+frames = 10
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 100
+frames = 3
+buttons = ["right", "up"]
+
+[[actions]]
+player = 1
+at = 103
+frames = 57
+buttons = ["right"]

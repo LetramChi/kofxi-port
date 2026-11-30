@@ -1,0 +1,28 @@
+# Known broken relative links in historical docs. May only shrink.
+# Regenerate with: python3 tests/test_doc_links.py --write-baseline
+docs/architecture/formats/lz-pvp.md -> analisis_PAL.md
+docs/architecture/formats/uni-animations.md -> ../research/animation/sec10-segmentacion-parser-vs-runtime-2026-10-19.md
+docs/decomp/kofxi/progress.md -> actor
+docs/plans/plan_dream_recomp.md -> ../../../dream-recomp
+docs/research/2026-09-29-fase2-placa-io.md -> ../../specs/botones.md
+docs/research/animation/critical-analysis.md -> formato_UNI_animaciones.md
+docs/research/animation/runtime-animation-discovery.md -> formato_UNI_animaciones.md
+docs/research/f4-roster-class-tests-2026-10-11.md -> ../runtime/ord01-cierre-point-2026-10-19.md
+docs/research/rom/kofxi-rom.md -> ../core/archive/archive.cpp
+docs/research/rom/kofxi-rom.md -> ../core/archive/archive.h
+docs/research/rom/kofxi-rom.md -> ../core/hw/naomi/awcartridge.cpp
+docs/research/rom/kofxi-rom.md -> ../core/hw/naomi/awcartridge.h
+docs/research/rom/kofxi-rom.md -> ../core/hw/naomi/naomi_cart.cpp
+docs/research/rom/kofxi-rom.md -> ../core/hw/naomi/naomi_cart.h
+docs/research/rom/kofxi-rom.md -> ../core/hw/naomi/naomi_roms.cpp
+docs/research/rom/kofxi-rom.md -> ../core/hw/naomi/naomi_roms.h
+docs/research/rom/kofxi-rom.md -> ../core/hw/naomi/naomi_roms_input.h
+docs/research/runtime/a029-0c3b34-0c6338-integration-2026-10-25.md -> ../../artifacts/a029-0824b8-replay-comparison-01.json
+docs/research/runtime/a029-0c3b34-0c6338-integration-2026-10-25.md -> ../../artifacts/a029-0824b8-replay-comparison-02.json
+docs/research/runtime/f4-input-command-classes-2026-10-11.md -> actor
+docs/research/runtime/f4-teams-action66-candidate-2026-10-11.md -> actor
+docs/research/runtime/f4-teams-bodies-2026-10-11.md -> actor
+docs/research/runtime/f7-windows-msvc-2026-10-18.md -> ../research/runtime/estudio-orden-readiness-2026-10-18.md
+docs/research/runtime/inventario-clases-unit-vs-manifest-2026-11-13.md -> ../../decomp/CONVENTIONS.md#niveles-de-aceptación-t1t3
+docs/research/runtime/r01-input-selector-2026-11-12.md -> actor
+docs/research/runtime/universal-actions-headless-2026-11-12.md -> actor

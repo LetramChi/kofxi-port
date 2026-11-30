@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>KOF XI Sprite Viewer</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<div class="app-header">
+    <h1>KOF XI Sprite Viewer</h1>
+    <div class="controls">
+        <label>Character:</label>
+        <select id="charSelect"></select>
+        <label>Palette:</label>
+        <label style="font-size:12px;cursor:pointer"><input type="checkbox" id="palAuto" checked> Auto</label>
+        <input type="number" id="palInput" value="0" min="0" max="191" disabled>
+        <label>Scale:</label>
+        <input type="number" id="scaleInput" value="3" min="1" max="8">
+        <label>View:</label>
+        <select id="viewMode">
+            <option value="single">Single Sprite</option>
+            <option value="sheet" selected>Sheet</option>
+        </select>
+    </div>
+</div>
+
+<div class="main-layout">
+    <div class="sidebar" id="sidebar">
+        <h3>Palette</h3>
+        <div class="palette-strip" id="palStrip"></div>
+        <h3 id="tdHeader">Tile Descriptors</h3>
+        <ul class="td-list" id="tdList"></ul>
+    </div>
+    <div class="content" id="content">
+        <div class="loading">Select a character to begin</div>
+    </div>
+</div>
+<div id="status-bar"></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

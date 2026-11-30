@@ -1,0 +1,35 @@
+version = 1
+seed = 1
+duration_frames = 480
+boot_timeout_frames = 12000
+
+# Control acción-vs-lado del estudio del selector (17-Oct-2026).
+# P1 humano ejecuta el cargado de Ash (down+left 60 frames, luego right+a),
+# que es la ruta medida de la acción 188; P2 es CPU desde el frame 60.
+# Si el humano gana por el candidato 4 en vez del 12, el candidato sigue a la
+# acción y no al lado. No es una celda de aceptación de F4.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[cpu]]
+player = 2
+at = 60
+
+[[actions]]
+player = 1
+at = 120
+frames = 60
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 180
+frames = 3
+buttons = ["right", "lp"]

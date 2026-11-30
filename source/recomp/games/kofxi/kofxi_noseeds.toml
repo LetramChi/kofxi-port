@@ -1,0 +1,14 @@
+[game]
+id = "kofxi"
+title = "The King of Fighters XI (Atomiswave)"
+region = "JP"
+
+[binary]
+path = "extracted/kofxi_payload.bin"   # ax3201p01.fmem1.dec file+0x100, length 0x122820
+load_address = 0x8C010000
+link_address = 0x8C010000
+entry = 0x8C010000
+
+
+[functions]
+exclude = [0x8c0a9d9c]   # emitter hangs on this function; see spike report

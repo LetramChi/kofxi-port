@@ -1,0 +1,35 @@
+version = 1
+seed = 1
+duration_frames = 360
+boot_timeout_frames = 12000
+[p1]
+team = ["duck-king", "athena", "oswald"]
+order = "ABC"
+leader = 1
+[p2]
+team = ["kula", "athena", "oswald"]
+order = "ABC"
+leader = 1
+[[actions]]
+player = 1
+at = 20
+frames = 52
+buttons = ["right"]
+[[resource_controls]]
+player = 1
+at = 150
+first = 206
+second = 0
+address = 0x8C197210
+[[captures]]
+at = 140
+label = "before"
+[[captures]]
+at = 180
+label = "transition"
+[[captures]]
+at = 240
+label = "after"
+[[captures]]
+at = 330
+label = "end"

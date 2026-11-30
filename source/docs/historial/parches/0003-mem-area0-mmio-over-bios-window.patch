@@ -1,0 +1,22 @@
+Los manejadores MMIO mapeados sobre la ventana de la BIOS (area 0, 0x0..0x1FFFF) pasan por delante de los bytes planos: flash AMD de la BIOS Atomiswave (recomp/devices/aw_flash.*).
+
+--- a/runtime/src/mem/dc_memory.cpp
++++ b/runtime/src/mem/dc_memory.cpp
+@@ -127,6 +127,17 @@
+     switch (phys >> 26) {
+         case 0: {  // area 0: ROM, flash, registers, sound RAM
+             const std::uint32_t off = phys & 0x03FFFFFFu;
++            // KOF XI: a device mapped with map_mmio() over the boot ROM window (the Atomiswave
++            // BIOS flash, 0x00000000..0x0001FFFF) takes precedence over the plain bytes.
++            if (off < 0x00020000u && !phys_mmio_.empty())
++                if (MmioHandler* h = find(phys_mmio_, off)) {
++                    t.kind = Target::kMmio;
++                    if (on_device_access)
++                        on_device_access();
++                    t.mmio = h;
++                    t.mmio_addr = off;
++                    return t;
++                }
+             if (off < 0x00200000u) {
+                 t.kind = Target::kBytes;
+                 t.bytes = bios_.get() + off;

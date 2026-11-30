@@ -1,0 +1,74 @@
+version = 1
+seed = 1
+duration_frames = 180
+boot_timeout_frames = 12000
+[p1]
+team = ["ash", "shen-woo", "oswald"]
+order = "ABC"
+leader = 1
+[p2]
+team = ["iori", "kyo", "terry"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 0
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 70
+frames = 3
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 2
+at = 70
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 72
+frames = 2
+buttons = ["down", "left"]
+
+[[actions]]
+player = 2
+at = 74
+frames = 3
+buttons = ["left", "lp"]
+
+[[captures]]
+at = 85
+label = "contact-85"
+
+[[captures]]
+at = 90
+label = "contact-90"
+
+[[captures]]
+at = 95
+label = "contact-95"
+
+[[captures]]
+at = 100
+label = "contact-100"
+
+[[captures]]
+at = 110
+label = "contact-110"
+
+[[captures]]
+at = 87
+label = "contact-87"
+
+[[captures]]
+at = 88
+label = "contact-88"
+
+[[captures]]
+at = 89
+label = "contact-89"

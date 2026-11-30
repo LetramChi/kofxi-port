@@ -1,0 +1,79 @@
+diff -ruN a/runtime/src/aica/arm7.cpp b/runtime/src/aica/arm7.cpp
+--- a/runtime/src/aica/arm7.cpp	2026-11-26 17:16:01.783006860 -0300
++++ b/runtime/src/aica/arm7.cpp	2026-11-26 17:16:01.777579045 -0300
+@@ -116,7 +116,7 @@
+                 top.push_back({g_pc_counts[i], static_cast<std::uint32_t>(i << 2)});
+         std::sort(top.rbegin(), top.rend());
+         std::fprintf(stderr, "arm7 stats: top pcs (executed steps):");
+-        for (std::size_t i = 0; i < top.size() && i < 16; ++i)
++        for (std::size_t i = 0; i < top.size() && i < 64; ++i)
+             std::fprintf(stderr, " %08x:%llu", top[i].second,
+                          (unsigned long long)top[i].first);
+         std::fprintf(stderr, "\n");
+diff -ruN a/runtime/src/aica/mixer.cpp b/runtime/src/aica/mixer.cpp
+--- a/runtime/src/aica/mixer.cpp	2026-11-26 17:13:56.713533311 -0300
++++ b/runtime/src/aica/mixer.cpp	2026-11-26 17:13:56.743806114 -0300
+@@ -1109,6 +1109,10 @@
+         st.MDEC_CT = st.RBL + 1;
+ }
+ 
++// Rollback: mientras se re-simulan cuadros (y en la prueba KOFXI_DSP_OFF) el DSP de efectos no
++// corre. Su salida solo llega al sonido, y lo re-simulado no se escucha.
++bool g_mixer_skip_dsp = false;
++
+ void Mixer::sample(std::int16_t& left, std::int16_t& right) {
+     ++samples;
+     const bool st = g_mix_stats_on;
+@@ -1125,9 +1129,10 @@
+     const DspOutVol* out_vol = reinterpret_cast<const DspOutVol*>(regs_ + 0x2000);
+     // CDDA (EXTS) is not modelled: silence on both inputs.
+     dsp->EXTS[0] = dsp->EXTS[1] = 0;
+-    dsp_step();
++    if (!g_mixer_skip_dsp)
++        dsp_step();
+     const MixClock::time_point t2 = st ? MixClock::now() : MixClock::time_point{};
+-    if (!dsp_.stopped)
++    if (!dsp_.stopped && !g_mixer_skip_dsp)
+         for (int i = 0; i < 16; i++)
+             volume_pan(static_cast<s16>(dsp->EFREG[i]), out_vol[i].EFSDL, out_vol[i].EFPAN, mixl,
+                        mixr);
+diff -ruN a/runtime/src/sh4/abi_bare.cpp b/runtime/src/sh4/abi_bare.cpp
+--- a/runtime/src/sh4/abi_bare.cpp	2026-11-26 17:13:56.716986197 -0300
++++ b/runtime/src/sh4/abi_bare.cpp	2026-11-26 17:13:56.744372149 -0300
+@@ -1,5 +1,6 @@
+ // Harness implementation of the emitted-code ABI: a function table, direct calls, and hard
+ // failures for anything that needs the real runtime (exceptions, interrupts, untranslated code).
++#include <chrono>
+ #include <algorithm>
+ #include <cstdio>
+ #include <stdexcept>
+@@ -311,7 +312,16 @@
+ }
+ }  // namespace
+ 
++// Medicion (ronda 9): cuantas veces el codigo traducido sale con una excepcion (cambio de tarea del
++// juego) y cuanto tarda Windows en llevarla hasta run_guest.
++std::uint64_t g_nonlocal_count = 0, g_nonlocal_ns = 0;
++namespace {
++std::chrono::steady_clock::time_point g_nonlocal_t0{};
++}
++
+ void nonlocal_return(Ctx& c, ::dream::Memory&, std::uint32_t pc) {
++    ++g_nonlocal_count;
++    g_nonlocal_t0 = std::chrono::steady_clock::now();
+     if (trace_nonlocal())
+         std::fprintf(stderr, "nonlocal: rts from pc 0x%08x to 0x%08x (r15 0x%08x)\n", c.pc, pc,
+                      c.r[15]);
+@@ -379,6 +389,12 @@
+                     c.pr);
+             pc = c.pr;
+         } catch (const NonLocalReturn& n) {
++            if (g_nonlocal_t0 != std::chrono::steady_clock::time_point{}) {
++                g_nonlocal_ns += static_cast<std::uint64_t>(
++                    std::chrono::duration_cast<std::chrono::nanoseconds>(
++                        std::chrono::steady_clock::now() - g_nonlocal_t0).count());
++                g_nonlocal_t0 = {};
++            }
+             if (n.pc == stop_pr)
+                 return;
+             pc = n.pc;

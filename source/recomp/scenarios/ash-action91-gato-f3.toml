@@ -1,0 +1,38 @@
+version = 1
+seed = 1
+duration_frames = 180
+boot_timeout_frames = 12000
+
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["gato", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+# The observed run selected actionID 91; retain the button-to-action result in
+# the logs instead of assuming which attack a control label should select.
+[[actions]]
+player = 1
+at = 10
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 75
+frames = 8
+buttons = ["lk"]
+
+[[actions]]
+player = 2
+at = 74
+frames = 28
+buttons = ["left"]
+
+[[captures]]
+at = 90
+label = "ash-contact-candidate"

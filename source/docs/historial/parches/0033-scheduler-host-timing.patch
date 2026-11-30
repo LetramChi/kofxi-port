@@ -1,0 +1,80 @@
+Optional host scheduler timing. Event scopes are inclusive and may overlap on reentry.
+No guest deadlines or callback order are changed.
+
+--- a/runtime/src/sched/scheduler.cpp
++++ b/runtime/src/sched/scheduler.cpp
+@@ -1,10 +1,66 @@
+ #include "dream/runtime/sched/scheduler.h"
+ 
+ #include <utility>
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++#include <memory>
+ 
+ namespace dream::sched {
++namespace {
++struct HostEventTiming {
++    std::string name;
++    std::uint64_t calls = 0, ns = 0;
++    explicit HostEventTiming(std::string label) : name(std::move(label)) {}
++};
++struct HostSchedulerTiming {
++    bool enabled = std::getenv("DREAM_HOST_PROFILE") != nullptr;
++    unsigned depth = 0;
++    HostEventTiming outer{"advance_outermost"};
++    std::vector<std::shared_ptr<HostEventTiming>> events;
++    ~HostSchedulerTiming() {
++        if (!enabled) return;
++        auto print = [](const HostEventTiming& value) {
++            std::printf("host scheduler timing: %s calls=%llu ms=%.3f\n",
++                value.name.c_str(), static_cast<unsigned long long>(value.calls), value.ns / 1e6);
++        };
++        print(outer);
++        for (const auto& event : events) print(*event);
++    }
++};
++HostSchedulerTiming host_timing;
++struct HostEventScope {
++    HostEventTiming* timing;
++    std::chrono::steady_clock::time_point start;
++    explicit HostEventScope(HostEventTiming* value) : timing(value) {
++        if (timing) start = std::chrono::steady_clock::now();
++    }
++    ~HostEventScope() {
++        if (!timing) return;
++        timing->ns += static_cast<std::uint64_t>(
++            std::chrono::duration_cast<std::chrono::nanoseconds>(
++                std::chrono::steady_clock::now() - start).count());
++        ++timing->calls;
++    }
++};
++struct HostAdvanceScope {
++    bool enabled;
++    HostEventScope scope;
++    HostAdvanceScope() : enabled(host_timing.enabled),
++        scope(enabled && host_timing.depth++ == 0 ? &host_timing.outer : nullptr) {}
++    ~HostAdvanceScope() { if (enabled) --host_timing.depth; }
++};
++} // namespace
+ 
+ int Scheduler::add(std::string name, Callback cb) {
++    if (host_timing.enabled) {
++        auto timing = std::make_shared<HostEventTiming>(name);
++        host_timing.events.push_back(timing);
++        cb = [callback = std::move(cb), timing](std::uint64_t now, std::uint64_t late) {
++            HostEventScope scope(timing.get());
++            callback(now, late);
++        };
++    }
+     events_.push_back(Event{std::move(name), std::move(cb), kNever});
+     return static_cast<int>(events_.size() - 1);
+ }
+@@ -23,6 +79,7 @@
+ }
+ 
+ void Scheduler::advance_to(std::uint64_t target) {
++    HostAdvanceScope host_scope;
+     for (;;) {
+         std::size_t idx = events_.size();
+         std::uint64_t best = kNever;

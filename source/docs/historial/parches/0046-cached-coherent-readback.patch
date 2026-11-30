@@ -1,0 +1,82 @@
+--- a/render/src/vk/resources.cpp
++++ b/render/src/vk/resources.cpp
+@@ -2,6 +2,8 @@
+ #include "dream/render/vk/resources.h"
+ 
+ #include <cstring>
++#include <cstdio>
++#include <cstdlib>
+ 
+ #include "dream/render/vk/context.h"
+ 
+@@ -40,9 +42,29 @@
+ 
+     VkMemoryRequirements req{};
+     vkGetBufferMemoryRequirements(device_, buffer_, &req);
+-    const std::uint32_t type = find_memory_type(
++    const auto original_type = find_memory_type(
+         ctx.physical_device(), req.memoryTypeBits,
+         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
++    std::uint32_t type = original_type;
++    if (usage & VK_BUFFER_USAGE_TRANSFER_DST_BIT) {
++        // GPU readback is read by the CPU. Upload-friendly uncached mappings
++        // can make that read very slow; prefer cached AND coherent memory.
++        // Keep the original coherent choice when the combination is unavailable.
++        const auto cached_type = find_memory_type(
++            ctx.physical_device(), req.memoryTypeBits,
++            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
++                VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
++        if (cached_type != UINT32_MAX) type = cached_type;
++        if (type != UINT32_MAX && std::getenv("DREAM_PRESENT_PROFILE")) {
++            VkPhysicalDeviceMemoryProperties properties{};
++            vkGetPhysicalDeviceMemoryProperties(ctx.physical_device(), &properties);
++            std::printf("readback memory: original type %u flags 0x%x, selected type %u flags 0x%x, bytes %llu\n",
++                        original_type,
++                        original_type == UINT32_MAX ? 0u : properties.memoryTypes[original_type].propertyFlags,
++                        type, properties.memoryTypes[type].propertyFlags,
++                        static_cast<unsigned long long>(req.size));
++        }
++    }
+     if (type == UINT32_MAX) {
+         destroy();
+         return false;
+--- a/render/src/vk/offscreen.cpp
++++ b/render/src/vk/offscreen.cpp
+@@ -230,6 +230,17 @@
+     copy.imageExtent = {extent_.width, extent_.height, 1};
+     vkCmdCopyImageToBuffer(cmd_, colour_.image(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                            readback_.handle(), 1, &copy);
++    VkBufferMemoryBarrier to_host{};
++    to_host.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
++    to_host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
++    to_host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
++    to_host.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++    to_host.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++    to_host.buffer = readback_.handle();
++    to_host.offset = 0;
++    to_host.size = VK_WHOLE_SIZE;
++    vkCmdPipelineBarrier(cmd_, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0,
++                         0, nullptr, 1, &to_host, 0, nullptr);
+     if (vkEndCommandBuffer(cmd_) != VK_SUCCESS) {
+         error_ = "vkEndCommandBuffer failed";
+         return false;
+--- a/render/src/vk/window.cpp
++++ b/render/src/vk/window.cpp
+@@ -669,6 +669,17 @@
+     vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging.handle(), 1,
+                            &copy);
+ 
++    VkBufferMemoryBarrier to_host{};
++    to_host.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
++    to_host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
++    to_host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
++    to_host.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++    to_host.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++    to_host.buffer = staging.handle();
++    to_host.offset = 0;
++    to_host.size = VK_WHOLE_SIZE;
++    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0,
++                         0, nullptr, 1, &to_host, 0, nullptr);
+     VkImageMemoryBarrier back = to_src;
+     back.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+     back.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;

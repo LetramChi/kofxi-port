@@ -1,0 +1,22 @@
+--- a/render/src/vk/texture_cache.cpp
++++ b/render/src/vk/texture_cache.cpp
+@@ -107,11 +107,15 @@
+     if (changed.empty())
+         return;
+     std::vector<std::uint64_t> doomed;
+     for (const auto& [key, e] : entries_) {
+-        // size_bytes() is an approximation for mip/stride layouts. Invalidate those
+-        // conservatively, and retry failed entries instead of retaining failed uploads.
+-        bool dirty = !e.set || e.info.mipmapped || e.info.stride;
+-        const std::size_t lo = e.info.address, hi = lo + e.info.size_bytes();
++        // Retire an entry only when changed bytes overlap the data this decoder reads. The size
++        // includes a mip chain, and stride width is reflected in the TextureInfo used to decode.
++        // Failed decodes with a known size are retried when their own source bytes change.
++        const std::size_t bytes = e.info.size_bytes();
++        if (!bytes)
++            continue;
++        bool dirty = false;
++        const std::size_t lo = e.info.address, hi = lo + bytes;
+         for (const auto& [begin, end] : changed)
+             dirty = dirty || (lo < end && begin < hi);
+         if (dirty)

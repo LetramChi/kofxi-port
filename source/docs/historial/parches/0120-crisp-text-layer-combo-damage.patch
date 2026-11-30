@@ -1,0 +1,486 @@
+diff -ruN a/render/include/dream/render/input_menu.h b/render/include/dream/render/input_menu.h
+--- a/render/include/dream/render/input_menu.h	2026-11-29 22:56:25.160790875 -0300
++++ b/render/include/dream/render/input_menu.h	2026-11-29 22:57:34.657311736 -0300
+@@ -149,6 +149,7 @@
+     bool net_show_names = true;   // F7
+     bool net_show_score = true;
+     bool net_full_stats = false;  // segunda linea: variacion del ping y rollback
++    bool combo_damage = true;     // dano del combo bajo HIT COMBO (fase 10.3), sin red y en red
+ };
+ 
+ // Partida encontrada en la red local (boot_main la busca mientras NETPLAY esta abierto en JOIN).
+@@ -274,7 +275,8 @@
+         kOvlNamesRow,
+         kOvlScoreRow,
+         kOvlStatsRow,
+-        kOvlFullRow
++        kOvlFullRow,
++        kOvlComboRow
+     };
+ 
+     // Las filas visibles dependen de la página; row_ es el índice dentro de esa lista.
+diff -ruN a/render/include/dream/render/overlay.h b/render/include/dream/render/overlay.h
+--- a/render/include/dream/render/overlay.h	2026-11-29 22:56:25.200365264 -0300
++++ b/render/include/dream/render/overlay.h	2026-11-29 22:56:52.130613505 -0300
+@@ -39,4 +39,16 @@
+ void draw_text(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height, int x, int y,
+                std::string_view text, const TextStyle& style = {});
+ 
++// Capa de texto nitido (KOF XI, fase 10.3). Entre begin_layer() y end_layer(), fill_rect() y
++// draw_text() no tocan el buffer que reciben: dibujan en `layer`, una imagen RGBA premultiplicada de
++// layer_w x layer_h (la resolucion a la que la ventana muestra el cuadro), convirtiendo las
++// coordenadas del cuadro (frame_w x frame_h, las que siguen usando los menus) a las de la capa. Cada
++// pixel de la fuente queda como un bloque entero de la capa, asi que el texto se ve nitido a cualquier
++// tamano de ventana y no lo suaviza el filtro de la imagen. Con layer == nullptr no se dibuja nada:
++// solo se calcula la huella de lo que se dibujaria, para no volver a dibujar ni subir a la GPU una
++// capa que no cambio. end_layer() devuelve esa huella.
++void begin_layer(std::uint32_t* layer, unsigned layer_w, unsigned layer_h, unsigned frame_w,
++                 unsigned frame_h);
++std::uint64_t end_layer();
++
+ }  // namespace dream::render
+diff -ruN a/render/include/dream/render/vk/present.h b/render/include/dream/render/vk/present.h
+--- a/render/include/dream/render/vk/present.h	2026-11-29 22:56:25.150544522 -0300
++++ b/render/include/dream/render/vk/present.h	2026-11-29 22:57:09.944031455 -0300
+@@ -60,6 +60,14 @@
+     // SHARP+ (KOF XI, fase 10.3): whole-number magnification with only the remainder smoothed. Needs
+     // the linear sampler, so set_smooth(true) goes with it.
+     bool sharp_plus = false;
++    // Capa de texto nitido (KOF XI, fase 10.3). Select before create(): the image is premultiplied
++    // RGBA blended over the frame, drawn pixel for pixel with draw_layer().
++    bool layer = false;
++    // Size of the layer for a frame of w x h shown in `target`: the drawn area, with the same parity
++    // as the window on each axis so the centred quad starts on a whole pixel.
++    static VkExtent2D layer_extent(VkExtent2D target, std::uint32_t w, std::uint32_t h);
++    // Draws the uploaded layer centred in `target` at exactly its own size.
++    bool draw_layer(VkCommandBuffer cmd, VkExtent2D target);
+ #ifdef KOFXI_WINDOWS_UI
+     // Select before create(). Artwork is a separate premultiplied layer over the final frame.
+     bool artwork = false;
+diff -ruN a/render/shaders/present.frag b/render/shaders/present.frag
+--- a/render/shaders/present.frag	2026-11-29 22:56:25.193505160 -0300
++++ b/render/shaders/present.frag	2026-11-29 22:57:09.943472665 -0300
+@@ -18,7 +18,7 @@
+     vec2 offset;
+     vec2 texel;  // one source texel in texture coordinates
+     vec2 taps;   // source texels covered per output pixel, per axis; 1 when magnifying
+-    vec2 mode;   // x: 1 = SHARP+ (KOF XI, fase 10.3), 0 = the sampler's own filter
++    vec2 mode;   // x: 1 = SHARP+, 2 = capa de texto (KOF XI, fase 10.3), 0 = the sampler's own filter
+ } push;
+ 
+ layout(location = 0) in vec2 v_uv;
+@@ -29,6 +29,11 @@
+ const int kMaxTaps = 4;
+ 
+ void main() {
++    if (push.mode.x > 1.5) {
++        // Capa de texto nitido (KOF XI, fase 10.3): ya premultiplicada y a la resolucion del dibujo.
++        colour = texture(image, v_uv);
++        return;
++    }
+     // Rounded up, not truncated. A footprint of 2.67 texels wants three taps; taking two leaves a
+     // third of it unsampled, which is the aliasing this exists to remove. The small bias keeps a
+     // 1:1 image on the single-tap path, where any averaging would only blur it -- without it a
+diff -ruN a/render/src/input_menu.cpp b/render/src/input_menu.cpp
+--- a/render/src/input_menu.cpp	2026-11-29 22:56:25.168944458 -0300
++++ b/render/src/input_menu.cpp	2026-11-29 22:57:39.145577111 -0300
+@@ -245,7 +245,7 @@
+         return {kResumeRow, kSystemRow, kControllersRow, kCheatsRow, kNetplayRow, kResetRow, kExitRow};
+     }
+     if (page_ == kPadTestPage) return {};
+-    if (page_ == kOverlayPage) return {kOvlNamesRow, kOvlScoreRow, kOvlStatsRow, kOvlFullRow, kCloseRow};
++    if (page_ == kOverlayPage) return {kOvlNamesRow, kOvlScoreRow, kOvlStatsRow, kOvlFullRow, kOvlComboRow, kCloseRow};
+     if (page_ == kNetplayPage) {
+         // TEST CONTROLLER tambien mientras se espera al rival y durante la partida (fase 9.4). OVERLAY
+         // en todo momento (fase 9.4b).
+@@ -435,6 +435,7 @@
+         case kOvlScoreRow: settings_.net_show_score = !settings_.net_show_score; dirty_ = true; return Action::Changed;
+         case kOvlStatsRow: settings_.show_fps = !settings_.show_fps; dirty_ = true; return Action::Changed;
+         case kOvlFullRow: settings_.net_full_stats = !settings_.net_full_stats; dirty_ = true; return Action::Changed;
++        case kOvlComboRow: settings_.combo_damage = !settings_.combo_damage; dirty_ = true; return Action::Changed;
+         case kNetModeRow:
+             settings_.net_host = !settings_.net_host;
+             row_ = 0;
+@@ -591,7 +592,8 @@
+         row_ = 0;
+         return Action::None;
+     }
+-    if (id == kOvlNamesRow || id == kOvlScoreRow || id == kOvlStatsRow || id == kOvlFullRow) return adjust(1);
++    if (id == kOvlNamesRow || id == kOvlScoreRow || id == kOvlStatsRow || id == kOvlFullRow || id == kOvlComboRow)
++        return adjust(1);
+     if (id == kNetPadTestRow) {
+         page_ = kPadTestPage;
+         pad_test_ = 0xFFFFu;
+@@ -774,7 +776,7 @@
+     const char* title = page_ == kHomePage     ? "KOF XI"
+                         : page_ == kSystemPage ? "SYSTEM"
+                         : page_ == kCheatsPage ? "CHEATS"
+-                        : page_ == kOverlayPage ? "NETPLAY OVERLAY"
++                        : page_ == kOverlayPage ? "OVERLAY"
+                                                : "NETPLAY";
+     draw_text(rgba, pitch, width, height, cx + pad + mark + pad, cy + pad / 2, title, banner);
+ 
+@@ -927,6 +929,7 @@
+         row(kOvlScoreRow, "SCORE", settings_.net_show_score ? "< ON >" : "< OFF >");
+         row(kOvlStatsRow, "FPS + STATS  (F10)", settings_.show_fps ? "< ON >" : "< OFF >");
+         row(kOvlFullRow, "STATS DETAIL", settings_.net_full_stats ? "< FULL >" : "< SIMPLE >");
++        row(kOvlComboRow, "COMBO DAMAGE", settings_.combo_damage ? "< ON >" : "< OFF >");
+         y += static_cast<int>(s) * 2;
+         fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
+         y += static_cast<int>(s) * 3;
+diff -ruN a/render/src/overlay.cpp b/render/src/overlay.cpp
+--- a/render/src/overlay.cpp	2026-11-29 22:56:25.185730258 -0300
++++ b/render/src/overlay.cpp	2026-11-29 22:56:52.131422506 -0300
+@@ -3,6 +3,7 @@
+ #include <algorithm>
+ #include <array>
+ #include <cctype>
++#include <cmath>
+ 
+ namespace dream::render {
+ namespace {
+@@ -99,8 +100,76 @@
+     return out;
+ }
+ 
++// Capa de texto nitido (KOF XI, fase 10.3).
++struct Layer {
++    bool on = false;
++    u32* buf = nullptr;  // nullptr: solo la huella
++    int w = 0, h = 0;
++    float fx = 1.0f, fy = 1.0f;  // pixeles de la capa por pixel del cuadro
++    std::uint64_t hash = 0;
++};
++Layer g_layer;
++
++void mix(std::uint64_t v) {
++    // FNV-1a de 64 bits, byte a byte.
++    for (int i = 0; i < 8; ++i) {
++        g_layer.hash ^= (v >> (8 * i)) & 0xFFu;
++        g_layer.hash *= 1099511628211ull;
++    }
++}
++
++int to_x(int v) { return static_cast<int>(std::lround(static_cast<float>(v) * g_layer.fx)); }
++int to_y(int v) { return static_cast<int>(std::lround(static_cast<float>(v) * g_layer.fy)); }
++
++// Rectangulo en coordenadas de la capa: colour (alfa normal) sobre la capa (premultiplicada).
++void layer_rect(int x, int y, int w, int h, u32 colour) {
++    const u32 a = (colour >> 24) & 0xFFu;
++    if (!g_layer.buf || w <= 0 || h <= 0 || a == 0) return;
++    const int x0 = std::max(0, x), y0 = std::max(0, y);
++    const int x1 = std::min(g_layer.w, x + w), y1 = std::min(g_layer.h, y + h);
++    u32 sp = a << 24;
++    for (unsigned i = 0; i < 3; ++i) sp |= ((((colour >> (8 * i)) & 0xFFu) * a + 127u) / 255u) << (8 * i);
++    for (int py = y0; py < y1; ++py) {
++        u32* row = g_layer.buf + static_cast<std::size_t>(py) * static_cast<std::size_t>(g_layer.w);
++        for (int px = x0; px < x1; ++px) {
++            if (a == 0xFFu) {
++                row[px] = sp;
++                continue;
++            }
++            const u32 d = row[px];
++            u32 out = 0;
++            for (unsigned i = 0; i < 4; ++i) {
++                const u32 dc = (d >> (8 * i)) & 0xFFu, sc = (sp >> (8 * i)) & 0xFFu;
++                out |= std::min(255u, sc + (dc * (255u - a) + 127u) / 255u) << (8 * i);
++            }
++            row[px] = out;
++        }
++    }
++}
++
+ }  // namespace
+ 
++void begin_layer(u32* layer, unsigned layer_w, unsigned layer_h, unsigned frame_w, unsigned frame_h) {
++    g_layer = Layer{};
++    g_layer.on = true;
++    g_layer.buf = layer;
++    g_layer.w = static_cast<int>(layer_w);
++    g_layer.h = static_cast<int>(layer_h);
++    g_layer.fx = frame_w ? static_cast<float>(layer_w) / static_cast<float>(frame_w) : 1.0f;
++    g_layer.fy = frame_h ? static_cast<float>(layer_h) / static_cast<float>(frame_h) : 1.0f;
++    g_layer.hash = 1469598103934665603ull;
++    mix(layer_w);
++    mix(layer_h);
++    mix(frame_w);
++    mix(frame_h);
++}
++
++std::uint64_t end_layer() {
++    g_layer.on = false;
++    g_layer.buf = nullptr;
++    return g_layer.hash;
++}
++
+ unsigned text_width(std::string_view text, unsigned scale) {
+     if (scale == 0)
+         return 0;
+@@ -113,6 +182,16 @@
+ 
+ void fill_rect(u32* rgba, unsigned pitch, unsigned width, unsigned height, int x, int y, int w,
+                int h, u32 colour) {
++    if (g_layer.on) {
++        if (w <= 0 || h <= 0) return;
++        mix(1);
++        mix(static_cast<std::uint32_t>(x) | (static_cast<std::uint64_t>(static_cast<std::uint32_t>(y)) << 32));
++        mix(static_cast<std::uint32_t>(w) | (static_cast<std::uint64_t>(static_cast<std::uint32_t>(h)) << 32));
++        mix(colour);
++        const int lx = to_x(x), ly = to_y(y);
++        layer_rect(lx, ly, to_x(x + w) - lx, to_y(y + h) - ly, colour);
++        return;
++    }
+     if (!rgba || w <= 0 || h <= 0)
+         return;
+     const int x0 = std::max(0, x), y0 = std::max(0, y);
+@@ -127,6 +206,37 @@
+ 
+ void draw_text(u32* rgba, unsigned pitch, unsigned width, unsigned height, int x, int y,
+                std::string_view text, const TextStyle& style) {
++    if (g_layer.on) {
++        if (style.scale == 0 || text.empty()) return;
++        mix(2);
++        mix(static_cast<std::uint32_t>(x) | (static_cast<std::uint64_t>(static_cast<std::uint32_t>(y)) << 32));
++        mix(style.fg | (static_cast<std::uint64_t>(style.bg) << 32));
++        mix(style.scale);
++        for (char c : text) mix(static_cast<unsigned char>(c));
++        if (!g_layer.buf) return;
++        const int s = static_cast<int>(style.scale);
++        if (style.bg) {
++            const int bx = to_x(x - s), by = to_y(y - s);
++            layer_rect(bx, by, to_x(x - s + static_cast<int>(text_width(text, style.scale)) + s) - bx,
++                       to_y(y - s + static_cast<int>(text_height(style.scale)) + s) - by, style.bg);
++        }
++        // Cada pixel de la fuente, un bloque entero de la capa: el texto queda nitido. La posicion de
++        // cada letra sigue la del cuadro (el largo del texto no cambia); solo el bloque se redondea.
++        const int unit = std::max(1, static_cast<int>(std::lround(static_cast<float>(s) * g_layer.fy)));
++        int pen = x;
++        for (const char c : text) {
++            if (const Glyph* g = find_glyph(c)) {
++                const int gx = to_x(pen), gy = to_y(y);
++                for (unsigned row = 0; row < kGlyphHeight; ++row)
++                    for (unsigned col = 0; col < kGlyphWidth; ++col)
++                        if (g->rows[row][col] == '#')
++                            layer_rect(gx + static_cast<int>(col) * unit, gy + static_cast<int>(row) * unit, unit,
++                                       unit, style.fg);
++            }
++            pen += static_cast<int>(kCellWidth) * s;
++        }
++        return;
++    }
+     if (!rgba || style.scale == 0 || text.empty())
+         return;
+     const int s = static_cast<int>(style.scale);
+diff -ruN a/render/src/vk/present.cpp b/render/src/vk/present.cpp
+--- a/render/src/vk/present.cpp	2026-11-29 22:56:25.138607586 -0300
++++ b/render/src/vk/present.cpp	2026-11-29 22:57:09.944589956 -0300
+@@ -1,6 +1,8 @@
+ // See present.h.
+ #include "dream/render/vk/present.h"
+ 
++#include <algorithm>
++#include <cmath>
+ #include <cstring>
+ 
+ #include "present_frag.h"
+@@ -152,6 +154,13 @@
+     VkPipelineColorBlendAttachmentState blend{};
+     blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                            VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
++    if (layer) {
++        // Capa de texto (fase 10.3): premultiplicada, encima del cuadro.
++        blend.blendEnable = VK_TRUE;
++        blend.srcColorBlendFactor = blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
++        blend.dstColorBlendFactor = blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
++        blend.colorBlendOp = blend.alphaBlendOp = VK_BLEND_OP_ADD;
++    }
+ #ifdef KOFXI_WINDOWS_UI
+     if (artwork) {
+         blend.blendEnable = VK_TRUE;
+@@ -447,6 +456,41 @@
+     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
+     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &set_, 0, nullptr);
+     vkCmdPushConstants(cmd, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
++                       sizeof push, &push);
++    vkCmdDraw(cmd, 3, 1, 0, 0);
++    return true;
++}
++
++VkExtent2D Presenter::layer_extent(VkExtent2D target, std::uint32_t w, std::uint32_t h) {
++    if (target.width == 0 || target.height == 0 || w == 0 || h == 0) return {0, 0};
++    const float image_aspect = static_cast<float>(w) / static_cast<float>(h);
++    const float target_aspect = static_cast<float>(target.width) / static_cast<float>(target.height);
++    float sx = 1.0f, sy = 1.0f;
++    if (target_aspect > image_aspect) sx = image_aspect / target_aspect;
++    else sy = target_aspect / image_aspect;
++    auto fit = [](std::uint32_t size, float scale) {
++        auto v = static_cast<std::uint32_t>(std::lround(static_cast<float>(size) * scale));
++        if ((size - v) & 1u) ++v;  // misma paridad: el cuadro centrado empieza en un pixel entero
++        return std::min(std::max(v, 2u), size);
++    };
++    return {fit(target.width, sx), fit(target.height, sy)};
++}
++
++bool Presenter::draw_layer(VkCommandBuffer cmd, VkExtent2D target) {
++    if (!uploaded_ || !pipeline_ || target.width == 0 || target.height == 0)
++        return false;
++    PushConstants push{{static_cast<float>(width_) / static_cast<float>(target.width),
++                        static_cast<float>(height_) / static_cast<float>(target.height)},
++                       {0.0f, 0.0f},
++                       {1.0f / static_cast<float>(width_), 1.0f / static_cast<float>(height_)},
++                       {1.0f, 1.0f},
++                       {2.0f, 0.0f}};
++    const int x = static_cast<int>(target.width - width_) / 2, y = static_cast<int>(target.height - height_) / 2;
++    const VkRect2D clip{{std::max(0, x), std::max(0, y)}, {std::min(width_, target.width), std::min(height_, target.height)}};
++    vkCmdSetScissor(cmd, 0, 1, &clip);
++    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
++    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &set_, 0, nullptr);
++    vkCmdPushConstants(cmd, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                        sizeof push, &push);
+     vkCmdDraw(cmd, 3, 1, 0, 0);
+     return true;
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-29 22:56:25.177573829 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-30 00:00:03.579582083 -0300
+@@ -58,6 +58,7 @@
+ #include "kofxi_restart.h"
+ #include "kofxi_net.h"
+ #include "kofxi_net_lobby.h"
++#include "kofxi_combo.h"
+ #include <atomic>
+ #include <mutex>
+ #ifdef DREAM_DEV_INTERPRETER
+@@ -416,6 +417,8 @@
+             s.net_show_names = value == "on";
+         } else if (key == "net_score") {
+             s.net_show_score = value == "on";
++        } else if (key == "combo_damage") {
++            s.combo_damage = value != "off";
+         } else if (key == "net_full_stats") {
+             s.net_full_stats = value == "on";
+         } else if (key == "net_name") {
+@@ -482,6 +485,7 @@
+     out << "net_names=" << (s.net_show_names ? "on" : "off") << '\n';
+     out << "net_score=" << (s.net_show_score ? "on" : "off") << '\n';
+     out << "net_full_stats=" << (s.net_full_stats ? "on" : "off") << '\n';
++    out << "combo_damage=" << (s.combo_damage ? "on" : "off") << '\n';
+     out << "net_window=" << s.net_window << '\n';
+     if (!g_net_server.empty()) out << "net_server=" << g_net_server << '\n';
+ #ifdef KOFXI_WINDOWS_UI
+@@ -709,6 +713,11 @@
+         }
+         presenter.sharp_plus = settings.sharp_plus;
+         presenter.set_smooth(settings.smooth || settings.sharp_plus);
++        ui_layer.layer = true;
++        ui_ok = ui_layer.create(window.context(), window.render_pass());
++        if (!ui_ok)
++            std::fprintf(stderr, "capa de texto: %s (se dibuja sobre el cuadro, como antes)\n",
++                         ui_layer.error().c_str());
+         // Opt-in host override. The guest's TSP FilterMode is left untouched, so gameplay logic
+         // (cancels, meter, input) sees exactly the same state as the original.
+         renderer.textures().set_force_point_sampling(!settings.bilinear);
+@@ -992,6 +1001,45 @@
+             // Con el aviso grande el juego suele estar detenido (esperando o congelado) y el cuadro no
+             // se vuelve a dibujar: dibujar encima del mismo buffer oscureceria la imagen cada vez.
+             const bool net_banner = net_hud && (hud_net.remote_gone || hud_net.unstable || hud_net.recovered);
++            // Dano del combo (fase 10.3): un paso por cuadro del juego con la RAM que se ve en pantalla.
++            kofxi_combo_update(memory_->ram(), frame);
++            const bool combo_vis = settings.combo_damage && ui_ok &&
++                                   (kofxi_combo_damage(0) >= 0 || kofxi_combo_damage(1) >= 0);
++            ui_visible = false;
++            if (ui_ok && (show_fps || net_hud || combo_vis || menu.is_open() || system.is_open())) {
++                // El cuadro va como sin overlay (la GPU lo copia, sin pasar por la CPU) y todo el texto
++                // va en la capa, a la resolucion con que la ventana muestra el cuadro.
++                if (shown_from_renderer)
++                    presenter.upload_buffer(cmd, offscreen.pixel_buffer(), shown.width, shown.height);
++                else
++                    presenter.upload(cmd, source_px(), shown.width, shown.height);
++                const std::uint32_t w = shown.width, h = shown.height;
++                const VkExtent2D le = dream::render::vk::Presenter::layer_extent(window.extent(), w, h);
++                auto draw_ui = [&](std::uint32_t* px) {
++                    if (combo_vis) draw_combo(px, w, h);
++                    if (show_fps) draw_counter(px, w, h);
++                    if (net_hud) draw_net_hud(px, w, h);
++                    if (menu.is_open())
++                        menu.draw(px, w, w, h, window.devices());
++                    else if (system.is_open())
++                        system.draw(px, w, w, h);
++                };
++                std::uint32_t unused = 0;
++                dream::render::begin_layer(nullptr, le.width, le.height, w, h);
++                draw_ui(&unused);
++                const std::uint64_t hash = dream::render::end_layer();
++                ++ui_frames;
++                if (le.width && le.height && (hash != ui_hash || !ui_uploaded)) {
++                    ui_buf.assign(static_cast<std::size_t>(le.width) * le.height, 0u);
++                    dream::render::begin_layer(ui_buf.data(), le.width, le.height, w, h);
++                    draw_ui(ui_buf.data());
++                    dream::render::end_layer();
++                    ui_uploaded = ui_layer.upload(cmd, ui_buf.data(), le.width, le.height);
++                    ui_hash = hash;
++                    ++ui_uploads;
++                }
++                ui_visible = ui_uploaded;
++            } else
+             if ((show_fps || net_hud) && !net_banner && !menu.is_open() && !system.is_open() &&
+                 shown_from_renderer) {
+                 // Solo el contador: se dibuja en el buffer de lectura del renderer (memoria del
+@@ -1059,6 +1107,8 @@
+             if (window.fullscreen() && display.overlay_enabled && artwork_ready)
+                 artwork.draw(cmd, window.extent());
+ #endif
++            if (ui_visible)
++                ui_layer.draw_layer(cmd, window.extent());
+             vkCmdEndRenderPass(cmd);
+         }
+         { PresentStageTiming stage_timing{*this, 5};
+@@ -2060,6 +2110,26 @@
+     // stays the same size relative to the picture however the window is resized.
+     // Contador de FPS: abajo a la derecha (fase 9.4b; antes arriba a la izquierda tapaba CHALLENGER). En
+     // red lo dibuja draw_net_hud en la misma linea que el ping.
++    // Dano del combo bajo el HIT COMBO del que ataca (fase 10.3): "18 DMG" en blanco sobre un recuadro
++    // oscuro, que se lee igual sobre escenarios claros. Unidades del juego (112 = un personaje), como
++    // en Mad Gear. Centrado bajo el letrero HIT COMBO (medido en 640x480: P1 65, P2 575).
++    void draw_combo(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
++        const int s = static_cast<int>(std::max(1u, h / 240u));
++        for (unsigned side = 0; side < 2; ++side) {
++            const int dmg = kofxi_combo_damage(side);
++            if (dmg < 0) continue;
++            char t[16];
++            std::snprintf(t, sizeof t, "%d DMG", dmg);
++            const int tw = static_cast<int>(dream::render::text_width(t, static_cast<unsigned>(s))) - s;
++            const int cx = static_cast<int>((side == 0 ? 65u : 575u) * w / 640u);  // centro de HIT COMBO
++            const int x = cx - tw / 2, y = static_cast<int>(244u * h / 480u);
++            dream::render::fill_rect(px, w, w, h, x - 2 * s, y - 2 * s, tw + 4 * s,
++                                     static_cast<int>(dream::render::text_height(static_cast<unsigned>(s))) + 3 * s,
++                                     0xB0000000u);
++            dream::render::draw_text(px, w, w, h, x, y, t, dream::render::TextStyle{0xFFFFFFFFu, 0, static_cast<unsigned>(s)});
++        }
++    }
++
+     void draw_counter(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
+         KofxiNetStatus ns;
+         if (kofxi_net_status(ns)) return;
+@@ -2185,6 +2255,12 @@
+     dream::render::vk::Renderer renderer;
+     dream::render::vk::Offscreen offscreen;
+     dream::render::vk::Presenter presenter;
++    // Capa de texto nitido (fase 10.3): menus, contador, red y dano del combo a la resolucion de la
++    // ventana, encima del cuadro. Solo se vuelve a dibujar y a subir cuando cambia lo que muestra.
++    dream::render::vk::Presenter ui_layer;
++    bool ui_ok = false, ui_uploaded = false, ui_visible = false;
++    std::uint64_t ui_hash = 0, ui_frames = 0, ui_uploads = 0;
++    std::vector<std::uint32_t> ui_buf;
+ #ifdef KOFXI_WINDOWS_UI
+     kofxi::desktop::PlayerDisplay display;
+     dream::render::vk::Presenter artwork;
+@@ -4057,6 +4133,9 @@
+         std::printf("window timing: render %.2f ms (prepare %.2f, GPU wait %.2f), "
+                     "present %.2f ms per call\n",
+                     render_ms, prepare_ms, gpu_wait_ms, present_ms);
++        std::printf("capa de texto: %llu cuadros con texto, %llu subidas a la GPU\n",
++                    static_cast<unsigned long long>(live->ui_frames),
++                    static_cast<unsigned long long>(live->ui_uploads));
+         const double cache_get_ms = live->offscreen.frames
+                                         ? live->renderer.textures().texture_get_ms /
+                                               static_cast<double>(live->offscreen.frames)

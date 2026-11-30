@@ -1,0 +1,40 @@
+version = 1
+seed = 1
+duration_frames = 3000
+boot_timeout_frames = 12000
+
+# Variación natural del Saving Shift medido: Oswald está activo inicialmente.
+# Se conservan el golpe entrante, AC durante hitstun y la revelación posterior.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "BAC"
+leader = 2
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 2420
+frames = 3
+buttons = ["lp", "hp"]
+
+[[actions]]
+player = 2
+at = 2340
+frames = 44
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 2400
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 2700
+frames = 3
+buttons = ["lp"]

@@ -1,0 +1,265 @@
+#include "portable_win.h"
+#include "player_display.h"
+#include "portable_profile.h"
+#include "../devices/kofxi_net_lobby.h"
+#include "../devices/kofxi_prepare.h"
+
+#define NOMINMAX
+#include <windows.h>
+#include <commdlg.h>
+#include <fcntl.h>
+#include <io.h>
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+
+namespace kofxi::desktop {
+namespace fs = std::filesystem;
+namespace {
+fs::path kit_root() {
+    std::vector<wchar_t> path(512);
+    for (;;) {
+        const auto n = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        if (!n) return {};
+        if (n < path.size()) {
+            const fs::path dir = fs::path(std::wstring(path.data(), n)).parent_path();
+            // Phase 8 installed the binary in bin/. A kit named bin may also be a real root.
+            if (CompareStringOrdinal(dir.filename().c_str(), -1, L"bin", -1, TRUE) == CSTR_EQUAL) {
+                const auto config = fs::path(L"config") / L"kofxi.toml";
+                if (!fs::is_regular_file(dir / config) && fs::is_regular_file(dir.parent_path() / config))
+                    return dir.parent_path();
+            }
+            return dir;
+        }
+        path.resize(path.size() * 2);
+    }
+}
+bool redirected(HANDLE handle) {
+    const auto type = GetFileType(handle);
+    return type == FILE_TYPE_PIPE || type == FILE_TYPE_DISK;
+}
+void connect_stream(FILE* stream, int fd, HANDLE inherited, bool console, const wchar_t* log) {
+    if (redirected(inherited)) {
+        HANDLE copy = INVALID_HANDLE_VALUE;
+        if (DuplicateHandle(GetCurrentProcess(), inherited, GetCurrentProcess(), &copy, 0, FALSE,
+                            DUPLICATE_SAME_ACCESS)) {
+            if (_fileno(stream) != fd) _wfreopen(L"NUL", L"w", stream);
+            const int source = _open_osfhandle(reinterpret_cast<intptr_t>(copy), _O_WRONLY | _O_TEXT);
+            if (source >= 0) {
+                if (source != fd) { _dup2(source, fd); _close(source); }
+            } else CloseHandle(copy);
+        }
+    } else if (console) {
+        _wfreopen(L"CONOUT$", L"w", stream);
+    } else if (log) {
+        _wfreopen(log, L"a", stream);
+    }
+    std::setvbuf(stream, nullptr, _IONBF, 0);
+}
+void configure_console(bool show, bool portable) {
+    const auto out = GetStdHandle(STD_OUTPUT_HANDLE), err = GetStdHandle(STD_ERROR_HANDLE);
+    if (show && !GetConsoleCP() && !AttachConsole(ATTACH_PARENT_PROCESS)) AllocConsole();
+    const bool attached = GetConsoleCP() != 0;
+    const wchar_t* log = portable ? L"logs\\startup.log" : nullptr;
+    // Un proceso relanzado (red, salir de la red) sigue escribiendo a continuacion del anterior.
+    const char* restarts = std::getenv("KOFXI_RESTART_COUNT");
+    const bool relaunched = restarts && std::atoi(restarts) > 0;
+    if (log && !relaunched && (!redirected(out) || !redirected(err)) && !attached) {
+        if (FILE* f = _wfopen(log, L"w")) std::fclose(f);
+    }
+    connect_stream(stdout, 1, out, show && attached, log);
+    connect_stream(stderr, 2, err, show && attached, log);
+    std::fprintf(stderr, "kofxi desktop: console_requested=%u console_attached=%u\n",
+                 unsigned(show), unsigned(attached));
+}
+std::wstring widen(const std::string& s) {
+    if (s.empty()) return {};
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring w(static_cast<std::size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+    return w;
+}
+
+// Ventanita de progreso de la preparacion: un texto, sin botones. Se repinta entre chip y chip.
+struct PrepareWindow {
+    HWND wnd = nullptr, label = nullptr;
+    PrepareWindow() {
+        WNDCLASSW wc{};
+        wc.lpfnWndProc = DefWindowProcW;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32514))  /* IDC_WAIT */;
+        wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+        wc.lpszClassName = L"KofxiPrepare";
+        RegisterClassW(&wc);
+        const int w = 460, h = 130;
+        const int x = (GetSystemMetrics(SM_CXSCREEN) - w) / 2, y = (GetSystemMetrics(SM_CYSCREEN) - h) / 2;
+        wnd = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, L"KOF XI - Preparando el juego",
+                              WS_POPUP | WS_CAPTION | WS_VISIBLE, x, y, w, h, nullptr, nullptr, wc.hInstance, nullptr);
+        label = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_CENTER, 10, 22, w - 20, 60, wnd,
+                                nullptr, wc.hInstance, nullptr);
+        SendMessageW(label, WM_SETFONT, reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)), TRUE);
+        pump();
+    }
+    ~PrepareWindow() { if (wnd) DestroyWindow(wnd); pump(); }
+    void set(const std::string& text) { SetWindowTextW(label, widen(text).c_str()); pump(); }
+    static void pump() {
+        MSG m;
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
+    }
+};
+
+// Primera vez (fase 10.5): el propio EXE prepara el juego desde la ROM del jugador, sin Python.
+// Busca kofxi.zip en roms\ o junto al EXE (o el que se arrastro sobre el EXE); si no esta, lo pide.
+bool first_time_preparation(std::vector<std::string>& args) {
+    const fs::path root = fs::current_path();
+    fs::path rom;
+    for (std::size_t i = 1; i < args.size(); ++i) {
+        fs::path p(args[i]);
+        std::string ext = p.extension().string();
+        for (auto& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if ((ext == ".zip" || ext == ".fmem1") && fs::is_regular_file(p)) {
+            rom = p;
+            args.erase(args.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+    }
+    if (rom.empty()) rom = kofxi_prepare_find_rom(root);
+    if (rom.empty()) {
+        if (MessageBoxW(nullptr,
+                        L"Primera vez: hay que preparar el juego desde tu ROM de KOF XI "
+                        L"(kofxi.zip, el set de Atomiswave).\n\n"
+                        L"Elige el archivo en la ventana siguiente. Toma unos segundos y solo se hace una vez.\n\n"
+                        L"Tambien puedes dejar kofxi.zip en la carpeta roms, junto al juego.",
+                        L"KOF XI", MB_OKCANCEL | MB_ICONINFORMATION) != IDOK)
+            return false;
+        wchar_t file[1024] = L"kofxi.zip";
+        OPENFILENAMEW ofn{};
+        ofn.lStructSize = sizeof(ofn);
+        ofn.lpstrFilter = L"ROM de KOF XI (kofxi.zip)\0*.zip;*.fmem1\0Todos los archivos\0*.*\0";
+        ofn.lpstrFile = file;
+        ofn.nMaxFile = 1024;
+        ofn.lpstrTitle = L"Selecciona kofxi.zip";
+        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+        if (!GetOpenFileNameW(&ofn)) return false;
+        rom = fs::path(file);
+    }
+    std::fprintf(stderr, "preparacion: desde %s\n", rom.string().c_str());
+    std::string error;
+    std::vector<std::string> log;
+    bool ok = false;
+    {
+        PrepareWindow window;
+        window.set("Preparando desde " + rom.filename().string() + "...");
+        ok = kofxi_prepare(rom, root, error, &log, [&](int step, int total, const std::string& line) {
+            window.set(line + "\n\n" + std::to_string(step) + " de " + std::to_string(total));
+        });
+    }
+    for (const auto& l : log) std::fprintf(stderr, "preparacion: %s\n", l.c_str());
+    if (!ok) {
+        std::fprintf(stderr, "preparacion: ERROR %s\n", error.c_str());
+        MessageBoxW(nullptr, (L"No se pudo preparar el juego:\n\n" + widen(error) +
+                              L"\n\nSe necesita kofxi.zip, el set de Atomiswave (el mismo de Flycast o MAME).").c_str(),
+                    L"KOF XI", MB_OK | MB_ICONERROR);
+        return false;
+    }
+    return true;
+}
+} // namespace
+
+bool prepare_windows_launch(std::vector<std::string>& args) {
+    auto has = [&](const std::string& key) { return std::find(args.begin()+1,args.end(),key) != args.end(); };
+    const auto option = std::find(args.begin()+1,args.end(),"--config");
+    const bool help = has("--help") || has("-h");
+    const bool portable = option == args.end() && !help;
+    fs::path config;
+    if (portable) {
+        std::error_code ec;
+        const auto root = kit_root();
+        if (root.empty()) return false;
+        fs::current_path(root,ec);
+        if (ec) return false;
+        fs::create_directories("logs",ec);
+        if (ec) return false;
+        config = fs::path("config") / "kofxi.toml";
+    } else if (option != args.end() && option+1 != args.end()) config = *(option+1);
+    bool show = help || (!config.empty() && read_display(config).show_console);
+    for (const auto& arg : args) {
+        if (arg == "--console") show = true;
+        if (arg == "--no-console") show = false;
+    }
+    configure_console(show, portable);
+    std::erase(args, "--console");
+    std::erase(args, "--no-console");
+    if (!portable) return true;
+    if (!fs::is_regular_file("config/kofxi.toml")) {
+        std::fprintf(stderr, "Falta config/kofxi.toml. Vuelve a descomprimir el juego.\n");
+        MessageBoxW(nullptr, L"Falta config\\kofxi.toml. Vuelve a descomprimir el ZIP del juego.", L"KOF XI",
+                    MB_OK | MB_ICONERROR);
+        return false;
+    }
+    if (kofxi_prepare_needed(fs::current_path()) && !first_time_preparation(args)) return false;
+    fs::create_directories("saves");
+    if (!std::getenv("KOFXI_DECRYPTED_DIR")) _putenv_s("KOFXI_DECRYPTED_DIR", "data");
+    if (!std::getenv("KOFXI_SAVE_DIR")) _putenv_s("KOFXI_SAVE_DIR", "saves");
+    if (!std::getenv("KOFXI_C_FUNCS")) _putenv_s("KOFXI_C_FUNCS", "none");
+    const auto add = [&](const char* key,const char* value) {
+        if (!has(key)) { args.emplace_back(key); args.emplace_back(value); }
+    };
+    add("--config", "config/kofxi.toml");
+    add("--settings", "config/kofxi.toml");
+    add("--bindings", "config/kofxi.toml");
+    add("--report", "logs/last_session.log");
+    add("--rtc-seed", "1");
+    if (!has("--window")) args.emplace_back("--window");
+    // Juego en red (fase 9.2): antes de arrancar, saludo con el otro PC y partidas guardadas del
+    // anfitrion en saves_red (sin escribir: las propias no se tocan).
+    bool net_session = false;
+    // Una sesion en red usa la copia del anfitrion: se quita cualquier --flash de la linea de ordenes.
+    const auto drop_flash = [&](bool only_session) {
+        for (std::size_t i = 0; i < args.size();) {
+            const bool with_value = (args[i] == "--flash" || args[i] == "--dump-flash") && i + 1 < args.size();
+            if (with_value && (!only_session || args[i + 1].rfind("saves_red", 0) == 0)) {
+                args.erase(args.begin() + static_cast<std::ptrdiff_t>(i), args.begin() + static_cast<std::ptrdiff_t>(i + 2));
+                continue;
+            }
+            if (args[i] == "--flash-persist" && !only_session) {
+                args.erase(args.begin() + static_cast<std::ptrdiff_t>(i));
+                continue;
+            }
+            ++i;
+        }
+    };
+    if (kofxi_net_lobby_wanted()) {
+        std::string error;
+        if (!kofxi_net_lobby("saves", "saves_red", error)) {
+            std::fprintf(stderr, "kofxi sala: ERROR %s\n", error.c_str());
+            std::fflush(stderr);
+            return false;
+        }
+        _putenv_s("KOFXI_SAVE_DIR", "saves_red");
+        drop_flash(false);
+        if (fs::is_regular_file("saves_red/console.bin")) add("--flash", "saves_red/console.bin");
+        net_session = true;
+    } else if (const char* dir = std::getenv("KOFXI_NET_SESSION"); dir && *dir) {
+        // Relanzado desde el menu NETPLAY: la sala ya corrio en el proceso anterior y dejo las
+        // partidas guardadas de la sesion en esa carpeta.
+        _putenv_s("KOFXI_SAVE_DIR", dir);
+        const std::string flash = std::string(dir) + "/console.bin";
+        drop_flash(false);
+        if (fs::is_regular_file(flash)) add("--flash", flash.c_str());
+        net_session = true;
+    }
+    // Sin sesion en red no se toca un --flash dado a mano (la repeticion de una sesion pasa el de
+    // saves_red a proposito). Un relanzamiento ya no arrastra el --flash del proceso anterior:
+    // main guarda la linea de ordenes original, antes de este arranque.
+    if (!net_session && !has("--flash") && !has("--dump-flash")) {
+        if (fs::is_regular_file("saves/console.bin")) {
+            add("--flash", "saves/console.bin");
+            if (!has("--flash-persist")) args.emplace_back("--flash-persist");
+        } else add("--dump-flash", "saves/console.bin");
+    }
+    return true;
+}
+} // namespace kofxi::desktop

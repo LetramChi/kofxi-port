@@ -1,0 +1,153 @@
+// Banco de prueba nativo de kofxi_net.cpp (fase 9.1), sin el juego: un "juego" minimo con la misma
+// forma que el real (el punto de cuadro atiende la cola de GekkoNet; cargar un estado re-entra al
+// punto con una excepcion, como kofxi_state_resume). Dos procesos se conectan por UDP local con red
+// simulada; al final cada uno escribe la huella corregida de cada cuadro y la compara con la que
+// resulta de aplicar las entradas sin red.
+//
+//   net_harness <jugador 0|1> <cuadros> <archivo>   con KOFXI_NET / KOFXI_NET_SIM definidas
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <thread>
+#include <vector>
+
+#include "kofxi_net.h"
+#include "dream/runtime/sh4/ctx.h"
+
+namespace dream { class System {}; }
+namespace dream::aica { bool g_mixer_skip_dsp = false, g_mixer_quiet = false; }
+
+namespace {
+struct Game {
+    std::int64_t frame = 0;
+    std::uint64_t h = 0x9E3779B97F4A7C15ull;
+    void step(std::uint16_t a, std::uint16_t b) {
+        h ^= (std::uint64_t(a) << 16 | b) + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
+        h *= 0xFF51AFD7ED558CCDull;
+        ++frame;
+    }
+} G;
+struct Resume {};
+std::vector<Game> slots(64);
+std::map<std::int64_t, std::uint64_t> hashes;
+int g_player = 0;
+std::uint64_t loads = 0;
+
+// Entrada local de prueba: cambia a menudo para provocar errores de prediccion.
+std::uint16_t pattern(int player, std::int64_t f) {
+    const std::uint32_t x = static_cast<std::uint32_t>(f / (player ? 7 : 5)) * 2654435761u;
+    return static_cast<std::uint16_t>(~((x >> 13) & 0x0FF0u));  // activo bajo
+}
+}  // namespace
+
+bool kofxi_ring_save(dream::System&, unsigned slot, unsigned) { slots.at(slot) = G; return true; }
+bool kofxi_ring_load(dream::System&, unsigned slot) { G = slots.at(slot); ++loads; return true; }
+[[noreturn]] void kofxi_state_resume(dream::System&, std::uint32_t) { throw Resume{}; }
+void kofxi_dsp_keep_capture(dream::System&) {}
+void kofxi_dsp_keep_restore(dream::System&) {}
+void kofxi_hash_record(dream::sh4::Ctx&, std::int64_t frame) { hashes[frame] = G.h; }
+std::uint16_t kofxi_net_local_buttons() { return pattern(g_player, G.frame); }
+bool kofxi_autojoin_step(const unsigned char*, std::uint64_t, std::uint16_t out[2], char* note, std::size_t) {
+    out[0] = out[1] = 0xFFFF;
+    if (note) note[0] = 0;
+    return true;
+}
+std::uint32_t kofxi_match_signature(const unsigned char*) { return 0; }
+std::uint32_t kofxi_scene_word(const unsigned char*) { return 0; }
+void kofxi_team_ids(const unsigned char*, unsigned, unsigned out[3]) { out[0] = out[1] = out[2] = 0; }
+const char* kofxi_char_name(unsigned) { return nullptr; }
+// Estado de arranque (9.3): el "juego" entero cabe en G.
+bool kofxi_state_save(dream::System&, std::vector<std::uint8_t>& out) {
+    out.resize(sizeof G);
+    std::memcpy(out.data(), &G, sizeof G);
+    return true;
+}
+void kofxi_state_load(dream::System&, const std::vector<std::uint8_t>& in) {
+    if (in.size() == sizeof G) std::memcpy(&G, in.data(), sizeof G);
+}
+bool kofxi_state_safe_point(dream::System&) { return true; }
+bool kofxi_state_save_portable(dream::System& s, std::vector<std::uint8_t>& out) { return kofxi_state_save(s, out); }
+void kofxi_state_load_portable(dream::System& s, const std::vector<std::uint8_t>& in) { kofxi_state_load(s, in); }
+std::string kofxi_state_section_hashes(const std::vector<std::uint8_t>&) { return "harness"; }
+std::uint64_t kofxi_state_agree_hash(const std::vector<std::uint8_t>& d) {
+    std::uint64_t h = 0xCBF29CE484222325ull;
+    for (auto b : d) h = (h ^ b) * 0x100000001B3ull;
+    return h ? h : 1;
+}
+
+int main(int argc, char** argv) {
+    if (argc < 4) return 2;
+    g_player = std::atoi(argv[1]);
+    const std::int64_t frames = std::atoll(argv[2]);
+    int delay = 2;
+    if (const char* e = std::getenv("KOFXI_NET"); e && std::strstr(e, "delay=")) delay = std::atoi(std::strstr(e, "delay=") + 6);
+    dream::System sys;
+    dream::sh4::Ctx c{};
+    auto next = std::chrono::steady_clock::now();
+    if (!kofxi_net_on()) return 2;
+    for (;;) {
+        try {
+            for (;;) {
+                kofxi_net_frame_point(c, sys);
+                if (G.frame >= frames) goto done;
+                // Prueba de despedida (fase 9.1): KOFXI_HARNESS_QUIT=<cuadro> sale antes, como al cerrar
+                // el juego; KOFXI_HARNESS_DIE=<cuadro> termina sin despedirse (como un corte).
+                static const long long quit_at = std::getenv("KOFXI_HARNESS_QUIT") ? std::atoll(std::getenv("KOFXI_HARNESS_QUIT")) : -1;
+                static const long long die_at = std::getenv("KOFXI_HARNESS_DIE") ? std::atoll(std::getenv("KOFXI_HARNESS_DIE")) : -1;
+                if (quit_at >= 0 && G.frame == quit_at && !kofxi_net_resim()) {
+                    kofxi_net_goodbye(1);
+                    kofxi_net_finish();
+                    std::printf("jugador %d: salio en el cuadro %lld\n", g_player, (long long)G.frame);
+                    std::fflush(stdout);
+                    std::_Exit(0);
+                }
+                if (die_at >= 0 && G.frame == die_at && !kofxi_net_resim()) std::_Exit(0);
+                // KOFXI_HARNESS_PAUSE=<cuadro>: se detiene 2 s sin atender la red (como un corte breve).
+                static const long long pause_at = std::getenv("KOFXI_HARNESS_PAUSE") ? std::atoll(std::getenv("KOFXI_HARNESS_PAUSE")) : -1;
+                if (pause_at >= 0 && G.frame == pause_at && !kofxi_net_resim()) {
+                    std::this_thread::sleep_for(std::chrono::seconds(2));
+                    next = std::chrono::steady_clock::now();
+                }
+                G.step(g_kofxi_net_inputs[0], g_kofxi_net_inputs[1]);
+                if (!kofxi_net_resim()) {
+                    next += std::chrono::microseconds(16667) +
+                            std::chrono::nanoseconds(kofxi_net_take_pace_debt_ns());
+                    std::this_thread::sleep_until(next);
+                }
+            }
+        } catch (const Resume&) {
+        }
+    }
+done:
+    kofxi_net_finish();
+    // Huella esperada: cada jugador aplica en f la entrada que muestreo en f - delay.
+    Game ref;
+    std::uint64_t bad = 0, checked = 0;
+    std::int64_t first_bad = -1;
+    const std::int64_t checked_to = frames - static_cast<std::int64_t>(kofxi_net_unconfirmed_tail());
+    for (std::int64_t f = 0; f < frames; ++f) {
+        auto it = hashes.find(f);
+        if (it != hashes.end() && f < checked_to) {
+            ++checked;
+            if (it->second != ref.h) {
+                if (first_bad < 0) first_bad = f;
+                ++bad;
+            }
+        }
+        const std::uint16_t a = f >= delay ? pattern(0, f - delay) : 0xFFFFu;
+        const std::uint16_t b = f >= delay ? pattern(1, f - delay) : 0xFFFFu;
+        ref.step(a, b);
+    }
+    if (FILE* o = std::fopen(argv[3], "w")) {
+        for (auto& [f, h] : hashes) std::fprintf(o, "%lld %016llx\n", (long long)f, (unsigned long long)h);
+        std::fclose(o);
+    }
+    std::printf("jugador %d: %llu cuadros revisados, %llu distintos de la referencia (primero %lld), %llu cargas\n",
+                g_player, (unsigned long long)checked, (unsigned long long)bad, (long long)first_bad,
+                (unsigned long long)loads);
+    std::fflush(stdout);
+    std::_Exit(bad ? 1 : 0);
+}

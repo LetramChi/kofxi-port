@@ -1,0 +1,49 @@
+version = 1
+seed = 1
+duration_frames = 300
+boot_timeout_frames = 40000
+
+# R03: primera evidencia runtime del slot 8 de los extras UNI.
+# Ash en P1 (punto), backdash (actionID 35). La accion se fuerza con el
+# control de recursos ya existente sobre la peticion +0xF4 del objeto de
+# versus (0x8C19711C + 0xF4 = 0x8C197210). No se toca runtime.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["kim", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[resource_controls]]
+player = 1
+at = 120
+first = 35
+second = 0
+address = 0x8C197210
+
+[[captures]]
+at = 119
+label = "before"
+
+[[captures]]
+at = 121
+label = "t1"
+
+[[captures]]
+at = 123
+label = "t3"
+
+[[captures]]
+at = 126
+label = "t6"
+
+[[captures]]
+at = 132
+label = "t12"
+
+[[captures]]
+at = 150
+label = "t30"

@@ -1,0 +1,13 @@
+--- a/translator/src/emit/emit.cpp
++++ b/translator/src/emit/emit.cpp
+@@ -1253,8 +1253,8 @@
+             (pc >= 0x8c096000u && pc < 0x8c09a000u) ||
+             (pc >= 0x8c0b6000u && pc < 0x8c0b6800u) ||
+             (pc >= 0x8c0bc000u && pc < 0x8c0bd800u)) {
+-            for (const auto* width : {"8", "16", "32", "64"}) {
+-                const std::string old = std::string("m.read") + width + "(";
++            for (const auto* suffix : {"", "_fast"}) for (const auto* width : {"8", "16", "32", "64"}) {
++                const std::string old = std::string("m.read") + width + suffix + "(";
+                 const std::string replacement = std::string("m.read") + width + "_at(" + hexu(pc) + ", ";
+                 std::size_t pos = 0;
+                 while ((pos = code.find(old,pos)) != std::string::npos) {
