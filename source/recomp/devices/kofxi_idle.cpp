@@ -892,6 +892,11 @@ namespace {
 struct RunAhead {
     unsigned want = 0, applied = ~0u, n = 0, phase = 0, k = 0;
     bool resim = false, skip_once = false, render = true, present_next = false, running = false;
+    // Fase 10.5: hubo presentacion de rafaga desde el vblank real anterior. Si no (el juego no llego a su
+    // cuadro: cargas, transiciones, entre rounds), se muestran los cuadros reales hasta la proxima.
+    bool presented_since = false;
+    unsigned missed = 0;  // vblanks reales seguidos sin rafaga
+    std::uint64_t fallback = 0;
     std::uint64_t real = 0, bursts = 0, ahead_frames = 0, lowered = 0, raised = 0, failed = 0;
     unsigned win_n = 0, win_over = 0, prev_over = 0, clean = 0, logged = 0;
     double win_sum = 0, win_max = 0;
@@ -974,10 +979,11 @@ void runahead_report() {
     if (!RA.bursts && !RA.failed) return;
     std::fprintf(stderr,
                  "kofxi run-ahead: %llu cuadros reales con rafaga, %llu cuadros adelantados, rafaga prom %.2f ms "
-                 "(max %.2f ms), bajadas automaticas %llu, subidas %llu, fallos %llu\n",
+                 "(max %.2f ms), bajadas automaticas %llu, subidas %llu, fallos %llu, cuadros sin rafaga mostrados %llu\n",
                  (unsigned long long)RA.bursts, (unsigned long long)RA.ahead_frames,
                  RA.bursts ? RA.burst_us / RA.bursts / 1000.0 : 0.0, RA.burst_max_us / 1000.0,
-                 (unsigned long long)RA.lowered, (unsigned long long)RA.raised, (unsigned long long)RA.failed);
+                 (unsigned long long)RA.lowered, (unsigned long long)RA.raised, (unsigned long long)RA.failed,
+                 (unsigned long long)RA.fallback);
 }
 }  // namespace
 
@@ -987,6 +993,25 @@ int kofxi_runahead_render_mode() { return RA.running ? (RA.render ? 1 : 0) : -1;
 bool kofxi_runahead_take_present() {
     if (!RA.present_next) return false;
     RA.present_next = false;
+    RA.presented_since = true;
+    return true;
+}
+// Fase 10.5: en un vblank real. true = no hubo rafaga desde el anterior: hay que presentar este cuadro
+// como sin run-ahead (y dibujar los siguientes hasta que vuelva la rafaga). Antes la pantalla quedaba
+// congelada 250-470 ms en esas escenas aunque el juego siguiera a 1.0x.
+// 8m: recien desde el segundo vblank seguido sin rafaga. Con uno solo (el juego va a 30 cuadros por
+// segundo en algunas escenas) la rafaga siguiente ya muestra la imagen nueva; presentar tambien aqui
+// daba dos imagenes en un mismo cuadro (70 FPS en el contador).
+bool kofxi_runahead_real_vblank() {
+    if (!RA.running) return false;
+    if (RA.presented_since) {
+        RA.presented_since = false;
+        RA.missed = 0;
+        return false;
+    }
+    if (++RA.missed < 2) return false;
+    RA.render = true;
+    ++RA.fallback;
     return true;
 }
 void kofxi_runahead_tick(double work_ms) {

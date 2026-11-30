@@ -45,6 +45,12 @@ const KofxiChip kKofxiChips[8] = {
 
 namespace {
 
+// Texto UTF-8 de una ruta. En Windows, path::string() falla con caracteres fuera del idioma del sistema.
+std::string utf8(const fs::path& p) {
+    const auto u = p.u8string();
+    return std::string(u.begin(), u.end());
+}
+
 constexpr std::uint8_t kKey = 0xD3;                 // clave de KOF XI
 constexpr std::uint32_t kPayloadOffset = 0x100;      // el programa dentro del primer chip
 constexpr std::uint32_t kPayloadSize = 0x122820;
@@ -200,7 +206,7 @@ class Zip {
 public:
     bool open(const fs::path& path, std::string& error) {
         f_.open(path, std::ios::binary);
-        if (!f_) { error = "no se pudo abrir " + path.filename().string(); return false; }
+        if (!f_) { error = "No se pudo abrir " + utf8(path.filename()) + "."; return false; }
         f_.seekg(0, std::ios::end);
         const std::uint64_t size = std::uint64_t(f_.tellg());
         const std::uint64_t tail = std::min<std::uint64_t>(size, 65557);
@@ -210,21 +216,21 @@ public:
         std::int64_t eocd = -1;
         for (std::int64_t i = std::int64_t(tail) - 22; i >= 0; --i)
             if (rd32(&t[std::size_t(i)]) == 0x06054b50u) { eocd = i; break; }
-        if (eocd < 0) { error = path.filename().string() + " no es un ZIP valido"; return false; }
+        if (eocd < 0) { error = utf8(path.filename()) + " no es un archivo ZIP válido."; return false; }
         const std::uint8_t* e = &t[std::size_t(eocd)];
         const std::uint16_t count = rd16(e + 10);
         const std::uint32_t cd_size = rd32(e + 12), cd_off = rd32(e + 16);
         if (count == 0xFFFF || cd_off == 0xFFFFFFFFu) {
-            error = path.filename().string() + " usa ZIP64; vuelve a comprimirlo como ZIP normal";
+            error = utf8(path.filename()) + " usa ZIP64. Vuelve a comprimirlo como ZIP normal.";
             return false;
         }
         std::vector<std::uint8_t> cd(cd_size);
         f_.seekg(cd_off);
         f_.read(reinterpret_cast<char*>(cd.data()), std::streamsize(cd_size));
-        if (!f_) { error = path.filename().string() + " esta incompleto"; return false; }
+        if (!f_) { error = utf8(path.filename()) + " está incompleto (¿se terminó de descargar?)."; return false; }
         std::size_t p = 0;
         for (unsigned i = 0; i < count; ++i) {
-            if (p + 46 > cd.size() || rd32(&cd[p]) != 0x02014b50u) { error = path.filename().string() + " esta danado"; return false; }
+            if (p + 46 > cd.size() || rd32(&cd[p]) != 0x02014b50u) { error = utf8(path.filename()) + " está dañado."; return false; }
             ZipEntry z;
             z.method = rd16(&cd[p + 10]);
             z.crc = rd32(&cd[p + 16]);
@@ -232,7 +238,7 @@ public:
             z.usize = rd32(&cd[p + 24]);
             const std::uint16_t n = rd16(&cd[p + 28]), m = rd16(&cd[p + 30]), k = rd16(&cd[p + 32]);
             z.local = rd32(&cd[p + 42]);
-            if (p + 46 + n > cd.size()) { error = path.filename().string() + " esta danado"; return false; }
+            if (p + 46 + n > cd.size()) { error = utf8(path.filename()) + " está dañado."; return false; }
             std::string full(reinterpret_cast<const char*>(&cd[p + 46]), n);
             const auto slash = full.find_last_of("/\\");
             z.name = lower(slash == std::string::npos ? full : full.substr(slash + 1));
@@ -247,22 +253,22 @@ public:
         f_.clear();
         f_.seekg(z.local);
         f_.read(reinterpret_cast<char*>(h), 30);
-        if (!f_ || rd32(h) != 0x04034b50u) { error = z.name + ": entrada danada en el ZIP"; return false; }
+        if (!f_ || rd32(h) != 0x04034b50u) { error = "El ZIP está dañado (" + z.name + ")."; return false; }
         f_.seekg(std::streamoff(z.local) + 30 + rd16(h + 26) + rd16(h + 28));
         std::vector<std::uint8_t> packed(z.csize);
         f_.read(reinterpret_cast<char*>(packed.data()), std::streamsize(z.csize));
-        if (!f_) { error = z.name + ": el ZIP esta incompleto"; return false; }
+        if (!f_) { error = "El ZIP está incompleto (" + z.name + ")."; return false; }
         if (z.method == 0) {
             out = std::move(packed);
         } else if (z.method == 8) {
             out.assign(z.usize, 0);
             const std::size_t got = tinfl_decompress_mem_to_mem(out.data(), out.size(), packed.data(), packed.size(), 0);
-            if (got != z.usize) { error = z.name + ": no se pudo descomprimir"; return false; }
+            if (got != z.usize) { error = "No se pudo descomprimir " + z.name + ": el ZIP parece dañado."; return false; }
         } else {
-            error = z.name + ": compresion no soportada (metodo " + std::to_string(z.method) + ")";
+            error = z.name + " usa una compresión no soportada (método " + std::to_string(z.method) + "). Vuelve a comprimirlo como ZIP normal.";
             return false;
         }
-        if (out.size() != z.usize) { error = z.name + ": tamano inesperado"; return false; }
+        if (out.size() != z.usize) { error = z.name + " tiene un tamaño inesperado."; return false; }
         return true;
     }
 
@@ -292,7 +298,7 @@ fs::path find_in(const fs::path& dir, const std::string& name) {
     if (fs::is_regular_file(dir / name, ec)) return dir / name;
     const std::string want = lower(name);
     for (const auto& e : fs::directory_iterator(dir, ec))
-        if (e.is_regular_file(ec) && lower(e.path().filename().string()) == want) return e.path();
+        if (e.is_regular_file(ec) && lower(utf8(e.path().filename())) == want) return e.path();
     return {};
 }
 
@@ -303,7 +309,7 @@ bool find_bios(const std::vector<fs::path>& dirs, std::vector<std::uint8_t>& bio
             const fs::path p = find_in(d, n);
             if (p.empty()) continue;
             std::string err;
-            if (lower(p.extension().string()) == ".zip") {
+            if (lower(utf8(p.extension())) == ".zip") {
                 Zip z;
                 if (!z.open(p, err)) continue;
                 for (const auto& e : z.entries())
@@ -323,7 +329,7 @@ bool find_bios(const std::vector<fs::path>& dirs, std::vector<std::uint8_t>& bio
 void import_saves(const fs::path& root, const fs::path& rom_dir, std::vector<std::string>* log) {
     auto note = [&](const std::string& s) { if (log) log->push_back(s); };
     std::vector<fs::path> dirs = {rom_dir, root / "roms", root, rom_dir / "nvram"};
-    if (lower(rom_dir.filename().string()) == "roms") dirs.push_back(rom_dir.parent_path() / "nvram");
+    if (lower(utf8(rom_dir.filename())) == "roms") dirs.push_back(rom_dir.parent_path() / "nvram");
     dirs.push_back(root / "nvram");
     std::error_code ec;
     fs::create_directories(root / "saves", ec);
@@ -374,16 +380,16 @@ bool kofxi_prepare(const fs::path& source_in, const fs::path& root, std::string&
                    const KofxiChip* chips, std::size_t count) {
     std::error_code ec;
     fs::path source = source_in;
-    if (fs::is_regular_file(source, ec) && lower(source.extension().string()) != ".zip") source = source.parent_path();
+    if (fs::is_regular_file(source, ec) && lower(utf8(source.extension())) != ".zip") source = source.parent_path();
     const bool is_zip = fs::is_regular_file(source, ec);
     Zip zip;
     if (is_zip && !zip.open(source, error)) return false;
-    if (!is_zip && !fs::is_directory(source, ec)) { error = "no se encontro " + source.string(); return false; }
+    if (!is_zip && !fs::is_directory(source, ec)) { error = "No se encontró " + utf8(source) + "."; return false; }
 
     const fs::path data_dir = root / "data", ext_dir = root / "config" / "extracted";
     fs::create_directories(data_dir, ec);
     fs::create_directories(ext_dir, ec);
-    if (ec) { error = "no se pudo crear la carpeta data o config/extracted"; return false; }
+    if (ec) { error = "No se pudo crear la carpeta data o config\\extracted."; return false; }
 
     const int total = int(count) + 1;
     std::vector<std::pair<fs::path, fs::path>> ready;  // temporal -> destino
@@ -399,7 +405,10 @@ bool kofxi_prepare(const fs::path& source_in, const fs::path& root, std::string&
             for (const auto& e : zip.entries())
                 if (e.name == lower(c.name) && e.usize == c.size) { hit = &e; ++hits; }
             if (hits != 1) {
-                error = std::string(c.name) + (hits ? " aparece repetido en el ZIP" : " no esta en el ZIP (se necesita el set kofxi de Atomiswave)");
+                const std::string zip_name = utf8(source.filename());
+                if (hits) error = zip_name + " trae " + c.name + " repetido.";
+                else if (i == 0) error = zip_name + " no es la ROM de KOF XI (no tiene " + c.name + ").";
+                else error = zip_name + " está incompleto: le falta " + c.name + ".";
                 discard();
                 return false;
             }
@@ -407,13 +416,14 @@ bool kofxi_prepare(const fs::path& source_in, const fs::path& root, std::string&
         } else {
             const fs::path p = find_in(source, c.name);
             if (p.empty() || !read_file(p, raw) || raw.size() != c.size) {
-                error = std::string("falta ") + c.name + " de " + std::to_string(c.size) + " bytes en " + source.string();
+                error = std::string("En la carpeta ") + utf8(source) + " falta " + c.name + " (" +
+                        std::to_string(c.size) + " bytes).";
                 discard();
                 return false;
             }
         }
         if (kofxi_sha256_hex(raw.data(), raw.size()) != c.sha256) {
-            error = std::string(c.name) + ": no coincide con el set de KOF XI que usa este juego (otra version o archivo danado)";
+            error = std::string(c.name) + " no coincide con la ROM de KOF XI que usa este juego (es otra versión o está dañado).";
             discard();
             return false;
         }
@@ -421,17 +431,17 @@ bool kofxi_prepare(const fs::path& source_in, const fs::path& root, std::string&
         dec.resize(raw.size());
         crypto->decrypt(raw.data(), dec.data(), raw.size(), c.offset / 2);
         if (kofxi_sha256_hex(dec.data(), dec.size()) != c.sha256_dec) {
-            error = std::string(c.name) + ": el resultado no coincide con la referencia";
+            error = std::string(c.name) + ": el resultado no coincide con la referencia.";
             discard();
             return false;
         }
         const fs::path tmp = data_dir / (std::string(c.name) + ".dec.tmp");
-        if (!write_file(tmp, dec.data(), dec.size())) { error = "no se pudo escribir en data (espacio en disco?)"; discard(); return false; }
+        if (!write_file(tmp, dec.data(), dec.size())) { error = "No se pudo escribir en la carpeta data (¿falta espacio en el disco?)."; discard(); return false; }
         ready.emplace_back(tmp, data_dir / (std::string(c.name) + ".dec"));
         if (i == 0) {
-            if (dec.size() < kPayloadOffset + kPayloadSize) { error = "el primer chip es demasiado corto"; discard(); return false; }
+            if (dec.size() < kPayloadOffset + kPayloadSize) { error = "El primer chip es demasiado corto."; discard(); return false; }
             const fs::path ptmp = ext_dir / "kofxi_payload.bin.tmp";
-            if (!write_file(ptmp, dec.data() + kPayloadOffset, kPayloadSize)) { error = "no se pudo escribir config/extracted"; discard(); return false; }
+            if (!write_file(ptmp, dec.data() + kPayloadOffset, kPayloadSize)) { error = "No se pudo escribir en config\\extracted."; discard(); return false; }
             ready.emplace_back(ptmp, ext_dir / "kofxi_payload.bin");
         }
     }
@@ -439,7 +449,7 @@ bool kofxi_prepare(const fs::path& source_in, const fs::path& root, std::string&
     for (auto& r : ready) {
         fs::remove(r.second, ec);  // en Windows, rename no siempre reemplaza un archivo existente
         fs::rename(r.first, r.second, ec);
-        if (ec) { error = "no se pudo guardar " + r.second.filename().string() + " (el juego esta abierto?)"; discard(); return false; }
+        if (ec) { error = "No se pudo guardar " + utf8(r.second.filename()) + " (¿hay otra copia del juego abierta?)."; discard(); return false; }
     }
     import_saves(root, is_zip ? source.parent_path() : source, log);
     const std::string flag = "KOF XI Atomiswave AX3201. Ocho chips verificados.\n";

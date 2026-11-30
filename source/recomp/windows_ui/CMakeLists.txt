@@ -10,6 +10,14 @@ if(WIN32 AND TARGET kofxi_boot)
     "${CMAKE_CURRENT_SOURCE_DIR}/portable_win.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/version.rc")
   target_link_libraries(kofxi_boot PRIVATE comdlg32)  # elegir kofxi.zip la primera vez (fase 10.5)
+  # config/kofxi.toml de fabrica dentro del EXE: si falta, se vuelve a crear (fase 10.5).
+  set(_toml "${CMAKE_CURRENT_SOURCE_DIR}/../../packaging/windows/config/kofxi.toml")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_toml}")
+  file(READ "${_toml}" KOFXI_DEFAULT_TOML)
+  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/kofxi_default_toml.h"
+       CONTENT "#pragma once\n// Generado desde packaging/windows/config/kofxi.toml\nstatic const char kKofxiDefaultToml[] = R\"KOFXITOML(@KOFXI_DEFAULT_TOML@)KOFXITOML\";\n"
+       @ONLY)
+  target_include_directories(kofxi_boot PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   if(MSVC)
     target_link_options(kofxi_boot PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
   else()

@@ -66,10 +66,11 @@ TEST_CASE("the GPU choice cycles auto, integrated and dedicated") {
     menu.open(SystemSettings{});
     menu.move(1);
     menu.activate();  // SYSTEM
+    // DISPLAY MODE (solo Windows), SCALE, FILTER, TEXTURES, PRESENT, INPUT LAG, RUN-AHEAD, GPU.
 #ifdef KOFXI_WINDOWS_UI
-    menu.move(5);
+    menu.move(7);
 #else
-    menu.move(4);
+    menu.move(6);
 #endif
     CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
     CHECK(menu.settings().gpu == 1);
@@ -120,29 +121,33 @@ TEST_CASE("netplay page: host waits, join needs an address, connecting can be ca
     menu.open(SystemSettings{});
     menu.move(4);  // NETPLAY
     CHECK(menu.activate() == SystemMenu::Action::None);
-    // Anfitrion: MODE, INPUT DELAY, MAX ROLLBACK, WAIT FOR PLAYER 2, BACK.
-    menu.move(1);
-    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
+    // Anfitrion: NAME, MODE, INPUT DELAY, MAX ROLLBACK, OVERLAY, TEST CONTROLLER, WAIT FOR PLAYER 2, BACK.
+    menu.move(2);
+    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);  // AUTO -> 0
+    CHECK(menu.settings().net_delay == 0);
+    menu.adjust(1);
+    menu.adjust(1);
+    menu.adjust(1);
     CHECK(menu.settings().net_delay == 3);
     menu.move(1);
     CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
     CHECK(menu.settings().net_window == 7);
-    menu.move(1);
+    menu.move(3);
     CHECK(menu.activate() == SystemMenu::Action::NetStart);
     // Invitado: sin IP no conecta; la IP se teclea en su fila.
-    menu.move(-3);
+    menu.move(-5);  // MODE
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK_FALSE(menu.settings().net_host);
-    menu.move(1);  // HOST IP
+    menu.move(1);  // HOST IP / CODE
     menu.type_text("192.168.1.55\b");
     CHECK(menu.settings().net_address == "192.168.1.5");
-    menu.move(2);  // CONNECT
+    menu.move(3);  // OVERLAY, TEST CONTROLLER, CONNECT
     CHECK(menu.activate() == SystemMenu::Action::NetStart);
     NetMenuStatus st;
     st.state = 1;
-    menu.set_net_status(st);
-    menu.move(-10);
-    CHECK(menu.activate() == SystemMenu::Action::NetCancel);  // CANCEL es la primera fila
+    menu.set_net_status(st);  // al cambiar de estado el cursor vuelve a la primera fila
+    menu.move(2);              // OVERLAY, TEST CONTROLLER, CANCEL
+    CHECK(menu.activate() == SystemMenu::Action::NetCancel);
     CHECK(menu.back() == SystemMenu::Action::None);
     CHECK(menu.back() == SystemMenu::Action::Close);
 }
@@ -156,6 +161,7 @@ TEST_CASE("during a netplay session the home menu hides cheats and reset; leavin
     menu.open(SystemSettings{});
     menu.move(1);  // NETPLAY
     CHECK(menu.activate() == SystemMenu::Action::None);
+    menu.move(3);  // YOUR INPUT DELAY, OVERLAY, TEST CONTROLLER, LEAVE
     CHECK(menu.activate() == SystemMenu::Action::None);  // LEAVE: primera pulsacion arma
     CHECK(menu.activate() == SystemMenu::Action::NetLeave);
     CHECK(menu.back() == SystemMenu::Action::None);
@@ -201,7 +207,7 @@ TEST_CASE("host ip can be entered with arrows only") {
     menu.open(s);
     menu.move(4);
     menu.activate();  // NETPLAY
-    menu.move(1);     // HOST IP
+    menu.move(2);     // NAME, MODE, HOST IP / CODE
     CHECK(menu.activate() == SystemMenu::Action::None);  // entra a editar: 192.168.1.1
     CHECK(menu.settings().net_address == "192.168.1.1");
     menu.adjust(1);   // agrega un caracter (copia el anterior)
@@ -214,4 +220,22 @@ TEST_CASE("host ip can be entered with arrows only") {
     menu.move(1);     // 0 -> espacio (borrar)
     CHECK(menu.activate() == SystemMenu::Action::Changed);  // ENTER termina y limpia
     CHECK(menu.settings().net_address == "192.168.1.0");
+}
+
+// Fase 10.5: con flechas tambien se escriben las letras del codigo de partida.
+TEST_CASE("a match code can be entered with arrows only") {
+    using namespace dream::render;
+    SystemMenu menu;
+    SystemSettings s;
+    s.net_host = false;
+    s.net_address = "9";
+    menu.open(s);
+    menu.move(4);
+    menu.activate();  // NETPLAY
+    menu.move(2);     // HOST IP / CODE
+    menu.activate();
+    menu.move(-2);    // sube: 9 -> . -> A
+    CHECK(menu.settings().net_address == "A");
+    menu.move(-10);   // A -> L (sin I)
+    CHECK(menu.settings().net_address == "L");
 }

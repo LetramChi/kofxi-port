@@ -9,13 +9,17 @@ namespace {
 using u32 = std::uint32_t;
 }
 
-void InputMenu::open(const Bindings& b) {
+void InputMenu::open(const Bindings& b, const std::vector<std::string>& devices) {
     bindings_ = b;
     player_ = 0;
+    // devices[0] es el teclado; devices[1] y [2], los mandos de P1 y P2 si estan conectados.
+    pad_connected_[0] = devices.size() > 1;
+    pad_connected_[1] = devices.size() > 2;
+    device_ = pad_connected_[0] ? 1 : 0;
     open_ = true;
     awaiting_ = false;
     dirty_ = false;
-    row_ = kFirstBinding;
+    row_ = kRemapRow;  // fase 10.5: abrir y Enter configura el mando de una vez
 }
 
 DeviceBindings& InputMenu::editing() {
@@ -79,6 +83,7 @@ void InputMenu::adjust(int delta, unsigned device_count) {
         device_ = static_cast<unsigned>((static_cast<int>(device_) + delta % n + n) % n);
     } else if (row_ == kPlayerRow) {
         player_ = static_cast<unsigned>((static_cast<int>(player_) + delta % 2 + 2) % 2);
+        device_ = pad_connected_[player_] ? 1 : 0;  // el mando del jugador, si lo tiene
     } else if (row_ == kDeadzoneRow) {
         bindings_.deadzone_percent = std::clamp(bindings_.deadzone_percent + delta * 5, 0, 90);
         dirty_ = true;
@@ -208,6 +213,9 @@ void InputMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height,
     row(kDeviceRow, "DEVICE", "< " + device_name + " >");
     row(kDeadzoneRow, "DEAD ZONE", "< " + std::to_string(bindings_.deadzone_percent) + "% >");
     row(kRampRow, "TRIGGER RAMP", bindings_.trigger_ramp ? "< ON >" : "< OFF >");
+    // Fase 10.4/10.5: la misma pantalla de NETPLAY > TEST CONTROLLER, para el jugador elegido arriba.
+    row(kTestRow, "TEST CONTROLLER", ">");
+    row(kRemapRow, "QUICK REMAP", "A-E, START, COIN >");
 
     y += static_cast<int>(s);
     fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
@@ -225,9 +233,8 @@ void InputMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height,
         }
     }
 
-    // Fase 10.4: la misma pantalla de NETPLAY > TEST CONTROLLER, para el jugador elegido arriba.
-    row(test_row(), "TEST CONTROLLER", ">");
-    row(remap_row(), "QUICK REMAP", "A-E, START, COIN >");
+    fill_rect(rgba, pitch, width, height, left, y, right - left, 1, kUiGrey);
+    y += static_cast<int>(s);
     row(reset_row(), "RESET THIS DEVICE", "");
     row(close_row(), "BACK", "");
 
@@ -332,7 +339,8 @@ void SystemMenu::open(const SystemSettings& settings, bool launcher) {
 namespace {
 // Tambien las letras del codigo de partida por internet (fase 10.2; sin I ni O, que no se usan).
 constexpr char kIpChars[] = "0123456789.ABCDEFGHJKLMNPQRSTUVWXYZ ";
-constexpr int kIpCount = 12;
+// Todos: con flechas se llega a cada letra del codigo y al espacio (borrar). Antes eran 12 fijos.
+constexpr int kIpCount = static_cast<int>(sizeof kIpChars) - 1;
 // NAME: espacio primero (borra), letras, numeros, guion y punto.
 constexpr char kNameChars[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.|";
 constexpr int kNameCount = static_cast<int>(sizeof kNameChars) - 1;
@@ -442,10 +450,15 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
         case kOvlStatsRow: settings_.show_fps = !settings_.show_fps; dirty_ = true; return Action::Changed;
         case kOvlFullRow: settings_.net_full_stats = !settings_.net_full_stats; dirty_ = true; return Action::Changed;
         case kOvlComboRow: settings_.combo_damage = !settings_.combo_damage; dirty_ = true; return Action::Changed;
-        case kNetModeRow:
+        case kNetModeRow: {
             settings_.net_host = !settings_.net_host;
+            // Cambian las filas de abajo; el cursor sigue en MODE (desde la fase 10.1 NAME va arriba).
+            const auto now = visible_rows();
             row_ = 0;
+            for (std::size_t i = 0; i < now.size(); ++i)
+                if (now[i] == kNetModeRow) row_ = static_cast<int>(i);
             break;
+        }
         case kNetDelayRow: {
             if (net_.state == 2) {
                 // En partida (fase 10.3): el retraso del control propio, 0-6. El rival no cambia.
@@ -489,7 +502,9 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
             settings_.low_latency = !settings_.low_latency;
             break;
         case kRunAheadRow:
-            settings_.run_ahead = static_cast<unsigned>((static_cast<int>(settings_.run_ahead) + step + 3) % 3);
+            // 9.8: solo OFF y 1. El nivel 2 da tirones entre rounds (la rafaga emula de golpe las cargas
+            // del juego); vuelve cuando eso este resuelto.
+            settings_.run_ahead = settings_.run_ahead ? 0u : 1u;
             break;
         case kPresentRow:
             settings_.present = cycle(settings_.present, 3);
@@ -591,7 +606,11 @@ SystemMenu::Action SystemMenu::activate() {
     }
     if (id == kNetModeRow) {
         settings_.net_host = !settings_.net_host;
+        // El cursor sigue en MODE (desde la fase 10.1 NAME va arriba).
+        const auto now = visible_rows();
         row_ = 0;
+        for (std::size_t i = 0; i < now.size(); ++i)
+            if (now[i] == kNetModeRow) row_ = static_cast<int>(i);
         dirty_ = true;
         return Action::Changed;
     }
@@ -1010,7 +1029,7 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
         row(kLatencyRow, "INPUT LAG", settings_.low_latency ? "< LOW >" : "< CLASSIC >");
         {
             static const char* const kRunAhead[] = {"< OFF >", "< 1 FRAME >", "< 2 FRAMES >"};
-            row(kRunAheadRow, "RUN-AHEAD", kRunAhead[std::min(settings_.run_ahead, 2u)]);
+            row(kRunAheadRow, "RUN-AHEAD", kRunAhead[std::min(settings_.run_ahead, 1u)]);
         }
         {
             static const char* const kGpu[] = {"< AUTO >", "< INTEGRATED >", "< DEDICATED >"};

@@ -21,6 +21,7 @@ TEST_CASE("CONTROLLERS lists Start, Coin, A-E, directions, then the rest") {
         // terminar en el control esperado para esa posicion.
         InputMenu m;
         m.open(Bindings::defaults());
+        m.move(1);  // CONTROLLERS abre en QUICK REMAP; START es la fila siguiente (fase 10.5)
         for (unsigned i = 0; i < n; ++i) m.move(1);
         m.activate();
         REQUIRE(m.awaiting());
@@ -37,7 +38,8 @@ TEST_CASE("an empty capture clears only the row being edited") {
     InputMenu m;
     const Bindings d = Bindings::defaults();
     m.open(d);
-    // Fila 0 de la lista de controles: START.
+    // Fila 0 de la lista de controles: START, justo debajo de QUICK REMAP.
+    m.move(1);
     m.activate();
     REQUIRE(m.awaiting());
     m.apply_capture(Binding{}, false);
@@ -53,6 +55,7 @@ TEST_CASE("escape during a capture keeps the old binding") {
     InputMenu m;
     const Bindings d = Bindings::defaults();
     m.open(d);
+    m.move(1);
     m.activate();
     m.apply_capture(Binding{}, true);
     CHECK(m.bindings().keyboard[PadControl::Start] == d.keyboard[PadControl::Start]);
@@ -64,4 +67,18 @@ TEST_CASE("a cleared row survives the bindings file round trip") {
     const Bindings back = Bindings::from_text(b.to_text());
     CHECK_FALSE(back.keyboard[PadControl::Test].bound());
     CHECK(back.keyboard[PadControl::Service] == b.keyboard[PadControl::Service]);
+}
+
+// Fase 10.5: con mando conectado DEVICE empieza en el mando del jugador (el teclado queda despues);
+// sin mando, en el teclado. CONTROLLERS abre en QUICK REMAP.
+TEST_CASE("CONTROLLERS starts on the player's gamepad and on QUICK REMAP") {
+    InputMenu m;
+    m.open(Bindings::defaults(), {"KEYBOARD", "PAD UNO"});
+    CHECK(m.device() == 1);
+    CHECK(m.activate() == InputMenu::Action::QuickRemap);
+    m.set_player(1);  // P2 sin mando
+    CHECK(m.device() == 0);
+    InputMenu k;
+    k.open(Bindings::defaults());
+    CHECK(k.device() == 0);
 }

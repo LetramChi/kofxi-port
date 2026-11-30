@@ -3,6 +3,7 @@
 #include "portable_profile.h"
 #include "../devices/kofxi_net_lobby.h"
 #include "../devices/kofxi_prepare.h"
+#include "kofxi_default_toml.h"
 
 #define NOMINMAX
 #include <windows.h>
@@ -10,6 +11,7 @@
 #include <fcntl.h>
 #include <io.h>
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -126,14 +128,17 @@ bool first_time_preparation(std::vector<std::string>& args) {
         }
     }
     if (rom.empty()) rom = kofxi_prepare_find_rom(root);
+    if (rom.empty() &&
+        MessageBoxW(nullptr,
+                    widen("Primera vez: hay que preparar el juego desde tu ROM de KOF XI "
+                          "(kofxi.zip, el set de Atomiswave).\n\n"
+                          "Elige el archivo en la ventana siguiente. Toma unos segundos y solo se hace una vez.\n\n"
+                          "También puedes dejar kofxi.zip en la carpeta roms, junto al juego.").c_str(),
+                    L"KOF XI", MB_OKCANCEL | MB_ICONINFORMATION) != IDOK)
+        return false;
+    // Si el archivo elegido no sirve, se puede elegir otro sin cerrar el juego.
+    for (;;) {
     if (rom.empty()) {
-        if (MessageBoxW(nullptr,
-                        L"Primera vez: hay que preparar el juego desde tu ROM de KOF XI "
-                        L"(kofxi.zip, el set de Atomiswave).\n\n"
-                        L"Elige el archivo en la ventana siguiente. Toma unos segundos y solo se hace una vez.\n\n"
-                        L"Tambien puedes dejar kofxi.zip en la carpeta roms, junto al juego.",
-                        L"KOF XI", MB_OKCANCEL | MB_ICONINFORMATION) != IDOK)
-            return false;
         wchar_t file[1024] = L"kofxi.zip";
         OPENFILENAMEW ofn{};
         ofn.lStructSize = sizeof(ofn);
@@ -145,26 +150,36 @@ bool first_time_preparation(std::vector<std::string>& args) {
         if (!GetOpenFileNameW(&ofn)) return false;
         rom = fs::path(file);
     }
-    std::fprintf(stderr, "preparacion: desde %s\n", rom.string().c_str());
-    std::string error;
+    {
+        const auto u = rom.u8string();
+        std::fprintf(stderr, "preparacion: desde %s\n", std::string(u.begin(), u.end()).c_str());
+    }
     std::vector<std::string> log;
+    std::string error;
     bool ok = false;
+    const auto started = std::chrono::steady_clock::now();
     {
         PrepareWindow window;
-        window.set("Preparando desde " + rom.filename().string() + "...");
+        {
+            const auto u = rom.filename().u8string();
+            window.set("Preparando desde " + std::string(u.begin(), u.end()) + "...");
+        }
         ok = kofxi_prepare(rom, root, error, &log, [&](int step, int total, const std::string& line) {
             window.set(line + "\n\n" + std::to_string(step) + " de " + std::to_string(total));
         });
     }
     for (const auto& l : log) std::fprintf(stderr, "preparacion: %s\n", l.c_str());
-    if (!ok) {
-        std::fprintf(stderr, "preparacion: ERROR %s\n", error.c_str());
-        MessageBoxW(nullptr, (L"No se pudo preparar el juego:\n\n" + widen(error) +
-                              L"\n\nSe necesita kofxi.zip, el set de Atomiswave (el mismo de Flycast o MAME).").c_str(),
-                    L"KOF XI", MB_OK | MB_ICONERROR);
-        return false;
+    std::fprintf(stderr, "preparacion: %.1f s\n",
+                 std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count());
+    if (ok) return true;
+    std::fprintf(stderr, "preparacion: ERROR %s\n", error.c_str());
+    const std::string text = "No se pudo preparar el juego.\n\n" + error +
+                             "\n\nSe necesita kofxi.zip, el set de Atomiswave que usan Flycast y MAME."
+                             "\n\n¿Quieres elegir otro archivo?";
+    if (MessageBoxW(nullptr, widen(text).c_str(), L"KOF XI", MB_YESNO | MB_ICONWARNING) != IDYES) return false;
+    rom.clear();
+    log.clear();
     }
-    return true;
 }
 } // namespace
 
@@ -194,10 +209,22 @@ bool prepare_windows_launch(std::vector<std::string>& args) {
     std::erase(args, "--no-console");
     if (!portable) return true;
     if (!fs::is_regular_file("config/kofxi.toml")) {
-        std::fprintf(stderr, "Falta config/kofxi.toml. Vuelve a descomprimir el juego.\n");
-        MessageBoxW(nullptr, L"Falta config\\kofxi.toml. Vuelve a descomprimir el ZIP del juego.", L"KOF XI",
-                    MB_OK | MB_ICONERROR);
-        return false;
+        // Solo son ajustes: si se borro, se vuelve a crear con los valores de fabrica (fase 10.5).
+        std::error_code ec;
+        fs::create_directories("config", ec);
+        std::FILE* f = std::fopen("config/kofxi.toml", "wb");
+        const bool ok = f && std::fwrite(kKofxiDefaultToml, 1, sizeof(kKofxiDefaultToml) - 1, f) ==
+                                 sizeof(kKofxiDefaultToml) - 1;
+        if (f) std::fclose(f);
+        if (!ok) {
+            std::fprintf(stderr, "No se pudo crear config/kofxi.toml.\n");
+            MessageBoxW(nullptr,
+                        L"No se pudo crear config\\kofxi.toml. Revisa que la carpeta del juego no sea de solo "
+                        L"lectura (por ejemplo, Archivos de programa).",
+                        L"KOF XI", MB_OK | MB_ICONERROR);
+            return false;
+        }
+        std::fprintf(stderr, "config/kofxi.toml no estaba: creado con los valores de fabrica\n");
     }
     if (kofxi_prepare_needed(fs::current_path()) && !first_time_preparation(args)) return false;
     fs::create_directories("saves");

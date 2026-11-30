@@ -34,7 +34,9 @@ public:
     // remapeo rapido empezado en el segundo caso.
     enum class Action { None, Close, Save, OpenPadTest, QuickRemap };
 
-    void open(const Bindings& b);
+    // `devices` es window.devices(): KEYBOARD y luego un mando por jugador. Si el jugador tiene mando,
+    // DEVICE empieza en el mando (fase 10.5).
+    void open(const Bindings& b, const std::vector<std::string>& devices = {});
     void close() { open_ = false; }
     bool is_open() const noexcept { return open_; }
 
@@ -42,7 +44,12 @@ public:
     // screen shows.
     unsigned device() const noexcept { return device_; }
     unsigned player() const noexcept { return player_; }
-    void set_player(unsigned p) noexcept { player_ = p > 1 ? 1 : p; }
+    void set_player(unsigned p) noexcept {
+        player_ = p > 1 ? 1 : p;
+        device_ = pad_connected_[player_] ? 1 : 0;
+    }
+    // Deja el cursor en TEST CONTROLLER o en QUICK REMAP (al volver de esa pantalla).
+    void focus_quick_rows(bool remap) noexcept { row_ = remap ? kRemapRow : kTestRow; }
 
     const Bindings& bindings() const noexcept { return bindings_; }
     bool dirty() const noexcept { return dirty_; }
@@ -64,18 +71,19 @@ public:
               const std::vector<std::string>& devices) const;
 
 private:
-    // Rows above the bindings, then one row per control, then the rows below.
-    enum Row : int { kPlayerRow = 0, kDeviceRow, kDeadzoneRow, kRampRow, kFirstBinding };
+    // Filas de arriba (con TEST CONTROLLER y QUICK REMAP a mano, fase 10.5), una por control, y abajo
+    // RESET y BACK.
+    enum Row : int { kPlayerRow = 0, kDeviceRow, kDeadzoneRow, kRampRow, kTestRow, kRemapRow, kFirstBinding };
     int binding_count() const {
         int n = 0;
         for (unsigned i = 0; i < kPadControlCount; ++i)
             if (pad_control_menu_visible(static_cast<PadControl>(i))) ++n;
         return n;
     }
-    int row_count() const { return kFirstBinding + binding_count() + 4; }
-    int test_row() const { return kFirstBinding + binding_count(); }
-    int remap_row() const { return test_row() + 1; }
-    int reset_row() const { return remap_row() + 1; }
+    int row_count() const { return kFirstBinding + binding_count() + 2; }
+    int test_row() const { return kTestRow; }
+    int remap_row() const { return kRemapRow; }
+    int reset_row() const { return kFirstBinding + binding_count(); }
     int close_row() const { return reset_row() + 1; }
     bool on_binding(int row, PadControl& out) const;
 
@@ -88,6 +96,7 @@ private:
     bool dirty_ = false;
     unsigned device_ = 0;  // 0 is the keyboard; anything else is the player's gamepad set
     unsigned player_ = 0;
+    bool pad_connected_[2] = {false, false};
     int row_ = kFirstBinding;
 };
 

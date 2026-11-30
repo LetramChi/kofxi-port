@@ -1,4 +1,26 @@
-# KOF XI Fase 9.7 · Resultados
+# KOF XI Fase 9.8 · Resultados
+
+## Fase 9.8: preparación sin Python, remapeo rápido, código ordenado y arreglos
+
+LC con RTX 3070 Ti (2560 x 1440 al 150 %), sin red, en una carpeta nueva desde el kit.
+
+| Prueba (versión final) | Resultado |
+|---|---|
+| Preparación desde kofxi.zip (sin Python) | El EXE pidió el archivo, verificó los 8 chips con sus SHA-256 y arrancó solo: **2,4 s**. Importó console.bin y aw_bios_flash.bin de Flycast. Con un ZIP que no es la ROM avisa, no escribe nada y deja elegir otro. El descifrado C++ coincide byte a byte con el preparador anterior (pruebas con chips sintéticos). |
+| config/kofxi.toml borrado | Se vuelve a crear con los valores de fábrica y el juego arranca. |
+| Remapeo rápido desde CONTROLLERS | Los 7 botones (A–E, Start, Coin) asignados al mando y guardados en una pasada. DEVICE parte en el mando conectado. |
+| Botón al cerrar el menú | Ya no llega al juego (antes podía elegir un personaje al salir de F2). |
+| Aviso de versión | "esta 9.8, ultima publicada 9.7": consulta correcta a GitHub, sin aviso porque no hay una más nueva. |
+| Run-ahead 1 | Antes, en transiciones y entre rounds la imagen se congelaba 250–470 ms (el juego seguía a 1,00X). Ahora se muestran los cuadros normales en esos momentos: en una sesión de 5 min, 0 congelamientos y 846 cuadros mostrados así. Quedan tirones sueltos de 50–75 ms. |
+| Run-ahead 2 | 6 a 13 tirones de 70–374 ms por sesión, en las cargas entre rounds, con cortes de audio en los mismos cuadros. **Desactivado en 9.8** hasta corregirlo. |
+| Pipelines de Vulkan | Con la caché en cache/: 0–3 pipelines nuevas por sesión, 0 tirones atribuidos a pipelines. |
+| Pruebas automáticas del menú | 15 casos, 107 comprobaciones sin errores. Al ponerlas al día aparecieron dos errores, ya corregidos: con el mando no se podían escribir las letras del código de partida, y al cambiar MODE el cursor saltaba a NAME. |
+
+**Errores encontrados y corregidos.** El config/kofxi.toml del kit 9.7 traía STAGE = 00 CAMBODIA y VS LIMIT = NONE (quedó guardado de una prueba); en 9.8 vienen en AUTO. Quien ya tenga la 9.7 puede ponerlos en AUTO en F2 → Cheats.
+
+**Pendiente.** Una vez el juego quedó en "No responde" al pasar a ventana con run-ahead y PRESENT IMMEDIATE; no se repitió. Desde 9.8, si el juego deja de avanzar 5 s, startup.log anota dónde quedó (líneas "bloqueo:"). Prueba en red del retraso por jugador durante la partida. Run-ahead 2. Relé para redes que bloquean la conexión directa.
+
+SHA-256 del EXE distribuido: **b841d9ee0169706e77258c47beea5390fd16ba1f92561215d27eb4788eb1afcf**.
 
 ## Fase 9.7: juego por internet sin VPN
 

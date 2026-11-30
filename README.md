@@ -13,13 +13,13 @@ On Windows, open **kofxi_boot.exe** in the root of the game folder, next to **SD
 
 ## Game Menu
 
-**F2** or **Select + RB** opens the main menu and pauses the game. The main screen lists:
+**F2** or **Select + RB** opens the main menu and pauses the game. The version appears at the top right (for example **V9.8**); when a newer one is published on GitHub the menu also shows **NEW VERSION V9.x ON GITHUB** (the game checks once at startup, reading only the latest version number; set `KOFXI_UPDATE_CHECK=0` to skip it). The main screen lists:
 
 | Entry | Functions |
 |---|---|
 | Resume Game | Closes the menu and returns to the game. The cursor starts here, so **F2** then **Enter** resumes at once. |
-| System | Display mode, scale, filter, textures, presentation (vsync), **Input Lag** (low / classic), **Run-Ahead** (off / 1 / 2 frames, offline only), **GPU** (auto / integrated / dedicated), **overlay** on/off, FPS counter, and master volume. |
-| Controllers | Choose P1 or P2 and keyboard or gamepad. Remap buttons (listed as Start, Coin, A–E, directions, Service, Test), adjust the deadzone, and reset bindings. The KEYBOARD page only accepts keys and the GAMEPAD page only accepts buttons and sticks. |
+| System | Display mode, scale, filter (**SHARP**, **SHARP+** or **SMOOTH**), textures, presentation (vsync), **Input Lag** (low / classic), **Run-Ahead** (off / 1 frame, offline only), **GPU** (auto / integrated / dedicated), **overlay** on/off, FPS counter, and master volume. |
+| Controllers | Choose P1 or P2. **Device** starts on that player's gamepad when one is connected (P1 uses the first gamepad, P2 the second) and on the keyboard otherwise; the keyboard is always the last option. Below Trigger Ramp are **Test Controller** and **Quick Remap** (the cursor starts on Quick Remap, so **Enter** maps A–E, Start and Coin one by one). Then the buttons (Start, Coin, A–E, directions, Service, Test), deadzone and reset. The KEYBOARD page only accepts keys and the GAMEPAD page only accepts buttons and sticks. If P2 takes a key P1 was using, it is removed from P1. |
 | Cheats | Game rules at the top (all bosses, duplicate characters, stage, win limit), then life, super and TAG per player, LDM with any character, CPU STOP, round time, TIME STOP, and JUDGEMENT. |
 | Netplay | Play against another PC over the local network (beta). See **Netplay** below. |
 | Reset Game | Restarts the ROM. Requires a second press to confirm. |
@@ -27,7 +27,7 @@ On Windows, open **kofxi_boot.exe** in the root of the game folder, next to **SD
 
 Navigate with the arrow keys or D-pad. **Enter** or the bottom gamepad button opens a section. **Esc** or the right button returns to the main menu, with the cursor on the section you left. From the main screen, **Esc** resumes the game. **F2** also closes the menu. While binding a button, **Esc** cancels the capture (on the KEYBOARD page the gamepad's right button also cancels) and **Del** leaves the row unbound ("--"), for example to disable Service or Test. Del cannot be bound to a control. **Select** inserts a coin when released.
 
-Changes in Controllers and options in System and Cheats are saved to **config/kofxi.toml**. Scale and GPU take effect on the next launch.
+Changes in Controllers and options in System and Cheats are saved to **config/kofxi.toml**. Scale and GPU take effect on the next launch. If **config/kofxi.toml** is missing, the game creates it again with the factory settings (all cheats off). Buttons still held when a menu closes do not reach the game until you release them.
 
 ### Keys
 
@@ -54,7 +54,7 @@ Other keys: **9** is P1 SERVICE, **Esc** goes back in menus, **Enter** confirms.
 
 Two PCs can play a versus match with rollback netcode ([GekkoNet](https://github.com/HeatXD/GekkoNet)), on the same home network or over the internet with a match code, without a VPN and without opening ports. Both PCs need **the same version**: the same `kofxi_boot.exe` and the same game data prepared from the same ROM. If either differs, the connection is refused with a message. Internet play has been tested between a home connection and a phone hotspot.
 
-**Before you play.** Map your controls on each PC in **F2 → Controllers** as **player 1** and close the screen to save them, or use the quick remap in **Test Controller** (below). In netplay every player uses the player 1 controls of their own PC, even the one who appears as player 2. Controls are not sent to the other PC.
+**Before you play.** Map your controls on each PC in **F2 → Controllers** as **player 1** (**Quick Remap** is the fastest way) and close the screen to save them, or use the quick remap in **Test Controller** (below). In netplay every player uses the player 1 controls of their own PC, even the one who appears as player 2. Controls are not sent to the other PC.
 
 **Your name.** The first row of **F2 → Netplay** is **NAME**, up to 24 characters (letters, digits, space, `-`, `.` and `|`, for example `SDX | LETRAM`). It starts as the computer name. Type it on the keyboard or paste it with **Ctrl+V**; with a gamepad press the bottom button on the row, change each letter with Up/Down, move with Left/Right and press the button again to finish. Letters are shown in capitals because the game font has no lowercase.
 
@@ -71,15 +71,16 @@ Two PCs can play a versus match with rollback netcode ([GekkoNet](https://github
 2. The guest sets **Mode** to **JOIN (PLAYER 2)**, types the code in **Host IP / Code** (with or without the dash) and chooses **CONNECT**. The code never contains 0, O, 1 or I.
 3. Both games send packets to every address of the other one at the same time (home network, internet IPv4 and IPv6) and keep the first that answers, usually in 1 to 3 seconds. Then the session starts exactly as on a LAN.
 
-The code only works while the host is waiting. The match server is a small free service on Cloudflare (`server/kofxi-match` in the source): it only exchanges the two PCs' addresses, and the match itself goes directly between both PCs. Over the internet the menu shows **INTERNET** instead of the other player's IP, so nobody's public IP appears on a stream; the session log still records it. If the guest cannot connect within 25 seconds, the routers on both sides block direct connections (strict NAT, common on some mobile networks); a relay for those cases is planned. Ping depends on both connections: a wired connection gives the lowest, and a phone hotspot adds 30 to 50 ms. **Input Delay AUTO** adapts to it. To use another match server, or none, set `net_server = 'https://...'` or `net_server = 'off'` in the `[jugador]` section of config/kofxi.toml.
+The code is copied to the host's clipboard (**(COPIED)** appears next to it), ready to paste into a chat; the guest pastes it with **Ctrl+V** in HOST IP / CODE, or enters it with the D-pad (every letter of the code is reachable). The code only works while the host is waiting. The match server is a small free service on Cloudflare (`server/kofxi-match` in the source): it only exchanges the two PCs' addresses, and the match itself goes directly between both PCs. Over the internet the menu shows **INTERNET** instead of the other player's IP, so nobody's public IP appears on a stream; the session log still records it. If the guest cannot connect within 25 seconds, the routers on both sides block direct connections (strict NAT, common on some mobile networks); a relay for those cases is planned. Ping depends on both connections: a wired connection gives the lowest, and a phone hotspot adds 30 to 50 ms. **Input Delay AUTO** adapts to it. To use another match server, or none, set `net_server = 'https://...'` or `net_server = 'off'` in the `[jugador]` section of config/kofxi.toml.
 
 On Windows, the first time, Windows Firewall may ask for permission: allow **private networks**, and **public networks** too for internet play (a phone hotspot is usually a public network). Netplay uses UDP port **7000** on both PCs. If they cannot see each other, both PCs must be on the same network (the first three numbers of the IP must match, for example `192.168.1.x`).
 
 | Option | Meaning |
 |---|---|
 | Input Delay | Frames of input delay, 0–6 or **AUTO** (default). Only the host chooses it. AUTO measures the ping before starting: on a home network (ping under 20 ms) it picks **1**, and rollback corrects the few inputs that arrive late; over longer distances it adds one frame for every 16 ms of one-way delay. |
+| Your Input Delay | During a session: your own input delay, 0–6. It changes only your side (the other player keeps theirs) and is applied at once; the line at the bottom right shows **DELAY YOU x / RIVAL y**. Best changed between rounds. |
 | Max Rollback | Most frames the game may rewind to correct a late input, 4–8 (default 6). Only the host chooses it. |
-| Overlay | Player names **(F7)**, score, FPS + stats **(F10)** and stats detail (simple or full). Saved to config/kofxi.toml. Available before, while waiting and during a session. |
+| Overlay | Player names **(F7)**, score, FPS + stats **(F10)**, stats detail (simple or full) and **Combo Damage** (on by default, offline too: from the second hit, the damage of the current combo appears in a box above HIT COMBO, for example **45 DMG**, in the game's own units: 112 is one character's full life). Saved to config/kofxi.toml. Available before, while waiting and during a session. |
 | Test Controller | Shows the stick and the A–D, E, Start and Coin buttons exactly as netplay sends them. Available before connecting, while the host waits and during a session. **Hold Start for 2 seconds** for a quick remap: press, one by one, A LP, B LK, C HP, D HK, E, Start and Coin. A key goes to your keyboard and a button or stick to your gamepad; if it was on another control it is removed there. **Esc** skips one, **Del** clears the key. It is saved when you finish. Hold Esc to go back. |
 | Leave Netplay | Ends the session and restarts the game offline with your own save memories. Requires a second press. |
 
@@ -101,28 +102,25 @@ A grey line at the bottom right, between CREDIT(S) and the P2 power gauge, shows
 
 ## Preparation
 
-With Python **3.11 or later**, place **kofxi.zip** in **roms** or next to the EXE and run **Prepare_KOF_XI.cmd**. You can also drag and drop the ZIP onto the CMD or select it in the file dialog. Once the installation is prepared, simply open the EXE.
+No Python needed. Open **kofxi_boot.exe**: the first time it asks for your **kofxi.zip** (the Atomiswave set, the same one Flycast and MAME use), checks it and prepares the game in a few seconds, then starts. If **kofxi.zip** is already in **roms** or next to the EXE, or you drag it onto the EXE, it does not ask. This happens only once.
 
-If you are importing Flycast unlocks, place the **kofxi.zip.nvmem** and **kofxi.zip.nvmem2** memory files in **nvram** before preparing the game. They are also searched for next to the cartridge and in an `nvram` folder alongside an external `roms` folder. To import `nvmem2`, the preparer requires the corresponding BIOS in **awbios.zip** or **bios0.ic23**, or included in the set. You can specify exact paths from the root of the kit:
-
-~~~powershell
-py -3 tools/prepare.py --roms "D:/Arcade/roms/kofxi.zip" --guardados "D:/Arcade/nvram" --bios "D:/Arcade/roms/awbios.zip"
-~~~
+To bring your Flycast unlocks, put **kofxi.zip.nvmem** and **kofxi.zip.nvmem2** next to your kofxi.zip or in **nvram** before the first start. For `nvmem2` the BIOS **awbios.zip** (or **bios0.ic23**) must be in that same folder. An existing profile in **saves** is never overwritten.
 
 ## Which files to keep
 
 | Location | Purpose |
 |---|---|
 | `config/kofxi.toml` | Desktop, controls, game, and cheat configuration. The small `game` and `binary` blocks tell the executable which program to load and where to boot. |
-| `config/extracted/kofxi_payload.bin` and `data/` | Prepared program and cartridge used by the EXE. |
+| `config/extracted/kofxi_payload.bin` and `data/` | Prepared program and cartridge used by the EXE. If they are missing, the EXE asks for kofxi.zip again. |
+| `cache/` | Shader pipelines saved by the game. It can be deleted; it is rebuilt while playing. |
 | `saves/` | Active port save memories, including `console.bin` and `aw_bios_flash.bin`. Keep this folder to preserve your profile. |
 | `saves_red/` | Copy of the host's save memories for the last netplay session. Created by netplay; it can be deleted. |
 | `overlays/` | PNG bezels/frames. The configuration selects one by its path. |
 | `logs/` | Last session report and startup messages. Netplay sessions are kept in `logs/red`. |
-| `sources/` | Build instructions in `BUILD.md`. The buildable source code of each version (`kofxi-port-source.zip`) is attached to its release. |
+| `sources/` | Build instructions in `BUILD.md`. The source code is in the repository's `source/` folder, and each release also attaches it as `kofxi-port-source.zip`. |
 | `tests/RESULTS.md` | Results for this release (the repository also has the menu screenshots). |
 
-After the preparer displays **Preparacion completada** (Preparation complete), launch the game and verify your unlocks. You can archive **roms/kofxi.zip**, the BIOS, and the original **nvram** copies outside the kit. If you use Flycast or other games with those files, keep the copy they use.
+Once the game has started, verify your unlocks. You can archive **roms/kofxi.zip**, the BIOS, and the original **nvram** copies outside the kit. If you use Flycast or other games with those files, keep the copy they use.
 
 ## Console, fullscreen, and overlay
 
@@ -142,10 +140,10 @@ The long **[functions]** list and **symbols.tsv** are located in the sources und
 
 ## Performance with Vulkan
 
-In **F2 → System → Scale**, **1x** uses the internal 640 x 480 resolution even when playing in fullscreen. The port scales the image to fit the monitor. You can check the FPS and relative game speed with **F10**.
+In **F2 → System → Scale**, **1x** uses the internal 640 x 480 resolution even when playing in fullscreen. The port scales the image to fit the monitor. **Filter → SHARP+** keeps pixels square and only softens the edge between them when the scale is not a whole number (at whole-number scales it looks exactly like SHARP); **SMOOTH** blurs the whole image. Menus, the FPS line and the combo damage are drawn at the window's resolution, so they stay crisp with any filter. Shader pipelines are kept in **cache/** after the first run, so new effects do not stutter the next time. You can check the FPS and relative game speed with **F10**.
 
 **System → Input Lag.** **LOW** (default) shows each frame as soon as the game finishes it and reads the controls just before the next one. In tests the time the program adds between reading the controls and handing the picture to the screen dropped from about 17 ms (**CLASSIC**, the previous order) to 5–7 ms, on both test PCs and in netplay. CLASSIC is kept for comparison. Every 30 s **startup.log** writes a `latencia:` line with the average and the peak.
 
-**System → Run-Ahead** (offline only; it switches itself off in netplay). KOF XI draws the result of a button press two frames after it reads it; this port already shows each drawing at once, without the extra frame the board's double buffering adds. Run-ahead removes those two frames too: every frame the game is saved, run 1 or 2 frames further with the same input (silently), the last one is shown and the game goes back. **1 FRAME** removes 16 ms, **2 FRAMES** 33 ms; a few moves that respond one frame earlier skip their first animation frame with 2. It costs emulating 1 or 2 extra frames per frame (no extra drawing). Off by default. If the PC cannot keep up (more than 20% of frames over 16.7 ms in 2 s), it lowers itself one step and goes back up after 30 s without trouble; startup.log records each change. Measured work per frame (limit 16.7 ms): 4.6–5.7 ms without run-ahead, 6–10 ms with 1 and 7–12 ms with 2 on the two test PCs.
+**System → Run-Ahead** (offline only; it switches itself off in netplay). KOF XI draws the result of a button press two frames after it reads it; this port already shows each drawing at once, without the extra frame the board's double buffering adds. **1 FRAME** removes one more frame (16 ms): every frame the game is saved, run one frame further with the same input (silently), that frame is shown and the game goes back. It costs emulating one extra frame per frame (no extra drawing). Off by default. In scenes where the game itself skips frames (transitions, loading between rounds) the normal frames are shown, so the picture never freezes. If the PC cannot keep up (more than 20% of frames over 16.7 ms in 2 s), it switches itself off and comes back after 30 s without trouble; startup.log records each change. **2 FRAMES** is disabled in 9.8: it caused stutters between rounds and will return when that is fixed; a saved value of 2 becomes 1. Measured work per frame (limit 16.7 ms): 4.6–5.7 ms without run-ahead and 5–10 ms with 1 on the two test PCs.
 
 On laptops with two GPUs, **System → GPU** chooses the integrated or dedicated one (the `KOFXI_GPU` environment variable, `integrada` or `dedicada`, overrides it for one session). At 640 x 480 the game is limited by the CPU, not the GPU: an integrated Radeon 680M runs it as fast as an RTX 3070 Ti. Results for this release are in **tests/RESULTS.md**.

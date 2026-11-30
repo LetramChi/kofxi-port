@@ -86,6 +86,7 @@ void kofxi_runahead_set(unsigned frames);
 bool kofxi_runahead_active();      // los cuadros reales no se dibujan ni se presentan: lo hace la rafaga
 int kofxi_runahead_render_mode();  // -1 sin run-ahead, 0 no dibujar este render, 1 dibujarlo
 bool kofxi_runahead_take_present();  // presentar en este vblank (ultimo cuadro adelantado)
+bool kofxi_runahead_real_vblank();   // vblank real sin rafaga desde el anterior: presentarlo normal (10.5)
 void kofxi_runahead_tick(double work_ms);  // trabajo de un cuadro real con su rafaga (seguro automatico)
 // Opt-in direct fight entry, run at the vblank boundary (register_devices.cpp).
 void kofxi_direct_entry_vblank(dream::System& sys);
@@ -271,6 +272,81 @@ LONG WINAPI kofxi_crash_filter(EXCEPTION_POINTERS* info) {
     std::fflush(stderr);
     return EXCEPTION_EXECUTE_HANDLER;
 }
+
+// Vigilante de bloqueos (fase 10.5). Si el hilo principal deja de avanzar 5 s (la ventana queda en "No
+// responde"), se detiene un instante, se anota su pila en startup.log con las direcciones relativas
+// al EXE (se traducen a funciones con el EXE de la misma version) y sigue. Una vez por bloqueo.
+extern std::atomic<std::uint64_t> g_kofxi_heartbeat;
+void kofxi_print_thread_stack(HANDLE thread, CONTEXT ctx) {
+    static bool sym_ready = false;
+    const HANDLE proc = ::GetCurrentProcess();
+    if (!sym_ready) {
+        ::SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+        ::SymInitialize(proc, nullptr, TRUE);
+        sym_ready = true;
+    }
+    STACKFRAME64 frame{};
+    frame.AddrPC.Offset = ctx.Rip;
+    frame.AddrPC.Mode = AddrModeFlat;
+    frame.AddrFrame.Offset = ctx.Rbp;
+    frame.AddrFrame.Mode = AddrModeFlat;
+    frame.AddrStack.Offset = ctx.Rsp;
+    frame.AddrStack.Mode = AddrModeFlat;
+    for (unsigned i = 0; i < 40; ++i) {
+        if (!::StackWalk64(IMAGE_FILE_MACHINE_AMD64, proc, thread, &frame, &ctx, nullptr,
+                           ::SymFunctionTableAccess64, ::SymGetModuleBase64, nullptr))
+            break;
+        const DWORD64 pc = frame.AddrPC.Offset;
+        if (!pc) break;
+        char mod[MAX_PATH] = {};
+        const void* at = reinterpret_cast<const void*>(static_cast<std::uintptr_t>(pc));
+        kofxi_module_name(at, mod, sizeof mod);
+        if (std::strcmp(mod, "kofxi_boot.exe") == 0)
+            std::fprintf(stderr, "  %s rva=0x%llx\n", mod, static_cast<unsigned long long>(kofxi_module_rva(at)));
+        else {
+            const auto mbase = reinterpret_cast<std::uintptr_t>(::GetModuleHandleA(mod));
+            std::fprintf(stderr, "  %s +0x%llx\n", mod,
+                         static_cast<unsigned long long>(static_cast<std::uintptr_t>(pc) - mbase));
+        }
+    }
+}
+void kofxi_start_hang_watchdog() {
+    static bool started = false;
+    if (started) return;
+    started = true;
+    HANDLE main_thread = nullptr;
+    if (!::DuplicateHandle(::GetCurrentProcess(), ::GetCurrentThread(), ::GetCurrentProcess(), &main_thread,
+                           THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, 0))
+        return;
+    std::thread([main_thread] {
+        std::uint64_t last = 0;
+        unsigned still = 0;
+        bool reported = false;
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+            const std::uint64_t now = g_kofxi_heartbeat.load(std::memory_order_relaxed);
+            if (now != last || now == 0) {  // avanza (o aun no arranca el juego)
+                if (reported && now != last)
+                    std::fprintf(stderr, "bloqueo: el juego volvio a avanzar tras %u s\n", still);
+                last = now;
+                still = 0;
+                reported = false;
+                continue;
+            }
+            if (++still < 5 || reported) continue;
+            reported = true;
+            std::fprintf(stderr, "bloqueo: el juego no avanza hace 5 s (si estabas moviendo la ventana, es normal). "
+                                 "Pila del hilo principal:\n");
+            if (::SuspendThread(main_thread) != static_cast<DWORD>(-1)) {
+                CONTEXT ctx{};
+                ctx.ContextFlags = CONTEXT_FULL;
+                if (::GetThreadContext(main_thread, &ctx)) kofxi_print_thread_stack(main_thread, ctx);
+                ::ResumeThread(main_thread);
+            }
+            std::fflush(stderr);
+        }
+    }).detach();
+}
 #endif
 
 // A saved choice must never override what the caller put in the environment: a script or a
@@ -283,6 +359,10 @@ LONG WINAPI kofxi_crash_filter(EXCEPTION_POINTERS* info) {
 // Servidor de partidas por internet (fase 10.2): "net_server=" en la seccion del sistema del TOML.
 // Vacio: el que trae el juego (kofxi_net_lobby.cpp); "off" lo desactiva.
 std::string g_net_server;
+
+// Latido del bucle principal (fase 10.5): sube en cada lectura de controles y en cada presentacion. Si
+// deja de subir, el vigilante (Windows) anota donde quedo detenido el hilo principal.
+std::atomic<std::uint64_t> g_kofxi_heartbeat{0};
 
 // Version del juego (fase 10.5): la pone recomp/CMakeLists.txt. Se ve en la portada del menu F2.
 #ifndef KOFXI_VERSION
@@ -405,7 +485,7 @@ dream::render::SystemSettings load_settings(const std::string& path) {
         else if (key == "low_latency")
             s.low_latency = value != "off";
         else if (key == "run_ahead")
-            s.run_ahead = static_cast<unsigned>(std::clamp(std::atoi(value.c_str()), 0, 2));
+            s.run_ahead = static_cast<unsigned>(std::clamp(std::atoi(value.c_str()), 0, 1));  // 9.8: 2 pasa a 1
         else if (key == "gpu")
             s.gpu = value == "integrated" ? 1u : value == "dedicated" ? 2u : 0u;
         else if (key == "overlay") {
@@ -964,6 +1044,7 @@ struct Live {
 
     // Leer la entrada (eventos, F2, pantalla completa, red y menus).
     bool present_poll(std::uint64_t frame, std::uint64_t guest_cycles) {
+        g_kofxi_heartbeat.fetch_add(1, std::memory_order_relaxed);
         guest_frame = frame;
         if (slow_log)
             std::fill(frame_stage_ms, frame_stage_ms + 6, 0.0);
@@ -986,6 +1067,9 @@ struct Live {
 #endif
             net_tick();
             pump_menu();
+            const bool menu_open_now = menu.is_open() || system.is_open();
+            if (menu_was_open && !menu_open_now) arm_input_gate();
+            menu_was_open = menu_open_now;
         }
         pending_poll = std::chrono::steady_clock::now();
         return true;
@@ -993,6 +1077,7 @@ struct Live {
 
     // Dibujar y presentar lo que muestra el juego (y las teclas que actuan sobre la imagen).
     void present_draw(std::uint64_t frame) {
+        g_kofxi_heartbeat.fetch_add(1, std::memory_order_relaxed);
         Measurement measurement{present_elapsed, present_samples};
         {
             // Fase 10.4: tiempo desde la presentacion anterior y lo que se hizo entre medio.
@@ -1325,7 +1410,27 @@ struct Live {
     // the keyboard are both live and either can be rebound. The stick and the triggers are read as
     // values rather than as flags: a real pad's travel reaches the guest, and a keyboard still
     // produces the extremes it always did, because a digital source reads a full 1.0.
+    // Fase 10.5: al cerrar un menu, los botones que siguen apretados (el que cerro el menu) no llegan al
+    // juego hasta soltarlos. Antes, salir del menu con un boton tambien elegia un personaje.
+    mutable std::uint16_t input_gate[2] = {0, 0};
+    bool menu_was_open = false;
+    void arm_input_gate() {
+        for (unsigned p = 0; p < 2; ++p) {
+            input_gate[p] = 0;
+            dream::maple::ControllerState now;
+            read_controls_raw(now, p);
+            input_gate[p] = static_cast<std::uint16_t>(~now.buttons);
+        }
+    }
     void read_controls(dream::maple::ControllerState& pad, unsigned player = 0) const {
+        read_controls_raw(pad, player);
+        if (player < 2 && input_gate[player]) {
+            const auto held = static_cast<std::uint16_t>(~pad.buttons);
+            input_gate[player] &= held;  // lo que se solto ya vuelve a contar
+            pad.buttons = static_cast<std::uint16_t>(pad.buttons | input_gate[player]);
+        }
+    }
+    void read_controls_raw(dream::maple::ControllerState& pad, unsigned player = 0) const {
         using dream::render::PadControl;
         std::uint16_t held = 0;
         if (window.pad_held(PadControl::Up, player))
@@ -1379,6 +1484,7 @@ struct Live {
     std::chrono::steady_clock::time_point pad_test_back_at{};
     // Fase 10.5: version en el menu y codigo de partida copiado al portapapeles.
     bool update_started = false, update_shown = false;
+    bool remap_from_controllers = false;  // para volver con el cursor en QUICK REMAP
     std::string copied_code;
     // Remapeo rapido en CONTROLLER TEST (fase 9.4): mantener START 2 s y luego pulsar, uno por uno,
     // A B C D E START COIN. Teclas van al teclado del jugador 1 y botones o ejes a su mando.
@@ -1541,7 +1647,7 @@ struct Live {
             // CONTROLLER TEST: todos los botones son para probar. Se sale manteniendo ESC (el boton
             // "atras" del mando tambien es un boton del juego) o con F2.
             dream::maple::ControllerState pad;
-            read_controls(pad, system.pad_test_player());
+            read_controls_raw(pad, system.pad_test_player());  // la prueba muestra todo
             system.set_pad_test(pad.buttons);
             if (remap_pump(pad.buttons)) {
                 pad_test_back_at = {};
@@ -1557,6 +1663,7 @@ struct Live {
                     if (system.back() == dream::render::SystemMenu::Action::BackToControllers) {
                         open_menu();
                         menu.set_player(player);
+                        menu.focus_quick_rows(remap_from_controllers);
                     }
                 }
             } else {
@@ -1655,6 +1762,7 @@ struct Live {
                 act == dream::render::InputMenu::Action::QuickRemap) {
                 // Fase 10.4: TEST CONTROLLER / QUICK REMAP desde CONTROLLERS, para P1 o P2.
                 const unsigned player = menu.player();
+                remap_from_controllers = act == dream::render::InputMenu::Action::QuickRemap;
                 apply_bindings();
                 close_menu();
                 system.open_pad_test(player);
@@ -2207,7 +2315,7 @@ struct Live {
     }
 
     void open_menu() {
-        menu.open(window.bindings());
+        menu.open(window.bindings(), window.devices());
         bindings_dirty = false;
         rearm_escape = false;
         // While the screen is up, escape backs out of it rather than ending the run.
@@ -3027,6 +3135,7 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
     // behaviour (no handler installed, nothing printed). See kofxi_crash_filter.
     if (std::getenv("DREAM_CRASH_REPORT"))
         ::SetUnhandledExceptionFilter(kofxi_crash_filter);
+    kofxi_start_hang_watchdog();
 #endif
     (void)keep;  // solo se usa en la build con ventana
     bool launch_menu = false;
@@ -3805,7 +3914,10 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
             // de la espera del ritmo; asi la imagen sale unos 10 ms antes. Los controles se leen despues
             // de la espera, justo antes del cuadro siguiente, como antes.
             const bool low_latency = (live->settings.low_latency || run_ahead) && !unthrottled;
-            if (low_latency && !run_ahead)
+            // Fase 10.5: si el juego no llego a su cuadro (sin rafaga), este vblank se muestra como sin
+            // run-ahead; si no, la pantalla se congelaba en cargas y transiciones.
+            const bool ra_fallback = run_ahead && kofxi_runahead_real_vblank();
+            if (low_latency && (!run_ahead || ra_fallback))
                 live->present_draw(sys.spg.frames());
             // Red: si vamos adelantados al rival, GekkoNet pide cuadros algo mas largos.
             if (const long long debt = kofxi_net_take_pace_debt_ns(); debt > 0)
