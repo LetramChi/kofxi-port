@@ -74,8 +74,10 @@ std::mutex g_status_mutex;
 std::function<void(const std::string&)> g_status;
 std::atomic<bool> g_cancel{false};
 
-void say(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
-void say(const char* fmt, ...) {
+// 9.9b: el log sigue en castellano, con todos los detalles; el menu (en ingles, como el resto) recibe
+// `ui`, una linea corta. ui vacio: solo log, la linea del menu no cambia.
+void say(const std::string& ui, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
+void say(const std::string& ui, const char* fmt, ...) {
     char line[512];
     va_list ap;
     va_start(ap, fmt);
@@ -83,8 +85,25 @@ void say(const char* fmt, ...) {
     va_end(ap);
     std::fprintf(stderr, "kofxi sala: %s\n", line);
     std::fflush(stderr);
+    if (ui.empty()) return;
     std::lock_guard<std::mutex> lock(g_status_mutex);
-    if (g_status) g_status(line);
+    if (g_status) g_status(ui);
+}
+// El error para el menu, en ingles (el de castellano va al log).
+std::mutex g_error_mutex;
+std::string g_error_en;
+void error_ui(const std::string& en) {
+    std::lock_guard<std::mutex> lock(g_error_mutex);
+    g_error_en = en;
+}
+std::string fmt_ui(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
+std::string fmt_ui(const char* fmt, ...) {
+    char line[256];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    return line;
 }
 
 // ---- huellas de archivos (64 bits, rapida) ----
@@ -422,7 +441,8 @@ bool resolve(const std::string& hostport, sockaddr_in& out) {
 struct StunResult {
     bool tried = false, ok = false, same_port = false, both = false, no_nat = false;
     sockaddr_in mapped{};
-    std::string summary;  // para el menu y el registro
+    std::string summary;  // para el registro (castellano)
+    std::string summary_en = "NOT CHECKED";  // para el menu
 };
 StunResult g_stun;
 
@@ -484,6 +504,7 @@ void stun_probe(sock_t s) {
     }
     if (!have_srv[0] && !have_srv[1]) {
         g_stun.summary = "sin internet (no se encontraron los servidores STUN)";
+        g_stun.summary_en = "NO INTERNET (STUN SERVERS NOT FOUND)";
         return;
     }
     sockaddr_in got[2]{};
@@ -517,6 +538,7 @@ void stun_probe(sock_t s) {
     }
     if (!have[0] && !have[1]) {
         g_stun.summary = "sin respuesta de los servidores STUN (sin internet o UDP bloqueado)";
+        g_stun.summary_en = "NO ANSWER FROM THE STUN SERVERS (NO INTERNET OR UDP BLOCKED)";
         return;
     }
     g_stun.ok = true;
@@ -524,15 +546,20 @@ void stun_probe(sock_t s) {
     g_stun.both = have[0] && have[1];
     g_stun.same_port = g_stun.both && got[0].sin_port == got[1].sin_port && got[0].sin_addr.s_addr == got[1].sin_addr.s_addr;
     g_stun.no_nat = is_local_ip(ntohl(g_stun.mapped.sin_addr.s_addr));
-    if (g_stun.no_nat)
+    if (g_stun.no_nat) {
         g_stun.summary = "conectado directo a internet, sin router (conexion directa posible)";
-    else if (!g_stun.both)
+        g_stun.summary_en = "DIRECT INTERNET, NO ROUTER (DIRECT CONNECTION POSSIBLE)";
+    } else if (!g_stun.both) {
         g_stun.summary = "NAT sin comprobar (respondio un solo servidor)";
-    else if (g_stun.same_port)
+        g_stun.summary_en = "NAT NOT CHECKED (ONLY ONE SERVER ANSWERED)";
+    } else if (g_stun.same_port) {
         g_stun.summary = "NAT compatible con conexion directa";
-    else
+        g_stun.summary_en = "NAT OK FOR A DIRECT CONNECTION";
+    } else {
         g_stun.summary = "NAT estricto (simetrico): la conexion directa probablemente no funcione";
-    say("internet: direccion publica %s (Cloudflare %s, Google %s); %s", addr_text(g_stun.mapped).c_str(),
+        g_stun.summary_en = "STRICT NAT (SYMMETRIC): A DIRECT CONNECTION WILL PROBABLY FAIL";
+    }
+    say("INTERNET: " + g_stun.summary_en, "internet: direccion publica %s (Cloudflare %s, Google %s); %s", addr_text(g_stun.mapped).c_str(),
         have[0] ? addr_text(got[0]).c_str() : "-", have[1] ? addr_text(got[1]).c_str() : "-",
         g_stun.summary.c_str());
 }
@@ -657,6 +684,14 @@ double median(std::vector<double> v) {
     return v[v.size() / 2];
 }
 
+const char* reject_text_en(unsigned r) {
+    switch (r) {
+        case kBadProto: return "DIFFERENT NETPLAY VERSION";
+        case kBadExe: return "THE GAME EXE (KOFXI_BOOT) IS NOT THE SAME ON BOTH PCS";
+        case kBadData: return "THE GAME DATA IS NOT THE SAME ON BOTH PCS";
+        default: return "REJECTED";
+    }
+}
 const char* reject_text(unsigned r) {
     switch (r) {
         case kBadProto: return "version de red distinta";
@@ -854,7 +889,7 @@ void host_register(std::shared_ptr<HostReg> reg, std::string server, std::string
             if (!ok || code.empty() || token.empty()) {
                 code.clear();
                 if (!warned)
-                    say("internet: el servidor de partidas no responde (%s); se reintenta, la red local sigue disponible",
+                    say("", "internet: el servidor de partidas no responde (%s); se reintenta, la red local sigue disponible",
                         r.error.empty() ? ("codigo " + std::to_string(r.status)).c_str() : r.error.c_str());
                 warned = true;
                 set_inet("INTERNET: MATCH SERVER UNAVAILABLE, RETRYING");
@@ -895,6 +930,11 @@ void host_register(std::shared_ptr<HostReg> reg, std::string server, std::string
 std::string kofxi_net_lobby_internet() {
     std::lock_guard<std::mutex> lock(g_inet_mutex);
     return g_inet;
+}
+
+std::string kofxi_net_lobby_error_ui() {
+    std::lock_guard<std::mutex> lock(g_error_mutex);
+    return g_error_en;
 }
 
 void kofxi_net_lobby_set_status(std::function<void(const std::string&)> fn) {
@@ -943,18 +983,19 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
     parse(e, c);
     const auto t0 = Clock::now();
     g_cancel = false;
-    say("calculando la huella del ejecutable y de los datos...");
+    error_ui("");
+    say("CHECKING THE GAME FILES...", "calculando la huella del ejecutable y de los datos...");
     std::uint64_t exe_h = 0xCBF29CE484222325ull;
     if (!hash_file(own_exe(), exe_h)) exe_h = 0;
     const std::uint64_t data_h = data_hash();
-    say("ejecutable %016llx, datos %016llx (%.1f s)", (unsigned long long)exe_h, (unsigned long long)data_h,
+    say("", "ejecutable %016llx, datos %016llx (%.1f s)", (unsigned long long)exe_h, (unsigned long long)data_h,
         secs_since(t0));
 
     Socket sock;
     // Al volver de una partida en red el proceso anterior puede tardar un momento en soltar el puerto.
     bool opened = sock.open(c.port);
     for (int i = 0; !opened && i < 15 && !g_cancel; ++i) {
-        if (i == 0) say("el puerto UDP %u esta ocupado; reintentando...", c.port);
+        if (i == 0) say(fmt_ui("UDP PORT %u IS BUSY, RETRYING...", c.port), "el puerto UDP %u esta ocupado; reintentando...", c.port);
         sock.close();
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
         opened = sock.open(c.port);
@@ -962,6 +1003,8 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
     if (!opened) {
         error = "no se pudo abrir el puerto UDP " + std::to_string(c.port) +
                 " (otro programa o una ventana anterior del juego lo usa: cierra el juego y abrelo de nuevo)";
+        error_ui("COULD NOT OPEN UDP PORT " + std::to_string(c.port) +
+                 " (ANOTHER PROGRAM OR AN EARLIER GAME WINDOW IS USING IT: CLOSE THE GAME AND OPEN IT AGAIN)");
         return false;
     }
     stun_probe(sock.s);
@@ -986,10 +1029,10 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
         std::string why;
         if (kofxi_state_file_read(state_path, skey, info, nullptr, why)) {
             my_state = info.hash;
-            say("estado de arranque %s: formato %u, %.1f MB, huella %016llx", state_path.c_str(), info.format,
+            say("", "estado de arranque %s: formato %u, %.1f MB, huella %016llx", state_path.c_str(), info.format,
                 info.size / 1048576.0, (unsigned long long)info.hash);
         } else {
-            say("estado de arranque %s: %s (se arranca normal y se guarda uno nuevo)", state_path.c_str(), why.c_str());
+            say("", "estado de arranque %s: %s (se arranca normal y se guarda uno nuevo)", state_path.c_str(), why.c_str());
         }
     };
 
@@ -999,7 +1042,8 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
         const std::vector<unsigned char> blob = pack(raw);
         check_state(raw, sizes);
         const std::uint32_t chunks = static_cast<std::uint32_t>((blob.size() + kChunk - 1) / kChunk);
-        say("ANFITRION: esperando al invitado en el puerto %u (hasta %u s). Internet: %s", c.port, c.timeout,
+        say(fmt_ui("HOST: WAITING FOR PLAYER 2 ON PORT %u (UP TO %u S). INTERNET: %s", c.port, c.timeout, g_stun.summary_en.c_str()),
+            "ANFITRION: esperando al invitado en el puerto %u (hasta %u s). Internet: %s", c.port, c.timeout,
             g_stun.summary.c_str());
         // Internet (fase 10.2): codigo de partida en el servidor, en paralelo a la red local.
         std::shared_ptr<HostReg> reg;
@@ -1058,16 +1102,20 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
         for (;;) {
             if (g_cancel) {
                 error = "cancelado";
+                error_ui("CANCELLED");
                 return false;
             }
             if (phase == kWait && secs_since(t0) > c.timeout) {
                 error = "el invitado no se conecto a tiempo";
+                error_ui("PLAYER 2 DID NOT CONNECT IN TIME");
                 return false;
             }
             if (phase != kWait && secs_since(heard) > 20) {
                 error = heard_n <= 1
                     ? "el invitado llego pero no recibe nuestras respuestas (revisa el firewall del invitado)"
                     : "se perdio la conexion con el invitado durante la preparacion";
+                error_ui(heard_n <= 1 ? "PLAYER 2 ARRIVED BUT DOES NOT GET OUR REPLIES (CHECK PLAYER 2'S FIREWALL)"
+                                      : "LOST THE CONNECTION WITH PLAYER 2 WHILE PREPARING");
                 return false;
             }
             if (phase != kWait && secs_since(ping_t) > 0.1) {
@@ -1085,7 +1133,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                 if (reg->gen != punch_gen) {
                     punch_gen = reg->gen;
                     punch = reg->guest;
-                    say("internet: %s busca la partida; abriendo la conexion (%s)...",
+                    say("", "internet: %s busca la partida; abriendo la conexion (%s)...",
                         reg->guest_name.empty() ? "el invitado" : reg->guest_name.c_str(), families_text(punch).c_str());
                     set_inet("INTERNET: PLAYER 2 FOUND, CONNECTING...");
                 }
@@ -1133,7 +1181,8 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                     peer_text = addr_text(from);
                     peer_name = hello_name;
                     std::fprintf(stderr, "kofxi sala: invitado desde %s\n", peer_text.c_str());
-                    say("invitado %s conectado%s", peer_name.empty() ? "?" : peer_name.c_str(),
+                    say(fmt_ui("PLAYER 2 %s CONNECTED%s", peer_name.empty() ? "?" : peer_name.c_str(), punch.empty() ? "" : " OVER THE INTERNET"),
+                        "invitado %s conectado%s", peer_name.empty() ? "?" : peer_name.c_str(),
                         punch.empty() ? "" : from.family() == AF_INET6 ? " por internet (IPv6)" : " por internet (IPv4)");
                     if (!punch.empty()) set_inet("");
                 }
@@ -1144,11 +1193,12 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                 if (why) {
                     sock.send(msg(kReject).put(why));
                     error = std::string("el invitado no coincide: ") + reject_text(why);
+                    error_ui(std::string("PLAYER 2 DOES NOT MATCH: ") + reject_text_en(why));
                     return false;
                 }
                 welcome();
                 if (phase == kWait) {
-                    say("enviando partidas guardadas (%zu bytes, %zu comprimidas, %u paquetes)...", raw.size(),
+                    say("SENDING THE SAVE DATA...", "enviando partidas guardadas (%zu bytes, %zu comprimidas, %u paquetes)...", raw.size(),
                         blob.size(), chunks);
                     for (std::uint32_t i = 0; i < chunks; ++i) enqueue(i);
                     phase = kSending;
@@ -1165,11 +1215,12 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                 if (rtts.size() < 5 && secs_since(phase_t) < 5) continue;
                 const std::uint64_t guest_state = r.get<std::uint64_t>();
                 use_state = r.ok && my_state && guest_state == my_state;
-                say(use_state ? "los dos PCs tienen el mismo estado de arranque: se salta el arranque"
+                say("", use_state ? "los dos PCs tienen el mismo estado de arranque: se salta el arranque"
                               : "estado de arranque distinto o ausente en un PC: arranque normal");
                 const double rtt = median(rtts);
                 chosen_delay = c.delay_auto ? kofxi_net_suggest_delay(rtt) : c.delay;
-                say("partidas guardadas entregadas en %.1f s; ping %.0f ms, retraso %u%s; empezando",
+                say(fmt_ui("SAVE DATA SENT. PING %.0f MS, DELAY %u. STARTING...", rtt, chosen_delay),
+                    "partidas guardadas entregadas en %.1f s; ping %.0f ms, retraso %u%s; empezando",
                     secs_since(phase_t), rtt, chosen_delay, c.delay_auto ? " (automatico)" : "");
                 phase = kGoing;
                 phase_t = Clock::now();
@@ -1184,6 +1235,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
         fs::remove_all(session_dir, ec);
         if (!write_saves(session_dir, raw, sizes)) {
             error = "no se pudo copiar las partidas guardadas a " + session_dir;
+            error_ui("COULD NOT COPY THE SAVE DATA TO " + session_dir);
             return false;
         }
     } else {
@@ -1195,13 +1247,16 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
             const std::string code = clean_code(c.join.substr(5));
             if (code.empty()) {
                 error = "el codigo de partida tiene 6 letras y numeros (sin 0, O, 1 ni I)";
+                error_ui("THE MATCH CODE HAS 6 LETTERS AND NUMBERS (NO 0, O, 1 OR I)");
                 return false;
             }
             if (server.empty()) {
                 error = "el servidor de partidas esta desactivado (KOFXI_MATCH_SERVER=off)";
+                error_ui("THE MATCH SERVER IS TURNED OFF (KOFXI_MATCH_SERVER=OFF)");
                 return false;
             }
-            say("INVITADO: buscando la partida %s en el servidor...", pretty_code(code).c_str());
+            say(fmt_ui("GUEST: LOOKING FOR MATCH %s ON THE SERVER...", pretty_code(code).c_str()),
+                "INVITADO: buscando la partida %s en el servidor...", pretty_code(code).c_str());
             std::string v6;
             const std::string form = "code=" + code + "&name=" + kofxi_http_escape(my_name) + "&ver=" + version + "&" +
                                      own_endpoints_form(sock, c.port, v6);
@@ -1209,6 +1264,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
             KofxiHttpResult r;
             if (!kofxi_http("POST", server + "/v1/join", form, r)) {
                 error = "no se pudo contactar al servidor de partidas (" + r.error + ")";
+                error_ui("COULD NOT REACH THE MATCH SERVER (CHECK THIS PC'S INTERNET CONNECTION)");
                 return false;
             }
             if (r.status != 200) {
@@ -1218,30 +1274,38 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                         : why == "version" ? std::string("el anfitrion tiene otra version del juego (EXE o datos distintos)")
                         : why == "busy"    ? std::string("esa partida ya tiene un invitado")
                                            : "el servidor de partidas respondio " + std::to_string(r.status) + " " + why;
+                error_ui(why == "not_found" ? "NO MATCH IS WAITING WITH CODE " + pretty_code(code) +
+                                                  " (CHECK THE CODE; IT ENDS IF THE HOST CANCELS)"
+                         : why == "version" ? std::string("THE HOST HAS ANOTHER VERSION OF THE GAME (DIFFERENT EXE OR DATA)")
+                         : why == "busy"    ? std::string("THAT MATCH ALREADY HAS A PLAYER 2")
+                                            : "THE MATCH SERVER ANSWERED " + std::to_string(r.status));
                 return false;
             }
             peer_name = clean_name(reply_get(r.body, "name"));
             cands = reply_endpoints(r.body);
             if (cands.empty()) {
                 error = "el anfitrion no publico ninguna direccion";
+                error_ui("THE HOST DID NOT PUBLISH ANY ADDRESS");
                 return false;
             }
             std::fprintf(stderr, "kofxi sala: internet: anfitrion con %zu direcciones (%s)\n", cands.size(),
                          families_text(cands).c_str());
             for (const auto& a : cands) std::fprintf(stderr, "kofxi sala:   %s\n", addr_text(a).c_str());
-            say("anfitrion %s encontrado; abriendo la conexion (%s)...", peer_name.empty() ? "?" : peer_name.c_str(),
+            say(fmt_ui("HOST %s FOUND, CONNECTING...", peer_name.empty() ? "?" : peer_name.c_str()),
+                "anfitrion %s encontrado; abriendo la conexion (%s)...", peer_name.empty() ? "?" : peer_name.c_str(),
                 families_text(cands).c_str());
             peer_text = "internet";
         } else {
             sockaddr_in to{};
             if (!resolve(c.join, to)) {
                 error = "no se reconoce la direccion " + c.join;
+                error_ui("UNKNOWN ADDRESS " + c.join);
                 return false;
             }
             sock.peer = Addr::v4(to);
             sock.have_peer = true;
             peer_text = addr_text(sock.peer);
-            say("INVITADO: conectando con %s ...", peer_text.c_str());
+            say(fmt_ui("GUEST: CONNECTING TO %s...", peer_text.c_str()), "INVITADO: conectando con %s ...", peer_text.c_str());
         }
         std::vector<unsigned char> blob;
         std::vector<bool> have;
@@ -1256,20 +1320,25 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
         for (;;) {
             if (g_cancel) {
                 error = "cancelado";
+                error_ui("CANCELLED");
                 return false;
             }
             if (!welcomed && secs_since(t0) > c.timeout) {
                 error = "el anfitrion no responde en " + peer_text;
+                error_ui("THE HOST DOES NOT ANSWER AT " + peer_text);
                 return false;
             }
             if (by_code && !sock.have_peer && secs_since(t0) > 25) {
                 error = "no se pudo abrir una conexion directa con el anfitrion por internet (los routers de los "
                         "dos lados la bloquean)";
+                error_ui("COULD NOT OPEN A DIRECT INTERNET CONNECTION WITH THE HOST (THE ROUTERS ON BOTH SIDES BLOCK IT)");
                 return false;
             }
             if (welcomed && secs_since(last_data) > 20) {
                 error = got == 0 ? "el anfitrion acepto pero no llego ninguna partida guardada (paquetes perdidos en la red)"
                                  : "se perdio la conexion con el anfitrion durante la preparacion";
+                error_ui(got == 0 ? "THE HOST ACCEPTED BUT NO SAVE DATA ARRIVED (PACKETS LOST ON THE NETWORK)"
+                                  : "LOST THE CONNECTION WITH THE HOST WHILE PREPARING");
                 return false;
             }
             if (!welcomed && secs_since(hello_t) > (sock.have_peer ? 0.3 : 0.1)) {
@@ -1289,6 +1358,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                         checked = true;
                         if (!unpack(blob, raw, raw_total)) {
                             error = "las partidas guardadas llegaron danadas";
+error_ui("THE SAVE DATA ARRIVED DAMAGED");
                             return false;
                         }
                         check_state(raw, sizes);
@@ -1317,7 +1387,8 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                 peer_text = addr_text(from);
                 std::fprintf(stderr, "kofxi sala: internet: conexion abierta con %s (%.1f s)\n", peer_text.c_str(),
                              secs_since(t0));
-                say("conexion abierta por internet (%s); preparando la partida...",
+                say(fmt_ui("CONNECTED OVER THE INTERNET (%s). PREPARING THE MATCH...", from.family() == AF_INET6 ? "IPV6" : "IPV4"),
+                    "conexion abierta por internet (%s); preparando la partida...",
                     from.family() == AF_INET6 ? "IPv6" : "IPv4");
                 hello_t = Clock::now() - std::chrono::seconds(1);  // saludo de inmediato por esa direccion
                 continue;
@@ -1331,7 +1402,11 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                 continue;
             }
             if (type == kReject) {
-                error = std::string("el anfitrion rechazo la conexion: ") + reject_text(r.get<std::uint8_t>());
+                {
+                    const auto rj = r.get<std::uint8_t>();
+                    error = std::string("el anfitrion rechazo la conexion: ") + reject_text(rj);
+                    error_ui(std::string("THE HOST REJECTED THE CONNECTION: ") + reject_text_en(rj));
+                }
                 return false;
             } else if (type == kWelcome && !welcomed) {
                 r.get<std::uint16_t>();
@@ -1346,13 +1421,15 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                 peer_name = get_name(r);
                 if (!r.ok || nf != kNumFiles || chunks != (packed + kChunk - 1) / kChunk) {
                     error = "mensaje del anfitrion no valido";
+                    error_ui("INVALID MESSAGE FROM THE HOST");
                     return false;
                 }
                 blob.assign(packed, 0);
                 have.assign(chunks, false);
                 welcomed = true;
                 last_data = Clock::now();
-                say("anfitrion %s acepto: rollback hasta %u cuadros%s; recibiendo partidas guardadas (%zu bytes, %u paquetes)...",
+                say(fmt_ui("HOST %s ACCEPTED. RECEIVING THE SAVE DATA...", peer_name.empty() ? "?" : peer_name.c_str()),
+                    "anfitrion %s acepto: rollback hasta %u cuadros%s; recibiendo partidas guardadas (%zu bytes, %u paquetes)...",
                     peer_name.empty() ? "?" : peer_name.c_str(), window, test ? ", entradas de prueba" : "", raw_total, chunks);
             } else if (type == kData && welcomed) {
                 const auto i = r.get<std::uint32_t>();
@@ -1369,7 +1446,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                 const auto d = r.get<std::uint8_t>();
                 if (r.ok && d <= 10) c.delay = d;
                 use_state = r.get<std::uint8_t>() != 0 && r.ok && my_state != 0;
-                say("el anfitrion eligio retraso %u%s", c.delay, use_state ? "; se usa el estado de arranque" : "");
+                say(fmt_ui("HOST CHOSE DELAY %u. STARTING...", c.delay), "el anfitrion eligio retraso %u%s", c.delay, use_state ? "; se usa el estado de arranque" : "");
                 // Responder a los GO repetidos un momento, por si se pierde el primer GOACK.
                 const auto end = Clock::now() + std::chrono::milliseconds(400);
                 sock.send(msg(kGoAck));
@@ -1381,12 +1458,14 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
         }
         if (!checked && !unpack(blob, raw, raw_total)) {
             error = "las partidas guardadas llegaron danadas";
+error_ui("THE SAVE DATA ARRIVED DAMAGED");
             return false;
         }
         std::error_code ec;
         fs::remove_all(session_dir, ec);
         if (!write_saves(session_dir, raw, sizes)) {
             error = "no se pudo escribir las partidas guardadas en " + session_dir;
+            error_ui("COULD NOT WRITE THE SAVE DATA TO " + session_dir);
             return false;
         }
     }
@@ -1407,7 +1486,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
         net += ",sfile=" + state_path;
     }
     set_env("KOFXI_NET", net);
-    say("listo en %.1f s: %s", secs_since(t0), net.c_str());
+    say("READY. STARTING THE MATCH...", "listo en %.1f s: %s", secs_since(t0), net.c_str());
     return true;
 }
 

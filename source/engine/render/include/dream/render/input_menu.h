@@ -186,7 +186,8 @@ struct NetMenuStatus {
 class SystemMenu {
 public:
     enum class Action { None, Changed, Exit, Close, Launch, Reset, Controllers, ToggleFullscreen,
-                        NetStart, NetCancel, NetLeave, NetDelay, BackToControllers, ReplayPlay };
+                        NetStart, NetCancel, NetLeave, NetDelay, BackToControllers, ReplayPlay, BoardTest, Update,
+                        OpenDownloadPage };
     // Pagina REPLAYS (fase 11): una fila por repeticion, de 10 en 10.
     struct ReplayRow {
         std::string label, value, team1, team2;
@@ -210,6 +211,15 @@ public:
     void set_version(const std::string& version, const std::string& newer = {}) {
         version_ = version;
         newer_ = newer;
+    }
+    // Actualizacion automatica (9.9.1). can: el release trae el zip y SHA256.txt (si no, solo se ofrece
+    // abrir la pagina). line: progreso o error, en el pie de la portada. busy: descargando/instalando
+    // (la fila se oculta). failed: la fila pasa a abrir la pagina de descarga.
+    void set_update_state(bool can, const std::string& line, bool busy, bool failed) {
+        update_can_ = can;
+        update_line_ = line;
+        update_busy_ = busy;
+        update_failed_ = failed;
     }
     void set_net_status(const NetMenuStatus& s) {
         // Al cambiar de estado cambian las filas de NETPLAY: el cursor vuelve a la primera.
@@ -299,6 +309,8 @@ private:
         kRunAheadRow,
         kFpsRow,
         kVolumeRow,
+        kBoardTestRow,
+        kUpdateRow,
         kExitRow,
         kResetRow,
         kCloseRow,
@@ -341,6 +353,7 @@ private:
 
     // Las filas visibles dependen de la página; row_ es el índice dentro de esa lista.
     std::vector<int> visible_rows() const;
+    bool update_row_visible() const;
     int current_row() const {
         const auto r = visible_rows();
         return row_ >= 0 && row_ < static_cast<int>(r.size()) ? r[static_cast<std::size_t>(row_)] : -1;
@@ -370,6 +383,8 @@ private:
     int remap_step_ = -1;
     std::string remap_last_;
     std::string version_, newer_;
+    bool update_can_ = false, update_busy_ = false, update_failed_ = false;
+    std::string update_line_;
     unsigned pad_test_player_ = 0;          // jugador que se prueba (desde CONTROLLERS puede ser P2)
     bool pad_test_from_controllers_ = false;
     float remap_hold_ = 0;  // 0..1 mientras se mantiene START para empezar el remapeo

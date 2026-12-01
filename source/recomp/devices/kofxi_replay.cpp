@@ -10,6 +10,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <thread>
 
 #include "kofxi_cheats.h"
@@ -33,7 +34,7 @@ namespace {
 constexpr std::uint32_t kFramePointEntry = 0x8C023128u;
 constexpr std::uint32_t kMagic = 0x5052584Bu;  // "KXRP"
 constexpr std::uint32_t kFormat = 1;
-constexpr std::size_t kKeep = 100;                     // repeticiones que se conservan
+constexpr std::size_t kKeep = 50;                      // repeticiones que se conservan (9.9.1: 100 -> 50, ~4-8 MB cada una)
 constexpr std::uint32_t kMaxFrames = 60u * 60u * 20u;  // una pelea de mas de 20 minutos no se graba
 constexpr std::uint32_t kSceneFight = 0x0303u;
 constexpr std::size_t kRoundClock = 0x27CB78u;  // u16, 99 al empezar cada round
@@ -48,6 +49,45 @@ struct Config {
 // SAVE REPLAYS del menu (9.9): se cambia desde la ventana mientras corre el juego.
 std::atomic<bool> g_user_record{true};
 bool recording_on() { return C.record && g_user_record.load(std::memory_order_relaxed); }
+
+// Bufers para el estado completo (~27 MB) ya reservados y tocados (9.9b). Guardar el estado en un
+// bufer nuevo obligaba a Windows a entregar y poner en cero 32 MB en ese mismo cuadro: era casi todo
+// el tiron de unos 50 ms al empezar cada pelea. Se preparan dos en otro hilo al arrancar y se
+// reciclan (el hilo que escribe el archivo devuelve el suyo al terminar).
+constexpr std::size_t kStateCap = 32u << 20;
+constexpr std::size_t kPoolMax = 3;
+std::mutex g_pool_m;
+std::vector<std::vector<std::uint8_t>> g_pool;
+std::vector<std::uint8_t> take_buffer() {
+    std::lock_guard<std::mutex> lock(g_pool_m);
+    if (g_pool.empty()) return {};
+    std::vector<std::uint8_t> b = std::move(g_pool.back());
+    g_pool.pop_back();
+    b.clear();
+    return b;
+}
+void give_buffer(std::vector<std::uint8_t>&& b) {
+    if (b.capacity() < kStateCap) {
+        std::vector<std::uint8_t>().swap(b);
+        return;
+    }
+    b.clear();
+    std::lock_guard<std::mutex> lock(g_pool_m);
+    if (g_pool.size() < kPoolMax) g_pool.push_back(std::move(b));
+    else std::vector<std::uint8_t>().swap(b);
+}
+void prewarm_pool(std::size_t n) {
+    std::thread([n] {
+        for (std::size_t i = 0; i < n; ++i) {
+            std::vector<std::uint8_t> b;
+            b.resize(kStateCap);  // toca cada pagina
+            give_buffer(std::move(b));
+        }
+    }).detach();
+}
+double ms_since(std::chrono::steady_clock::time_point t0) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
 
 std::atomic<int> g_writing{0};
 std::uint32_t g_message_id = 0;
@@ -298,7 +338,7 @@ void prune() {
 // Comprime y escribe en otro hilo: el juego sigue mientras tanto.
 void write_async(KofxiReplayFile f, std::string name) {
     ++g_writing;
-    std::thread([f = std::move(f), name = std::move(name)] {
+    std::thread([f = std::move(f), name = std::move(name)]() mutable {
         std::string error;
         const std::string path = (fs::path(C.dir) / name).string();
         if (kofxi_replay_write_file(path, f, error)) {
@@ -307,6 +347,7 @@ void write_async(KofxiReplayFile f, std::string name) {
         } else {
             std::fprintf(stderr, "repeticion NO guardada: %s\n", error.c_str());
         }
+        give_buffer(std::move(f.state));
         --g_writing;
     }).detach();
 }
@@ -331,16 +372,23 @@ void local_abort(const char* why) {
     if (!R.on) return;
     std::fprintf(stderr, "repeticion descartada: %s\n", why);
     R.on = false;
+    give_buffer(std::move(R.f.state));
     R.f = KofxiReplayFile{};
 }
 
 void local_begin(dream::System& sys, std::uint32_t sig) {
     KofxiReplayFile f;
     f.kind = 0;
+    const auto start = std::chrono::steady_clock::now();
+    f.state = take_buffer();
+    const bool reused = f.state.capacity() >= kStateCap;
     if (sys.nesting != 0 || !kofxi_state_save_portable(sys, f.state)) {
+        give_buffer(std::move(f.state));
         std::fprintf(stderr, "repeticion: no se pudo guardar el estado al empezar la pelea\n");
         return;
     }
+    std::fprintf(stderr, "repeticion: estado al empezar la pelea en %.1f ms%s\n", ms_since(start),
+                 reused ? "" : " (bufer nuevo)");
     const unsigned char* ram = sys.memory.ram();
     const unsigned t0 = (sig >> 16) & 0xFu, t1 = (sig >> 20) & 0xFu;
     f.meta = {{"kind", t0 == 1 && t1 == 1 ? "vs" : "cpu"},
@@ -364,7 +412,10 @@ void local_finish() {
     R.on = false;
     KofxiReplayFile f = std::move(R.f);
     R.f = KofxiReplayFile{};
-    if (f.hashes.size() < 120) return;  // menos de 2 s: no es una pelea
+    if (f.hashes.size() < 120) {  // menos de 2 s: no es una pelea
+        give_buffer(std::move(f.state));
+        return;
+    }
     f.meta.emplace_back("frames", std::to_string(f.hashes.size()));
     const std::string kind = meta_of(f, "kind");
     write_async(std::move(f), now_text("%Y-%m-%d_%H-%M-%S_") + kind + ".kxr");
@@ -442,6 +493,36 @@ struct Player {
     std::deque<std::pair<std::uint16_t, std::uint32_t>> hist[2];
 } P;
 
+// Verificacion (9.9b, --verificar-replays): reproduce una lista de repeticiones a toda velocidad,
+// sin mostrar casi nada, y anota cuales se separan de lo grabado.
+struct VerifyResult {
+    std::string name, version, what;  // what: "" igual, si no el problema
+    std::uint32_t frames = 0, played = 0;
+    bool ok = false;
+};
+struct Verify {
+    bool active = false, done = false, aborted = false;
+    std::vector<std::string> queue;
+    std::size_t next = 0;
+    std::vector<VerifyResult> results;
+    VerifyResult cur;
+    bool cur_open = false;
+    std::string report;
+    int exit_code = -1;
+    std::chrono::steady_clock::time_point t0{};
+} V;
+
+void verify_close(bool ok, const std::string& what, std::uint32_t played) {
+    if (!V.cur_open) return;
+    V.cur.ok = ok;
+    V.cur.what = what;
+    V.cur.played = played;
+    V.results.push_back(V.cur);
+    V.cur_open = false;
+    std::fprintf(stderr, "verificacion: %s %s%s%s\n", ok ? "IGUAL" : "PROBLEMA", V.cur.name.c_str(),
+                 what.empty() ? "" : ": ", what.c_str());
+}
+
 void note_input(unsigned side, std::uint16_t buttons_active_low) {
     const auto held = static_cast<std::uint16_t>(~buttons_active_low);
     auto& h = P.hist[side];
@@ -467,13 +548,13 @@ void restore_after(dream::System& sys) {
     g_kofxi_net_inputs[1] = P.ret_net_inputs[1];
     P.flash_suspended = false;
     P.st = St::Off;
-    std::vector<std::uint8_t>().swap(P.ret);
+    give_buffer(std::move(P.ret));
     P.f = KofxiReplayFile{};
     (void)sys;
 }
 
 void start_playback(dream::System& sys) {
-    P.ret.clear();
+    P.ret = take_buffer();
     if (sys.nesting != 0 || !kofxi_state_save_portable(sys, P.ret)) {
         P.st = St::Off;
         say("REPLAY: COULD NOT SAVE THE GAME FIRST");
@@ -495,6 +576,7 @@ void start_playback(dream::System& sys) {
         } catch (...) {
         }
         restore_after(sys);
+        verify_close(false, "el estado no se pudo cargar (otra version del formato)", 0);
         say("REPLAY FROM ANOTHER VERSION: CANNOT PLAY IT");
         std::fprintf(stderr, "repeticion: el estado no se pudo cargar (otra version)\n");
         kofxi_state_resume(sys, kFramePointEntry);
@@ -527,6 +609,12 @@ void start_playback(dream::System& sys) {
 }
 
 void stop_playback(dream::System& sys) {
+    if (V.active) {
+        char b[96];
+        if (P.desync) std::snprintf(b, sizeof b, "se separa en el cuadro %u de %u", P.desync_frame, total_frames());
+        verify_close(!P.desync && P.k >= total_frames(), P.desync ? b : P.k < total_frames() ? "interrumpida" : "",
+                     P.k);
+    }
     try {
         kofxi_state_load_portable(sys, P.ret);
     } catch (...) {
@@ -559,6 +647,7 @@ void check_hash(const unsigned char* ram) {
         P.desync = true;
         P.desync_frame = k;
         std::fprintf(stderr, "repeticion: se separo de la grabacion en el cuadro %u\n", k);
+        if (V.active && P.st == St::Playing) P.st = St::Stopping;  // no hace falta seguir
     }
 }
 
@@ -587,6 +676,11 @@ void kofxi_replay_configure(const std::string& dir, const std::string& version, 
     C.dir = dir;
     C.version = version;
     C.record = record;
+    static bool warmed = false;
+    if (!warmed) {
+        warmed = true;
+        prewarm_pool(2);
+    }
 }
 
 void kofxi_replay_set_record(bool on) { g_user_record.store(on, std::memory_order_relaxed); }
@@ -597,6 +691,59 @@ void kofxi_replay_shutdown(int ms) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
 }
 
+namespace {
+void verify_finish() {
+    V.active = false;
+    V.done = true;
+    std::size_t same = 0, bad = 0;
+    for (const auto& r : V.results) (r.ok ? same : bad)++;
+    const std::size_t skipped = V.queue.size() - V.results.size();
+    std::string out = "kofxi: verificacion de repeticiones con la version " + C.version + " (" + C.dir + ")\n\n";
+    for (const auto& r : V.results) {
+        char line[512];
+        std::snprintf(line, sizeof line, "%-9s %s  %u cuadros%s%s%s\n", r.ok ? "IGUAL" : "PROBLEMA", r.name.c_str(), r.frames,
+                      r.version.empty() ? "" : ", grabada con la ", r.version.c_str(),
+                      r.what.empty() ? "" : (std::string(": ") + r.what).c_str());
+        out += line;
+    }
+    char tail[256];
+    const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - V.t0).count();
+    std::snprintf(tail, sizeof tail, "\nresultado: %zu iguales, %zu con problema%s%s (%.0f s)\n", same, bad,
+                  skipped ? ", sin verificar " : "", skipped ? std::to_string(skipped).c_str() : "", s);
+    out += tail;
+    if (V.queue.empty()) out += "no hay repeticiones (.kxr) en esa carpeta\n";
+    V.report = out;
+    V.exit_code = bad || skipped || V.queue.empty() ? 1 : 0;
+    std::error_code ec;
+    fs::create_directories("logs", ec);
+    if (std::FILE* f = std::fopen("logs/verificacion-replays.txt", "w")) {
+        std::fputs(out.c_str(), f);
+        std::fclose(f);
+    }
+    std::fputs(out.c_str(), stderr);
+}
+
+void verify_step() {
+    if (V.aborted) V.next = V.queue.size();
+    while (V.next < V.queue.size()) {
+        const std::string path = V.queue[V.next++];
+        V.cur = VerifyResult{};
+        V.cur.name = fs::path(path).filename().string();
+        V.cur_open = true;
+        KofxiReplayFile head;
+        std::string why;
+        if (kofxi_replay_read_file(path, head, true, why)) {
+            V.cur.version = meta_of(head, "version");
+            V.cur.frames = static_cast<std::uint32_t>(std::strtoul(meta_of(head, "frames").c_str(), nullptr, 10));
+        }
+        std::string err;
+        if (kofxi_replay_play(path, err)) return;
+        verify_close(false, "no se pudo abrir: " + err, 0);
+    }
+    verify_finish();
+}
+}  // namespace
+
 void kofxi_replay_frame_point(dream::System& sys) {
     switch (P.st) {
         case St::Pending: local_abort("empieza una repeticion"); start_playback(sys); return;
@@ -606,6 +753,11 @@ void kofxi_replay_frame_point(dream::System& sys) {
             return;
         case St::Playing: play_frame(sys); return;
         case St::Off: break;
+    }
+    if (V.active) {
+        verify_step();
+        if (P.st == St::Pending) kofxi_replay_frame_point(sys);  // empieza ya, en este mismo punto
+        return;
     }
     local_record(sys);
 }
@@ -647,10 +799,14 @@ void kofxi_replay_net_begin(dream::System& sys, int frame, std::uint32_t trace_a
     if (NR.on) kofxi_replay_net_session_end(frame - 1);  // la anterior quedo sin cerrar
     KofxiReplayFile f;
     f.kind = 1;
+    const auto t0 = std::chrono::steady_clock::now();
+    f.state = take_buffer();
     if (sys.nesting != 0 || !kofxi_state_save_portable(sys, f.state)) {
+        give_buffer(std::move(f.state));
         std::fprintf(stderr, "repeticion: no se pudo guardar el estado al empezar la pelea en red\n");
         return;
     }
+    std::fprintf(stderr, "repeticion: estado al empezar la pelea en red en %.1f ms\n", ms_since(t0));
     const unsigned char* ram = sys.memory.ram();
     f.meta = {{"kind", "net"},
               {"date", now_text("%Y-%m-%d %H:%M:%S")},
@@ -688,6 +844,10 @@ void kofxi_replay_net_finish(const std::vector<std::uint32_t>& inputs, const std
     NR.on = false;
     KofxiReplayFile f = std::move(NR.f);
     NR.f = KofxiReplayFile{};
+    struct Back {  // si no se escribe, el bufer vuelve a la reserva
+        KofxiReplayFile& f;
+        ~Back() { if (!f.state.empty() || f.state.capacity()) give_buffer(std::move(f.state)); }
+    } back{f};
     // El estado se tomo en el primer paso por ese cuadro; si un rollback lo corrigio despues, la
     // huella confirmada del inicio no coincide y la grabacion no sirve.
     if (NR.trace0 != 0 && start_trace != 0 && start_trace != NR.trace0) {
@@ -814,23 +974,59 @@ bool kofxi_replay_hold_vblank() {
 }
 
 unsigned kofxi_replay_speed_now() {
+    if (V.active) return 0;  // verificacion: a toda velocidad, tambien entre una y otra
     if (P.st != St::Playing) return 1;
     return P.skipping ? 0u : P.speed;
 }
 
 bool kofxi_replay_should_present(std::uint64_t vblank) {
+    if (V.active) return vblank % 30 == 0;
     if (P.st != St::Playing) return true;
     if (P.skipping) return false;
     return P.speed <= 1 || vblank % P.speed == 0;
 }
 
-bool kofxi_replay_quiet() { return P.st == St::Playing && (P.skipping || P.speed > 1); }
+bool kofxi_replay_quiet() { return V.active || (P.st == St::Playing && (P.skipping || P.speed > 1)); }
+
+bool kofxi_replay_verify_start(const std::string& dir) {
+    if (V.active || V.done) return false;
+    C.dir = dir.empty() ? C.dir : dir;
+    g_user_record.store(false, std::memory_order_relaxed);  // no se graba nada mientras se verifica
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(C.dir, ec))
+        if (e.is_regular_file(ec) && e.path().extension() == ".kxr") V.queue.push_back(e.path().string());
+    std::sort(V.queue.begin(), V.queue.end());
+    V.active = true;
+    V.t0 = std::chrono::steady_clock::now();
+    std::fprintf(stderr, "verificacion: %zu repeticiones en %s\n", V.queue.size(), C.dir.c_str());
+    return true;
+}
+
+void kofxi_replay_verify_abort() {
+    if (!V.active) return;
+    V.aborted = true;
+    kofxi_replay_stop();
+}
+
+bool kofxi_replay_verify_finished(int& exit_code) {
+    if (!V.done) return false;
+    exit_code = V.exit_code;
+    return true;
+}
+
+bool kofxi_replay_verifying() { return V.active; }
 
 KofxiReplayStatus kofxi_replay_status() {
     KofxiReplayStatus s;
     s.message = g_message;
     s.message_id = g_message_id;
     s.playing = P.st != St::Off;
+    if (V.active) {
+        s.verify_total = static_cast<std::uint32_t>(V.queue.size());
+        s.verify_index = static_cast<std::uint32_t>(V.next);
+        s.verify_bad = 0;
+        for (const auto& r : V.results) s.verify_bad += r.ok ? 0u : 1u;
+    }
     if (!s.playing) return s;
     s.paused = P.paused;
     s.skipping = P.skipping;

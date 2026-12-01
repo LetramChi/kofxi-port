@@ -13,16 +13,17 @@ On Windows, open **kofxi_boot.exe** in the root of the game folder, next to **SD
 
 ## Game Menu
 
-**F2** or **Select + RB** opens the main menu and pauses the game. The version appears at the top right (for example **V9.9**); when a newer one is published on GitHub the menu also shows **NEW VERSION V9.x ON GITHUB** (the game checks once at startup, reading only the latest version number; set `KOFXI_UPDATE_CHECK=0` to skip it). The main screen lists:
+**F2** or **Select + RB** opens the main menu and pauses the game. The version appears at the top right (for example **V9.9.1**). The game checks GitHub once at startup; when a newer version is published, the main menu shows **UPDATE GAME** (see **Updating** below). Set `KOFXI_UPDATE_CHECK=0` to skip the check. The main screen lists:
 
 | Entry | Functions |
 |---|---|
 | Resume Game | Closes the menu and returns to the game. The cursor starts here, so **F2** then **Enter** resumes at once. |
-| System | Display mode, scale, filter (**SHARP**, **SHARP+** or **SMOOTH**), textures, presentation (vsync), **Input Lag** (low / classic), **Run-Ahead** (off / 1 frame, offline only), **GPU** (auto / integrated / dedicated), **overlay** on/off, FPS counter, and master volume. |
+| System | Display mode, scale, filter (**SHARP**, **SHARP+** or **SMOOTH**), textures, presentation (vsync), **Input Lag** (low / classic), **Run-Ahead** (off / 1 frame, offline only), **GPU** (auto / integrated / dedicated), **overlay** on/off, FPS counter, master volume, and **Board Test** (the Atomiswave TEST menu; second press to confirm; leaving it restarts the game; offline only). |
 | Controllers | Choose P1 or P2. **Device** starts on that player's gamepad when one is connected (P1 uses the first gamepad, P2 the second) and on the keyboard otherwise; the keyboard is always the last option. Below Trigger Ramp are **Test Controller** and **Quick Remap** (the cursor starts on Quick Remap, so **Enter** maps A–E, Start and Coin one by one). Then the buttons (Start, Coin, A–E, directions, Service, Test), deadzone and reset. The KEYBOARD page only accepts keys and the GAMEPAD page only accepts buttons and sticks. If P2 takes a key P1 was using, it is removed from P1. |
 | Cheats | Game rules at the top (all bosses, duplicate characters, stage, win limit), then life, super and TAG per player, LDM with any character, CPU STOP, round time, TIME STOP, and JUDGEMENT. |
 | Netplay | Play against another PC over the local network (beta). See **Netplay** below. |
 | Replays | Every fight you play is saved by itself (**Save Replays** turns it off). Pick one to watch it. See **Replays** below. |
+| Update to V9.x | Only when a newer version is published. Downloads and installs it, then restarts. See **Updating** below. |
 | Reset Game | Restarts the ROM. Requires a second press to confirm. |
 | Exit Game | Closes the game. Requires a second press to confirm. |
 
@@ -38,9 +39,7 @@ All function keys, F1 to F12:
 |---|---|
 | F1 | Not used. |
 | F2 | Main menu (**Select + RB** on a gamepad). In netplay the game keeps running while the menu is open. |
-| F3 | Board TEST (P1): opens the Atomiswave system menu. Leaving it restarts the game, as on the real board. Disabled in netplay. |
-| F4 | Board SERVICE for P2. Disabled in netplay. |
-| F5 | Board TEST for P2. Disabled in netplay. |
+| F3, F4, F5 | Not used. Board TEST and SERVICE have no key by default (see below). |
 | F6 | Not used. |
 | F7 | Netplay: show or hide the player names and score (same as **F2 → Netplay → Overlay → Player names**). |
 | F8 | Show or hide the overlay artwork (fullscreen only). |
@@ -49,7 +48,13 @@ All function keys, F1 to F12:
 | F11 | Fullscreen or windowed (also **Alt + Enter**). **Ctrl + F11** captures the presented frame. |
 | F12 | Screenshot. |
 
-Other keys: **9** is P1 SERVICE, **Esc** goes back in menus, **Enter** confirms. Board keys (F3, F4, F5 and 9) are defaults and can be remapped in Controllers; the other function keys are fixed.
+Other keys: **Esc** goes back in menus, **Enter** confirms. While playing, **Esc** twice within 2 seconds closes the game (the first press only shows PRESS ESC AGAIN TO EXIT). The function keys are fixed.
+
+**Board TEST and SERVICE.** Since 9.9.1 they have no key or button by default: a stray press in the middle of a fight opened the board menu and restarted the game. Use **F2 → System → Board Test**, or bind them in **Controllers** (rows SERVICE and TEST). Installations from 9.9 or older keep their old keys (F3, F4, F5, 9 and the stick clicks); clear them in Controllers with **Del** if you want.
+
+## Updating
+
+When a newer version is published, **F2** shows **UPDATE GAME** (TO V9.x) on the main screen. Press it twice (the second press confirms): the game downloads the new kit from this repository's release, checks it against the `SHA256.txt` published with it, replaces the program files and restarts by itself. The progress shows at the bottom of the menu; you can close the menu and keep playing meanwhile. Your settings (`config`), saves, replays, logs, game data and overlay are never touched. The previous files stay as `*.old` until the next start, and if anything fails half way the update is undone and the game stays as it was. If it cannot update (no internet, an antivirus blocks it, or a release without the Windows zip), the entry becomes **DOWNLOAD PAGE** and opens the release page in your browser. Updating is not available during netplay. Versions older than 9.9.1 do not have it: update those by hand once.
 
 ## Netplay (LAN and internet, beta)
 
@@ -101,11 +106,11 @@ A grey line at the bottom right, between CREDIT(S) and the P2 power gauge, shows
 
 **Save memories.** The guest plays with a copy of the host's save memories in **saves_red**. Your own **saves** folder is never changed by netplay, and nothing played online is saved.
 
-**Reports.** Each session writes a log, the confirmed inputs and a per-frame memory trace to **logs/red** with the date and time in the name (about 1 MB every 10 minutes). The log records both players' names and IPs, each fight's teams, every versus win and the final score. If you get a desync, send the `.log`, `.inputs` and `.trace` files from both PCs.
+**Reports.** Each session writes a log, the confirmed inputs and a per-frame memory trace to **logs/red** with the date and time in the name (about 1 MB every 10 minutes); the newest 20 sessions are kept. The log records both players' names and IPs, each fight's teams, every versus win and the final score. If you get a desync, send the `.log`, `.inputs` and `.trace` files from both PCs.
 
 ## Replays
 
-Every fight is saved by itself to the **replays** folder, offline (versus or against the CPU) and in netplay, on both PCs. A replay keeps the game as it was when the fight started and the buttons of both players, so it is small: about 4–8 MB each. The newest 100 are kept; older ones are deleted.
+Every fight is saved by itself to the **replays** folder, offline (versus or against the CPU) and in netplay, on both PCs. A replay keeps the game as it was when the fight started and the buttons of both players, so it is small: about 4–8 MB each. The newest 50 are kept; older ones are deleted.
 
 **F2 → Replays** lists them, newest first, with the date, the type (**NET**, **VS** or **CPU**) and the two names; the teams of the selected one appear at the bottom. **Left/Right** change the page. **Enter** plays it. When the replay ends, or when you leave it, you are back on the list with the same replay selected, so you can pick another; the game you were playing waits behind the menu exactly where it was. The first row, **SAVE REPLAYS**, turns recording on or off (on by default; off saves nothing, offline or in netplay).
 
@@ -118,6 +123,8 @@ Every fight is saved by itself to the **replays** folder, offline (versus or aga
 | Back to the list | **Esc**, **X** or **B** |
 
 The buttons of each side appear at the sides of the screen, below the combo counter: the direction as on a number pad (**5** neutral, **6** forward to the right, **2** down, **3** down-right...), then **A** to **E**, and in grey how many frames each change lasted. Your save memories are never written while a replay plays. The replay checks itself frame by frame; if it ever drifts from what was recorded (for example a replay made with an older version), **OUT OF SYNC** appears with the time. A fight is not saved if a cheat changes during it. Setting `KOFXI_NO_REPLAYS=1` also turns recording off.
+
+**Checking replays.** `Verificar_Repeticiones.cmd` (in the game folder) plays every replay in the **replays** folder at full speed and writes the result to `logs/verificacion-replays.txt`: **IGUAL** (same) when the replay matches what was recorded frame by frame, or **PROBLEMA** with where it drifts. It takes a few seconds per fight; **Esc** stops it. The same check runs with `kofxi_boot.exe --verificar-replays [folder]`.
 
 ## Preparation
 
@@ -136,7 +143,8 @@ To bring your Flycast unlocks, put **kofxi.zip.nvmem** and **kofxi.zip.nvmem2** 
 | `saves/` | Active port save memories, including `console.bin` and `aw_bios_flash.bin`. Keep this folder to preserve your profile. |
 | `saves_red/` | Copy of the host's save memories for the last netplay session. Created by netplay; it can be deleted. |
 | `overlays/` | PNG bezels/frames. The configuration selects one by its path. |
-| `logs/` | Last session report and startup messages. Netplay sessions are kept in `logs/red`. |
+| `logs/` | Last session report and startup messages (`startup.log`, and `startup-anterior.log` from the time before). Netplay sessions are kept in `logs/red`. |
+| `Verificar_Repeticiones.cmd` | Checks every saved replay against this version (see **Replays**). |
 | `sources/` | Build instructions in `BUILD.md`. The source code is in the repository's `source/` folder, and each release also attaches it as `kofxi-port-source.zip`. |
 | `tests/RESULTS.md` | Results for this release (the repository also has the menu screenshots). |
 

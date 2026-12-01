@@ -60,6 +60,7 @@
 #include "kofxi_net_lobby.h"
 #include "kofxi_http.h"
 #include "kofxi_replay.h"
+#include "kofxi_update.h"
 #include "kofxi_combo.h"
 #include <atomic>
 #include <mutex>
@@ -68,6 +69,12 @@
 #include "dream/runtime/devinterp/replay.h"
 #endif
 #include "dream/translator/config/game_config.h"
+
+// --verificar-replays [CARPETA] (9.9b): reproduce todas las repeticiones a toda velocidad y sale con
+// 0 si todas siguen iguales, 1 si alguna se separa.
+static bool g_verify_replays = false;
+static std::string g_verify_dir;
+static int g_verify_exit = -1;
 
 // KOF XI: defined in recomp/devices/register_devices.cpp (patches/0002).
 void kofxi_register_devices(dream::System& sys);
@@ -374,7 +381,13 @@ std::atomic<std::uint64_t> g_kofxi_heartbeat{0};
 // de la ultima version publicada). KOFXI_UPDATE_CHECK=0 la desactiva. Vacio: no hay nada mas nuevo.
 std::mutex g_update_mutex;
 std::string g_update_newer;
+KofxiUpdateInfo g_update_info;  // 9.9.1: adjuntos del release para actualizar desde el menu
 std::atomic<bool> g_update_done{false};
+// Instalacion en curso (9.9.1): estado para el menu, protegido por g_update_mutex.
+struct UpdateRun {
+    bool busy = false, done = false, failed = false;
+    std::string line;
+} g_update_run;
 
 // "9.10" > "9.9": se comparan los numeros uno a uno.
 bool version_newer(const std::string& a, const std::string& b) {
@@ -409,15 +422,18 @@ void start_update_check() {
     std::thread([] {
         KofxiHttpResult r;
         std::string newer;
-        if (kofxi_http("GET", "https://api.github.com/repos/LetramChi/kofxi-port/releases/latest", "", r, 6000) &&
-            r.status == 200) {
-            const auto at = r.body.find("\"tag_name\"");
-            const auto q1 = at == std::string::npos ? at : r.body.find('"', r.body.find(':', at) + 1);
-            const auto q2 = q1 == std::string::npos ? q1 : r.body.find('"', q1 + 1);
-            if (q2 != std::string::npos) {
-                std::string tag = r.body.substr(q1 + 1, q2 - q1 - 1);
-                if (!tag.empty() && (tag[0] == 'v' || tag[0] == 'V')) tag.erase(0, 1);
-                std::printf("version: esta %s, ultima publicada %s\n", KOFXI_VERSION, tag.c_str());
+        KofxiUpdateInfo info;
+        // KOFXI_UPDATE_PRERELEASE=1 (solo para probar la actualizacion): tambien los pre-release.
+        const char* pre = std::getenv("KOFXI_UPDATE_PRERELEASE");
+        const bool any = pre && std::string(pre) == "1";
+        const std::string url = any ? "https://api.github.com/repos/LetramChi/kofxi-port/releases?per_page=1"
+                                    : "https://api.github.com/repos/LetramChi/kofxi-port/releases/latest";
+        if (kofxi_http("GET", url, "", r, 6000) && r.status == 200) {
+            if (kofxi_update_parse_release(r.body, info)) {
+                const std::string& tag = info.version;
+                std::printf("version: esta %s, ultima publicada %s%s%s\n", KOFXI_VERSION, tag.c_str(),
+                            any ? " (incluye pre-release)" : "",
+                            info.installable() ? "" : " (sin zip o SHA256.txt: solo descarga a mano)");
                 if (version_newer(tag, KOFXI_VERSION)) newer = tag;
             }
         } else {
@@ -427,8 +443,37 @@ void start_update_check() {
         {
             std::lock_guard<std::mutex> lock(g_update_mutex);
             g_update_newer = newer;
+            g_update_info = info;
         }
         g_update_done = true;
+    }).detach();
+}
+
+// 9.9.1: descarga e instala en otro hilo; el menu muestra el progreso y, al terminar, el bucle
+// principal relanza el juego (el exe nuevo ya esta en su lugar).
+void start_update_install() {
+    KofxiUpdateInfo info;
+    {
+        std::lock_guard<std::mutex> lock(g_update_mutex);
+        if (g_update_run.busy) return;
+        info = g_update_info;
+        g_update_run = UpdateRun{};
+        g_update_run.busy = true;
+        g_update_run.line = "STARTING THE UPDATE...";
+    }
+    std::thread([info] {
+        std::string error;
+        std::error_code ec;
+        const bool ok = kofxi_update_install(info, std::filesystem::current_path(ec), [](int, const std::string& line) {
+            std::lock_guard<std::mutex> lock(g_update_mutex);
+            g_update_run.line = line;
+        }, error);
+        std::lock_guard<std::mutex> lock(g_update_mutex);
+        g_update_run.busy = false;
+        g_update_run.done = ok;
+        g_update_run.failed = !ok;
+        g_update_run.line = ok ? "UPDATED. RESTARTING..." : "UPDATE FAILED: " + error;
+        std::fprintf(stderr, "actualizacion: %s\n", ok ? "lista, se relanza el juego" : "fallo");
     }).detach();
 }
 
@@ -1238,8 +1283,9 @@ struct Live {
             }
             const bool replay_msg_on = !replay_msg.empty() && std::chrono::steady_clock::now() < replay_msg_until;
             const bool replay_vis = ui_ok && (replay_st.playing || replay_msg_on);
+            const bool quit_vis = ui_ok && window.quit_prompt();  // 9.9b: "PRESS ESC AGAIN TO EXIT"
             ui_visible = false;
-            if (ui_ok && (show_fps || net_hud || combo_vis || replay_vis || menu.is_open() || system.is_open())) {
+            if (ui_ok && (show_fps || net_hud || combo_vis || replay_vis || quit_vis || menu.is_open() || system.is_open())) {
                 // El cuadro va como sin overlay (la GPU lo copia, sin pasar por la CPU) y todo el texto
                 // va en la capa, a la resolucion con que la ventana muestra el cuadro.
                 if (shown_from_renderer)
@@ -1253,6 +1299,7 @@ struct Live {
                     if (replay_vis) draw_replay(px, w, h, replay_st, replay_msg_on);
                     if (show_fps) draw_counter(px, w, h);
                     if (net_hud) draw_net_hud(px, w, h);
+                    if (quit_vis) draw_quit_prompt(px, w, h);
                     if (menu.is_open())
                         menu.draw(px, w, w, h, window.devices());
                     else if (system.is_open())
@@ -1438,6 +1485,7 @@ struct Live {
             input_gate[p] = static_cast<std::uint16_t>(~now.buttons);
         }
     }
+    std::chrono::steady_clock::time_point board_test_until{};  // F2 > System > BOARD TEST (9.9.1)
     void read_controls(dream::maple::ControllerState& pad, unsigned player = 0) const {
         read_controls_raw(pad, player);
         if (player < 2 && input_gate[player]) {
@@ -1445,6 +1493,8 @@ struct Live {
             input_gate[player] &= held;  // lo que se solto ya vuelve a contar
             pad.buttons = static_cast<std::uint16_t>(pad.buttons | input_gate[player]);
         }
+        if (player == 0 && std::chrono::steady_clock::now() < board_test_until)
+            pad.buttons = static_cast<std::uint16_t>(pad.buttons & ~(1u << 13));  // TEST (activo en bajo)
     }
     void read_controls_raw(dream::maple::ControllerState& pad, unsigned player = 0) const {
         using dream::render::PadControl;
@@ -1499,7 +1549,7 @@ struct Live {
 
     std::chrono::steady_clock::time_point pad_test_back_at{};
     // Fase 10.5: version en el menu y codigo de partida copiado al portapapeles.
-    bool update_started = false, update_shown = false;
+    bool update_started = false, update_shown = false, update_restarting = false;
     bool remap_from_controllers = false;  // para volver con el cursor en QUICK REMAP
     bool replay_was_playing = false;
     int replay_back_to_list = -1;  // repeticion elegida en la lista (se vuelve a ella al terminar)
@@ -1657,14 +1707,23 @@ struct Live {
         }
         // Repeticion (fase 11): Enter pausa, derecha avanza un cuadro en pausa, arriba/abajo cambian la
         // velocidad, W/RT saltan al round siguiente y Esc/B vuelven al juego. Esc no cierra el juego.
+        {
+            int code = 0;
+            if (kofxi_replay_verify_finished(code)) {
+                g_verify_exit = code;
+                throw StopRun{"verificacion de repeticiones terminada"};
+            }
+        }
         if (kofxi_replay_playing()) {
             window.set_escape_quits(false);
             replay_was_playing = true;
             if (!system.is_open() && !menu.is_open()) {
                 if (window.pressed(Control::Back) || window.pressed(Control::B)) {
-                    kofxi_replay_stop();
+                    if (kofxi_replay_verifying()) kofxi_replay_verify_abort();
+                    else kofxi_replay_stop();
                     return;
                 }
+                if (kofxi_replay_verifying()) return;  // sin pausa ni velocidades mientras se verifica
                 if (window.pressed(Control::Start)) kofxi_replay_toggle_pause();
                 if (window.pressed(Control::Right) || window.pressed(Control::A)) kofxi_replay_step();
                 if (window.pressed(Control::Up)) kofxi_replay_change_speed(1);
@@ -1757,6 +1816,22 @@ struct Live {
                     exit_from_system();
                 else if (action == dream::render::SystemMenu::Action::Reset)
                     restart_from_system();
+                else if (action == dream::render::SystemMenu::Action::Update)
+                    start_update_install();
+                else if (action == dream::render::SystemMenu::Action::OpenDownloadPage) {
+                    std::string page;
+                    {
+                        std::lock_guard<std::mutex> lock(g_update_mutex);
+                        page = g_update_info.page_url;
+                    }
+                    kofxi_update_open_page(page);
+                }
+                else if (action == dream::render::SystemMenu::Action::BoardTest) {
+                    // 9.9.1: TEST de P1 apretado 0,4 s, como un toque de F3 (al salir, la placa reinicia).
+                    close_system();
+                    board_test_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+                    std::printf("system menu: BOARD TEST\n");
+                }
                 else if (action == dream::render::SystemMenu::Action::NetStart)
                     net_start();
                 else if (action == dream::render::SystemMenu::Action::NetCancel)
@@ -2008,7 +2083,8 @@ struct Live {
             if (!ok) {
                 std::fprintf(stderr, "kofxi sala: ERROR %s\n", why.c_str());
                 std::lock_guard<std::mutex> lock(net_mutex);
-                net_error = why;
+                const std::string en = kofxi_net_lobby_error_ui();
+                net_error = en.empty() ? why : en;  // el menu en ingles; el log (arriba) en castellano
             }
             net_lobby = ok ? 2 : 3;
         });
@@ -2062,12 +2138,36 @@ struct Live {
             update_started = true;
             kofxi_replay_configure("replays", KOFXI_VERSION, !std::getenv("KOFXI_NO_REPLAYS"));
             kofxi_replay_set_record(settings.save_replays);
+            {
+                std::error_code ec;
+                kofxi_update_cleanup(std::filesystem::current_path(ec));  // 9.9.1: *.old de la version anterior
+            }
+            if (g_verify_replays) kofxi_replay_verify_start(g_verify_dir);
             system.set_version(KOFXI_VERSION);
             start_update_check();
         } else if (!update_shown && g_update_done) {
             update_shown = true;
             std::lock_guard<std::mutex> lock(g_update_mutex);
             system.set_version(KOFXI_VERSION, g_update_newer);
+        }
+        if (update_shown) {
+            bool restart_now = false;
+            {
+                std::lock_guard<std::mutex> lock(g_update_mutex);
+                system.set_update_state(g_update_info.installable(), g_update_run.line, g_update_run.busy || g_update_run.done,
+                                        g_update_run.failed);
+                restart_now = g_update_run.done && !update_restarting;
+            }
+            if (restart_now) {
+                update_restarting = true;
+                std::fprintf(stderr, "actualizacion: relanzando con la version nueva\n");
+                if (!kofxi::restart_process()) {
+                    std::lock_guard<std::mutex> lock(g_update_mutex);
+                    g_update_run.done = false;
+                    g_update_run.failed = true;
+                    g_update_run.line = "UPDATED. CLOSE AND OPEN THE GAME TO FINISH";
+                }
+            }
         }
         if (net_lobby == 2) {
             net_lobby = 0;
@@ -2514,6 +2614,19 @@ struct Live {
         }
     }
 
+    // Doble toque para salir (9.9b): aviso en el centro mientras el primer Esc esta armado.
+    void draw_quit_prompt(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
+        const unsigned s = std::max(1u, h / 240u);
+        const std::string t = "PRESS ESC AGAIN TO EXIT";
+        const int tw = static_cast<int>(dream::render::text_width(t, s)) - static_cast<int>(s);
+        const int th = static_cast<int>(dream::render::text_height(s));
+        const int x = static_cast<int>(w / 2) - tw / 2, y = static_cast<int>(h / 2) - th / 2;
+        const int pad = 4 * static_cast<int>(s);
+        dream::render::fill_rect(px, w, w, h, x - pad, y - pad, tw + 2 * pad, th + 2 * pad, 0xD0000000u);
+        dream::render::fill_rect(px, w, w, h, x - pad, y - pad, tw + 2 * pad, static_cast<int>(s), dream::render::kUiOrange);
+        dream::render::draw_text(px, w, w, h, x, y, t, dream::render::TextStyle{0xFFFFFFFFu, 0, s});
+    }
+
     // Repeticion (fase 11): cartel arriba, ayuda abajo y los botones de cada lado a los costados.
     void draw_replay(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const KofxiReplayStatus& st, bool show_msg) {
         using dream::render::draw_text;
@@ -2542,9 +2655,14 @@ struct Live {
             else if (st.skipping) line += "   >> NEXT ROUND";
             else if (st.speed > 1) line += "   X" + std::to_string(st.speed);
             boxed(cx, static_cast<int>(124u * h / 480u), line, s1, 0xFFFFFFFFu);
+            if (st.verify_total) {
+                std::string v = "CHECKING " + std::to_string(st.verify_index) + "/" + std::to_string(st.verify_total);
+                if (st.verify_bad) v += "   " + std::to_string(st.verify_bad) + " WITH PROBLEMS";
+                boxed(cx, static_cast<int>(156u * h / 480u), v + "   ESC STOPS", s1, st.verify_bad ? 0xFFFF9030u : 0xFFFFFFFFu);
+            }
             if (st.desync)
                 boxed(cx, static_cast<int>(140u * h / 480u), "OUT OF SYNC FROM " + mmss(st.desync_frame), s1, 0xFFFF9030u);
-            if (st.paused || st.frame < 240)
+            if (!st.verify_total && (st.paused || st.frame < 240))
                 boxed(cx, static_cast<int>(404u * h / 480u),
                       "ENTER PAUSE   RIGHT STEP   UP/DOWN SPEED   W/RT NEXT ROUND   ESC EXIT", s1, 0xFFFFFFFFu);
             // Botones: direccion como en un teclado numerico (5 = neutro, 6 = derecha) y A-E, con los
@@ -3196,6 +3314,8 @@ void usage(const char* argv0, std::FILE* out) {
         "  --bindings FILE        controller bindings; the default is one file per user, shared\n"
         "                         by every title. Open Controllers from the F2 menu.\n"
         "  --launch-menu          open the main menu before playing (--window)\n"
+        "  --verificar-replays [DIR]  play every replay in DIR (default: replays) at full speed and exit;\n"
+        "                         the result goes to logs/verificacion-replays.txt (exit code 1 if one drifts)\n"
         "  --settings FILE        video, audio and cheats for the player menu\n"
 #ifdef KOFXI_WINDOWS_UI
         "                         the game TOML stores the portable profile. F2 opens the menu.\n"
@@ -3437,6 +3557,9 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
             }
         } else if (!std::strcmp(argv[i], "--launch-menu")) {
             launch_menu = true;
+        } else if (!std::strcmp(argv[i], "--verificar-replays")) {
+            g_verify_replays = true;
+            if (i + 1 < argc && std::strncmp(argv[i + 1], "--", 2) != 0) g_verify_dir = argv[++i];
         } else if (!std::strcmp(argv[i], "--settings") && i + 1 < argc) {
             settings_file = argv[++i];
             settings_file_set = true;
@@ -4893,6 +5016,7 @@ int main(int argc, char** argv) {
     // Cada vuelta es una maquina nueva (RAM, CPU, dispositivos y audio desde cero); la ventana se conserva.
     for (;;) {
         rc = run_session(argc, argv, keep);
+        if (g_verify_exit >= 0) return g_verify_exit;
         if (!kofxi::take_restart_request()) break;
         std::fflush(stdout);
         std::fprintf(stderr, "kofxi: reiniciando el juego dentro del mismo proceso\n");

@@ -69,6 +69,9 @@ void configure_console(bool show, bool portable) {
     const char* restarts = std::getenv("KOFXI_RESTART_COUNT");
     const bool relaunched = restarts && std::atoi(restarts) > 0;
     if (log && !relaunched && (!redirected(out) || !redirected(err)) && !attached) {
+        // 9.9b: el de la vez anterior queda como startup-anterior.log (abrir el juego otra vez, por
+        // ejemplo para verificar repeticiones, ya no borra el log de la sesion que se jugo).
+        MoveFileExW(log, L"logs\\startup-anterior.log", MOVEFILE_REPLACE_EXISTING);
         if (FILE* f = _wfopen(log, L"w")) std::fclose(f);
     }
     connect_stream(stdout, 1, out, show && attached, log);

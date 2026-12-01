@@ -249,6 +249,10 @@ void InputMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height,
 
 // --- the system screen ----------------------------------------------------------------------
 
+bool SystemMenu::update_row_visible() const {
+    return !newer_.empty() && net_.state == 0 && !launcher_ && !update_busy_;
+}
+
 std::vector<int> SystemMenu::visible_rows() const {
     // Menu principal: RESUME (cursor inicial: Enter vuelve al juego), las tres secciones y,
     // bajo una linea, RESET y EXIT.
@@ -256,7 +260,11 @@ std::vector<int> SystemMenu::visible_rows() const {
         // En una partida en red: sin trucos ni reinicio (desincronizarian al otro lado).
         if (net_.state == 2) return {kResumeRow, kNetplayRow, kSystemRow, kControllersRow, kExitRow};
         if (net_.state != 0) return {kResumeRow, kSystemRow, kControllersRow, kCheatsRow, kNetplayRow, kResetRow, kExitRow};
-        return {kResumeRow, kSystemRow, kControllersRow, kCheatsRow, kNetplayRow, kReplaysRow, kResetRow, kExitRow};
+        std::vector<int> rows{kResumeRow, kSystemRow, kControllersRow, kCheatsRow, kNetplayRow, kReplaysRow};
+        if (update_row_visible()) rows.push_back(kUpdateRow);  // 9.9.1: actualizar desde GitHub
+        rows.push_back(kResetRow);
+        rows.push_back(kExitRow);
+        return rows;
     }
     if (page_ == kReplaysPage) {
         std::vector<int> rows{kReplaySaveRow};
@@ -306,6 +314,8 @@ std::vector<int> SystemMenu::visible_rows() const {
                           kOverlayRow,
 #endif
                           kFpsRow, kVolumeRow, kCloseRow};
+    // 9.9.1: el menu TEST de la placa sin tecla asignada (TEST ya no tiene tecla de fabrica). Sin red.
+    if (net_.state == 0 && !launcher_) rows.insert(rows.end() - 1, kBoardTestRow);
     if (launcher_) rows.insert(rows.begin(), kStartRow);
     return rows;
 }
@@ -708,13 +718,18 @@ SystemMenu::Action SystemMenu::activate() {
         return Action::None;
     }
     if (id == kNetDelayRow || id == kNetWindowRow) return Action::None;
-    if (id == kResetRow || id == kExitRow) {
+    if (id == kUpdateRow && (update_failed_ || !update_can_)) {
+        armed_ = -1;
+        return Action::OpenDownloadPage;
+    }
+    if (id == kResetRow || id == kExitRow || id == kBoardTestRow || id == kUpdateRow) {
         if (armed_ != id) {
             armed_ = id;  // primera pulsacion: pide confirmar
             return Action::None;
         }
         armed_ = -1;
-        return id == kResetRow ? Action::Reset : Action::Exit;
+        return id == kResetRow ? Action::Reset : id == kExitRow ? Action::Exit
+             : id == kUpdateRow ? Action::Update : Action::BoardTest;
     }
     armed_ = -1;
     switch (id) {
@@ -914,6 +929,16 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
             row(kCheatsRow, "CHEATS", ">");
             row(kNetplayRow, "NETPLAY", net_.state == 1 ? "CONNECTING >" : ">");
             if (net_.state == 0) row(kReplaysRow, "REPLAYS", ">");
+        }
+        if (update_row_visible()) {
+            // Etiqueta corta y version a la derecha: una version larga (p. ej. 9.9.2-TEST) no debe pisar el texto.
+            std::string ver = "V" + newer_;
+            if (ver.size() > 16) ver = ver.substr(0, 16);
+            const bool page = update_failed_ || !update_can_;
+            row(kUpdateRow, page ? "DOWNLOAD PAGE" : "UPDATE GAME",
+                page                   ? ver
+                : armed_ == kUpdateRow ? "PRESS AGAIN TO CONFIRM"
+                                       : "TO " + ver);
         }
 
         y += static_cast<int>(s) * 2;
@@ -1137,6 +1162,9 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
         fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
         y += static_cast<int>(s) * 3;
 
+        if (net_.state == 0 && !launcher_)
+            row(kBoardTestRow, "BOARD TEST",
+                armed_ == kBoardTestRow ? "PRESS AGAIN TO CONFIRM" : "ATOMISWAVE TEST MENU");
         row(kCloseRow, "BACK", "");
     }
 
@@ -1155,9 +1183,32 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
     if (page_ == kSystemPage)
         draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2,
                   "SCALE AND GPU APPLY ON NEXT LAUNCH", hint);
-    if (page_ == kHomePage && !newer_.empty())
-        draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2,
-                  "NEW VERSION V" + newer_ + " ON GITHUB", TextStyle{kUiOrange, 0, s});
+    if (page_ == kHomePage && (!newer_.empty() || !update_line_.empty())) {
+        // Los errores de actualizacion pueden ser largos: se parten por palabras y crecen hacia arriba (max. 3 lineas).
+        const std::string text = !update_line_.empty() ? update_line_ : "NEW VERSION V" + newer_ + " ON GITHUB";
+        std::vector<std::string> lines;
+        std::string cur, word;
+        for (std::size_t i = 0; i <= text.size(); ++i) {
+            const char c = i < text.size() ? text[i] : ' ';
+            if (c != ' ') { word += c; continue; }
+            if (word.empty()) continue;
+            const std::string next = cur.empty() ? word : cur + " " + word;
+            if (!cur.empty() && static_cast<int>(text_width(next, s)) > right - left) {
+                lines.push_back(cur);
+                cur = word;
+            } else {
+                cur = next;
+            }
+            word.clear();
+        }
+        if (!cur.empty()) lines.push_back(cur);
+        if (lines.size() > 3) lines.erase(lines.begin(), lines.end() - 3);
+        int ly = cy + card_h - line * (1 + static_cast<int>(lines.size()));
+        for (const auto& l : lines) {
+            draw_text(rgba, pitch, width, height, left, ly, l, TextStyle{kUiOrange, 0, s});
+            ly += line;
+        }
+    }
 }
 
 }  // namespace dream::render

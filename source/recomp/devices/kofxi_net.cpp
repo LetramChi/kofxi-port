@@ -83,6 +83,27 @@ double now_us() {
     return std::chrono::duration<double, std::micro>(Clock::now().time_since_epoch()).count();
 }
 
+// 9.9.1: logs/red guarda solo las ultimas `keep` sesiones (cada una deja .log, .inputs y .trace,
+// hasta ~1 MB); antes crecia sin limite. El nombre empieza por sesion-<fecha>-<hora>, que ordena.
+void prune_session_logs(std::size_t keep) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    std::map<std::string, std::vector<fs::path>> by_session;
+    for (const auto& e : fs::directory_iterator("logs/red", ec)) {
+        if (!e.is_regular_file(ec)) continue;
+        const std::string name = e.path().filename().string();
+        if (name.rfind("sesion-", 0) != 0 || name.size() < 22) continue;
+        by_session[name.substr(0, 22)].push_back(e.path());  // "sesion-YYYYMMDD-HHMMSS"
+    }
+    if (by_session.size() <= keep) return;
+    std::size_t drop = by_session.size() - keep;
+    for (auto& [id, files] : by_session) {
+        if (drop == 0) break;
+        for (const auto& f : files) fs::remove(f, ec);
+        --drop;
+    }
+}
+
 // Registro propio de la sesion (fase 9.3c): logs/red/sesion-<fecha>-j<n>.log, se escribe al momento
 // y no depende de como se lanzo el juego (F2 o script). Cada linea va tambien a stderr.
 std::FILE* g_netlog = nullptr;
@@ -421,6 +442,7 @@ void init() {
     if (!N.solo) {
         std::error_code ec;
         std::filesystem::create_directories("logs/red", ec);
+        prune_session_logs(20);
         const std::string path = "logs/red/sesion-" + g_stamp + "-j" + std::to_string(N.player + 1) + ".log";
         g_netlog = std::fopen(path.c_str(), "w");
     }

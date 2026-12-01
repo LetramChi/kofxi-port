@@ -148,12 +148,13 @@ Bindings Bindings::defaults() {
     k.keyboard[PadControl::B] = key("X");
     k.keyboard[PadControl::C] = key("C");
     k.keyboard[PadControl::Coin] = key("5");
-#ifdef KOFXI_WINDOWS_UI
-    k.keyboard[PadControl::Service] = key("9");
-#else
+#ifndef KOFXI_WINDOWS_UI
     k.keyboard[PadControl::Service] = key("F2");
-#endif
     k.keyboard[PadControl::Test] = key("F3");
+#endif
+    // KOF XI (9.9.1): TEST y SERVICE de la placa quedan sin asignar de fabrica (un toque sin querer
+    // en plena pelea abria el menu de la placa y reiniciaba el juego). Se asignan en Controllers, y
+    // F2 > System > BOARD TEST entra sin tecla.
     k.keyboard[PadControl::X] = key("A");
     k.keyboard[PadControl::Y] = key("S");
     k.keyboard[PadControl::Start] = key("Return");
@@ -179,8 +180,10 @@ Bindings Bindings::defaults() {
     k.gamepad[PadControl::B] = btn("b");
     k.gamepad[PadControl::C] = btn("rightshoulder");
     k.gamepad[PadControl::Coin] = btn("leftshoulder");
+#ifndef KOFXI_WINDOWS_UI
     k.gamepad[PadControl::Service] = btn("leftstick");
     k.gamepad[PadControl::Test] = btn("rightstick");
+#endif
     k.gamepad[PadControl::X] = btn("x");
     k.gamepad[PadControl::Y] = btn("y");
     k.gamepad[PadControl::Start] = btn("start");
@@ -205,8 +208,10 @@ Bindings Bindings::defaults() {
     k.keyboard2[PadControl::Y] = key("M");
     k.keyboard2[PadControl::Start] = key("2");
     k.keyboard2[PadControl::Coin] = key("6");
+#ifndef KOFXI_WINDOWS_UI
     k.keyboard2[PadControl::Service] = key("F4");
     k.keyboard2[PadControl::Test] = key("F5");
+#endif
     k.gamepad2 = k.gamepad;
     return k;
 }

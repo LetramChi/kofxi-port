@@ -608,6 +608,13 @@ bool Window::poll() {
             case SDL_EVENT_GAMEPAD_REMOVED:
                 // Hot-plug: rebuild the list and drop every held state. A pad yanked mid-race must
                 // release the accelerator rather than leave it held at its last value.
+                {
+                    // 9.9.1: queda en el log, para ver en una sesion en red cuando se desconecto un mando.
+                    const char* pad_name = SDL_GetGamepadNameForID(ev.gdevice.which);
+                    std::fprintf(stderr, "mando %s: %s\n",
+                                 ev.type == SDL_EVENT_GAMEPAD_ADDED ? "conectado" : "desconectado",
+                                 pad_name ? pad_name : "(sin nombre)");
+                }
                 refresh_devices();
                 for (unsigned i = 0; i < kPadControlCount; ++i) {
                     pad_held_[i] = false;
@@ -640,8 +647,14 @@ bool Window::poll() {
                             capture_cancelled_ = true;
                         }
                     }
-                } else if (ev.key.key == SDLK_ESCAPE && escape_quits_) {
-                    running_ = false;
+                } else if (ev.key.key == SDLK_ESCAPE && escape_quits_ && !ev.key.repeat) {
+                    const std::uint64_t now = SDL_GetTicks();
+                    if (quit_armed_ms_ && now - quit_armed_ms_ <= kQuitWindowMs) {
+                        running_ = false;
+                    } else {
+                        quit_armed_ms_ = now;
+                        std::fprintf(stderr, "Esc: pulsa Esc otra vez para salir\n");
+                    }
                 }
                 break;
             case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
@@ -1082,5 +1095,9 @@ std::string default_bindings_path() {
 }
 
 void Window::set_clipboard(const std::string& text) { SDL_SetClipboardText(text.c_str()); }
+
+bool Window::quit_prompt() const noexcept {
+    return quit_armed_ms_ && escape_quits_ && SDL_GetTicks() - quit_armed_ms_ <= kQuitWindowMs;
+}
 
 }  // namespace dream::render::vk

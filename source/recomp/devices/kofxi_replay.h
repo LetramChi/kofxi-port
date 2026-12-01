@@ -39,6 +39,8 @@ struct KofxiReplayStatus {
     // Mensaje para mostrar unos segundos (error al empezar, grabacion descartada...), con su numero.
     std::string message;
     std::uint32_t message_id = 0;
+    // Verificacion (--verificar-replays): cuantas hay, cual va y cuantas se separaron.
+    std::uint32_t verify_total = 0, verify_index = 0, verify_bad = 0;
 };
 
 // Configuracion (boot_main): carpeta, version y si se graba.
@@ -47,6 +49,14 @@ void kofxi_replay_configure(const std::string& dir, const std::string& version, 
 void kofxi_replay_set_record(bool on);
 // Espera a que terminen de escribirse las repeticiones pendientes (al salir), hasta `ms`.
 void kofxi_replay_shutdown(int ms);
+
+// Verificacion (9.9b): reproduce todas las .kxr de `dir` (vacio: la carpeta configurada) a toda
+// velocidad, sin grabar, y escribe logs/verificacion-replays.txt. Empieza en el proximo punto de cuadro.
+bool kofxi_replay_verify_start(const std::string& dir);
+void kofxi_replay_verify_abort();  // termina ya (las que faltan quedan sin verificar)
+bool kofxi_replay_verifying();
+// true cuando termino; exit_code 0 si todas son iguales, 1 si alguna se separa o no se pudo verificar.
+bool kofxi_replay_verify_finished(int& exit_code);
 
 // Punto de cuadro real sin red (kofxi_idle): graba, o empieza/sigue/termina una reproduccion.
 // Puede no volver (carga un estado y salta al punto de cuadro).

@@ -115,7 +115,14 @@ public:
     // Escape closes the window by default. The binding screen turns that off while it is up, so
     // that backing out of a capture is not also the end of the run; Control::Back still reports
     // the press either way.
-    void set_escape_quits(bool yes) noexcept { escape_quits_ = yes; }
+    void set_escape_quits(bool yes) noexcept {
+        escape_quits_ = yes;
+        if (!yes) quit_armed_ms_ = 0;  // un Esc del menu no cuenta como el primero de los dos
+    }
+    // Doble toque para salir (9.9b, como RetroArch): el primer Esc solo arma la salida por
+    // kQuitWindowMs; un segundo Esc en ese tiempo cierra. true mientras hay que mostrar el aviso.
+    static constexpr std::uint64_t kQuitWindowMs = 2000;
+    bool quit_prompt() const noexcept;
 
     // --- the guest pad, through the player's bindings ------------------------------------------
     //
@@ -250,6 +257,7 @@ private:
     bool fullscreen_target_ = false;
     bool sync_window_ = false;
     bool escape_quits_ = true;
+    std::uint64_t quit_armed_ms_ = 0;
 #ifdef KOFXI_WINDOWS_UI
     bool initial_fullscreen_ = false, block_return_ = false;
     std::array<kofxi::desktop::ArcadeButtons, 2> arcade_buttons_{};

@@ -12,6 +12,8 @@ bool kofxi_net_lobby_wanted();
 bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_dir, std::string& error);
 // Cada mensaje de la sala tambien va a esta funcion (el menu NETPLAY lo muestra). Puede llamarse desde
 // el hilo de la sala.
+// Error de la ultima sala para el menu, en ingles (el `error` de kofxi_net_lobby va en castellano al log).
+std::string kofxi_net_lobby_error_ui();
 void kofxi_net_lobby_set_status(std::function<void(const std::string&)> fn);
 // Linea de internet para el menu mientras el anfitrion espera (fase 10.2): "INTERNET CODE: QKE-FYS",
 // el estado del servidor de partidas, o vacio. Puede llamarse desde cualquier hilo.

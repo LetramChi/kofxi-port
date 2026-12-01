@@ -283,3 +283,51 @@ TEST_CASE("replays page lists entries by pages and returns the picked index") {
     net.move(4);  // RESUME, NETPLAY, SYSTEM, CONTROLLERS, EXIT
     CHECK(net.activate() == SystemMenu::Action::None);  // EXIT se arma, no hay REPLAYS
 }
+
+TEST_CASE("system page: BOARD TEST asks twice, sits above BACK and hides during netplay (9.9.1)") {
+    using namespace dream::render;
+    SystemMenu menu;
+    menu.open(SystemSettings{});
+    menu.move(1);
+    menu.activate();  // SYSTEM
+    menu.move(-2);    // de la primera fila da la vuelta a BACK y sube a BOARD TEST
+    CHECK(menu.activate() == SystemMenu::Action::None);  // primera pulsacion: arma
+    CHECK(menu.activate() == SystemMenu::Action::BoardTest);
+    menu.move(1);  // BACK
+    CHECK(menu.activate() == SystemMenu::Action::None);
+
+    SystemMenu net;
+    NetMenuStatus st;
+    st.state = 2;
+    net.set_net_status(st);
+    net.open(SystemSettings{});
+    net.move(2);       // RESUME, NETPLAY, SYSTEM
+    net.activate();
+    net.move(-2);      // BACK y la fila anterior: FPS/VOLUMEN, no BOARD TEST
+    CHECK(net.activate() != SystemMenu::Action::BoardTest);
+}
+
+TEST_CASE("home: UPDATE appears with a newer version, asks twice, and falls back to the download page (9.9.1)") {
+    using namespace dream::render;
+    SystemMenu menu;
+    menu.open(SystemSettings{});
+    menu.set_version("9.9.1", "9.9.2");
+    menu.set_update_state(true, "", false, false);
+    menu.move(6);  // RESUME, SYSTEM, CONTROLLERS, CHEATS, NETPLAY, REPLAYS, UPDATE
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    CHECK(menu.activate() == SystemMenu::Action::Update);
+    menu.set_update_state(true, "DOWNLOADING V9.9.2... 40%", true, false);  // ocupada: la fila se oculta
+    menu.move(0);
+    CHECK(menu.activate() != SystemMenu::Action::Update);
+    SystemMenu b;
+    b.open(SystemSettings{});
+    b.set_version("9.9.1", "9.9.2");
+    b.set_update_state(true, "UPDATE FAILED: X", false, true);  // fallo: abre la pagina, sin confirmar
+    b.move(6);
+    CHECK(b.activate() == SystemMenu::Action::OpenDownloadPage);
+    SystemMenu c;  // sin version nueva: no hay fila, RESET sigue en su lugar
+    c.open(SystemSettings{});
+    c.move(6);
+    CHECK(c.activate() == SystemMenu::Action::None);
+    CHECK(c.activate() == SystemMenu::Action::Reset);
+}

@@ -73,8 +73,9 @@ struct Handle {
 
 }  // namespace
 
-bool kofxi_http(const char* method, const std::string& url, const std::string& form, KofxiHttpResult& out,
-                int timeout_ms) {
+namespace {
+bool http_core(const char* method, const std::string& url, const std::string& form, KofxiHttpResult& out,
+               int timeout_ms, std::size_t cap, const KofxiHttpProgress* progress) {
     out = KofxiHttpResult{};
     const std::wstring wurl = widen(url);
     URL_COMPONENTS uc{};
@@ -118,27 +119,68 @@ bool kofxi_http(const char* method, const std::string& url, const std::string& f
                             form.empty() ? WINHTTP_NO_REQUEST_DATA : const_cast<char*>(form.data()),
                             static_cast<DWORD>(form.size()), static_cast<DWORD>(form.size()), 0) ||
         !WinHttpReceiveResponse(req.h, nullptr)) {
-        out.error = win_error("servidor de partidas", GetLastError());
+        out.error = win_error("servidor", GetLastError());
         return false;
     }
     DWORD status = 0, len = sizeof status;
     WinHttpQueryHeaders(req.h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
                         &status, &len, WINHTTP_NO_HEADER_INDEX);
     out.status = static_cast<int>(status);
+    DWORD total = 0;
+    len = sizeof total;
+    if (!WinHttpQueryHeaders(req.h, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
+                             &total, &len, WINHTTP_NO_HEADER_INDEX))
+        total = 0;
+    if (total && total <= cap) out.body.reserve(total);
     for (;;) {
         DWORD avail = 0;
-        if (!WinHttpQueryDataAvailable(req.h, &avail) || avail == 0) break;
+        if (!WinHttpQueryDataAvailable(req.h, &avail)) {
+            out.error = win_error("descarga", GetLastError());
+            return false;  // se corto a mitad
+        }
+        if (avail == 0) break;
         const std::size_t at = out.body.size();
         out.body.resize(at + avail);
         DWORD got = 0;
-        if (!WinHttpReadData(req.h, out.body.data() + at, avail, &got)) break;
+        if (!WinHttpReadData(req.h, out.body.data() + at, avail, &got)) {
+            out.error = win_error("descarga", GetLastError());
+            return false;
+        }
         out.body.resize(at + got);
-        if (out.body.size() > 65536) break;
+        if (progress && *progress) (*progress)(out.body.size(), total);
+        if (out.body.size() > cap) {
+            if (progress) {  // descarga de archivo: pasarse del tope es un error, no se corta en silencio
+                out.error = "el archivo es mas grande de lo esperado";
+                return false;
+            }
+            break;
+        }
+    }
+    if (progress && total && out.body.size() != total) {
+        out.error = "descarga incompleta";
+        return false;
     }
     return true;
 }
+}  // namespace
+
+bool kofxi_http(const char* method, const std::string& url, const std::string& form, KofxiHttpResult& out,
+                int timeout_ms) {
+    return http_core(method, url, form, out, timeout_ms, 65536, nullptr);
+}
+
+bool kofxi_http_download(const std::string& url, KofxiHttpResult& out, std::size_t max_bytes,
+                         const KofxiHttpProgress& progress, int timeout_ms) {
+    return http_core("GET", url, "", out, timeout_ms, max_bytes, &progress);
+}
 
 #else
+
+bool kofxi_http_download(const std::string&, KofxiHttpResult& out, std::size_t, const KofxiHttpProgress&, int) {
+    out = KofxiHttpResult{};
+    out.error = "las descargas solo estan implementadas en Windows";
+    return false;
+}
 
 // Solo http:// (servidor local de pruebas). macOS: reemplazar por NSURLSession o libcurl para HTTPS.
 bool kofxi_http(const char* method, const std::string& url, const std::string& form, KofxiHttpResult& out,

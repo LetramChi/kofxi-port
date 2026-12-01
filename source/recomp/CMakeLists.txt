@@ -41,7 +41,7 @@ endif()
 add_library(kofxi_devices STATIC
   devices/aw_rom.cpp devices/aw_cart.cpp devices/g1_dma.cpp devices/aw_flash.cpp devices/aw_board.cpp devices/aw_pad.cpp
   devices/register_devices.cpp devices/uni_probe.cpp devices/uni_manual.cpp devices/versus.cpp
-  devices/live_input.cpp devices/host_sampler.cpp devices/kofxi_cheats.cpp devices/kofxi_restart.cpp devices/kofxi_idle.cpp devices/kofxi_state.cpp devices/kofxi_watch.cpp devices/kofxi_net.cpp devices/kofxi_net_lobby.cpp devices/kofxi_http.cpp devices/kofxi_udp.cpp devices/kofxi_combo.cpp devices/kofxi_prepare.cpp
+  devices/live_input.cpp devices/host_sampler.cpp devices/kofxi_cheats.cpp devices/kofxi_restart.cpp devices/kofxi_idle.cpp devices/kofxi_state.cpp devices/kofxi_watch.cpp devices/kofxi_net.cpp devices/kofxi_net_lobby.cpp devices/kofxi_http.cpp devices/kofxi_udp.cpp devices/kofxi_combo.cpp devices/kofxi_prepare.cpp devices/kofxi_update.cpp
   devices/kofxi_replay.cpp devices/kofxi_deflate.c
   ../decomp/kofxi/src/uni.c ../decomp/kofxi/src/uni_resource_regs.c
   ../decomp/kofxi/src/uni_a029_0c6338_regs.c ../decomp/kofxi/src/uni_a029_0c6200_regs.c
@@ -72,7 +72,7 @@ target_include_directories(kofxi_devices PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/thi
 set_source_files_properties(devices/kofxi_deflate.c PROPERTIES COMPILE_OPTIONS "-w")  # codigo de terceros
 if(WIN32)
   # Servidor de partidas por internet (HTTPS con WinHTTP).
-  target_link_libraries(kofxi_devices PUBLIC winhttp)
+  target_link_libraries(kofxi_devices PUBLIC winhttp shell32)
 endif()
 target_compile_definitions(kofxi_devices PRIVATE
   KOFXI_DEFAULT_DECRYPTED_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../decrypted"
@@ -793,7 +793,7 @@ if(DREAM_DEV_INTERPRETER)
   endif()
 endif()
 # Version del juego (fase 10.5): portada del menu F2, aviso de version nueva y propiedades del EXE.
-set(KOFXI_VERSION "9.9" CACHE STRING "Version de KOF XI que muestra el juego")
+set(KOFXI_VERSION "9.9.1" CACHE STRING "Version de KOF XI que muestra el juego")
 if(TARGET kofxi_boot)
   target_link_libraries(kofxi_boot PRIVATE kofxi_devices)
   target_compile_definitions(kofxi_boot PRIVATE KOFXI_VERSION="${KOFXI_VERSION}")

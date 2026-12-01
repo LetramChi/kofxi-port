@@ -161,11 +161,27 @@ int main() {
     bool desync = false; n = 0;
     while (kofxi_replay_playing() && n < 2000) { frame(0x1234, 0x4321); ++n; if (kofxi_replay_status().desync) desync = true; }
     std::printf("alterada: desincronizacion detectada=%d (cuadro %u)\n", desync, kofxi_replay_status().desync_frame);
+    // para la verificacion (9.9b): una buena y la alterada en otra carpeta
+    std::filesystem::remove_all("verif");
+    std::filesystem::create_directories("verif");
+    std::filesystem::copy_file(list[0].path, "verif/a_buena.kxr");
+    std::filesystem::copy_file("replays/alterada.kxr", "verif/b_alterada.kxr");
     const int r1 = reached_end_state && x_after == x_expected && desync ? 0 : 1;
     const int r2 = net_test(false);
     const int r3 = net_test(true);
+    // verificacion: las reproduce solas, sigue tras la que se separa y termina con codigo 1
+    kofxi_replay_verify_start("verif");
+    int code = -1; n = 0;
+    while (!kofxi_replay_verify_finished(code) && n < 20000) { frame(0x1234, 0x4321); ++n; }
+    std::string rep;
+    if (std::FILE* fr = std::fopen("logs/verificacion-replays.txt", "r")) { char b[512]; while (std::fgets(b, sizeof b, fr)) rep += b; std::fclose(fr); }
+    const bool good_ok = rep.find("IGUAL     a_buena.kxr") != std::string::npos;
+    const bool bad_ok = rep.find("PROBLEMA  b_alterada.kxr") != std::string::npos;
+    std::printf("verificacion: %d cuadros, codigo %d, buena igual=%d, alterada con problema=%d\n", n, code, good_ok, bad_ok);
+    const int r4 = code == 1 && good_ok && bad_ok ? 0 : 1;
     // controles
     kofxi_replay_change_speed(1); kofxi_replay_change_speed(1); kofxi_replay_change_speed(1);
-    std::printf("resultado: sin red %s, en red %s, inicio corregido descartado %s\n", r1 ? "FALLA" : "ok", r2 ? "FALLA" : "ok", r3 ? "FALLA" : "ok");
-    return r1 | r2 | r3;
+    std::printf("resultado: sin red %s, en red %s, inicio corregido descartado %s, verificacion %s\n", r1 ? "FALLA" : "ok",
+                r2 ? "FALLA" : "ok", r3 ? "FALLA" : "ok", r4 ? "FALLA" : "ok");
+    return r1 | r2 | r3 | r4;
 }

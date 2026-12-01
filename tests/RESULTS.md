@@ -1,4 +1,28 @@
-# KOF XI Fase 9.9 · Resultados
+# KOF XI Fase 9.9.1 · Resultados
+
+## Fase 9.9.1: actualización automática, verificación de repeticiones y detalles de uso
+
+LC con RTX 3070 Ti (Asus) y un portátil con Iris Xe (Acer), sin red y por internet (Santiago–Santiago, dos conexiones distintas).
+
+| Prueba (versión final) | Resultado |
+|---|---|
+| Actualización automática | Con un pre-release de prueba (v9.9.2-test) en este repositorio, F2 mostró UPDATE GAME en los dos PCs. Descargó el kit, comprobó el SHA-256 con el `SHA256.txt` del release, reemplazó solo los 3 archivos distintos (`kofxi_boot.exe`, `README.md`, `RESULTS.md`), se relanzó solo y al abrir borró los `.old`. Controles, opciones y partidas guardadas quedaron igual. |
+| Verificación de repeticiones | `Verificar_Repeticiones.cmd` reprodujo todas las repeticiones guardadas (en red, versus y contra la CPU, de los dos PCs y de la 9.9): todas IGUAL. En la simulación, una entrada alterada a propósito sale como PROBLEMA y el código de salida es 1. |
+| Tirón al empezar la pelea | Guardar el estado para la repetición bajó de unos 50 ms a 2–4,5 ms (memoria preparada de antemano). |
+| YOUR INPUT DELAY en plena pelea | Por internet: el invitado bajó 3 → 2 → 1 y el anfitrión subió y bajó 3 → 4 → 3 → 2, durante la misma pelea. Sin desincronizar. |
+| Mando desconectado en plena pelea | El juego siguió sin problemas, y al reconectarlo el mando volvió a responder sin tocar el menú. Desde esta versión el registro anota cada mando conectado o desconectado. |
+| Partida por internet | Ping 84–87 ms, retraso 3, 15 762 cuadros: las huellas por cuadro y las entradas de los dos PCs son idénticas; 132 y 137 resúmenes sin diferencias. Hubo un corte de red de 4,3 s (los dos PCs dejaron de recibir al mismo tiempo): el juego esperó y siguió sincronizado. |
+| BOARD TEST | F2 → System → BOARD TEST (pide confirmar) abre el menú de la placa; se recorre y se sale con la palanca, los botones o el teclado. |
+| TEST y SERVICE sin asignar | Con la configuración de fábrica aparecen como `--` en CONTROLLERS. Las instalaciones existentes conservan sus teclas. |
+| Esc dos veces | La primera pulsación muestra el aviso; la segunda, dentro de 2 s, cierra el juego. |
+| Menú en inglés | Todos los textos de la sala y de los errores de red en pantalla están en inglés (el registro sigue en español). Sin internet, el aviso ahora pide revisar la conexión de ese PC. |
+| Pruebas automáticas | Menú: 17 casos, 132 comprobaciones (REPLAYS, BOARD TEST, UPDATE). Actualización: lectura del release, SHA-256 equivocado, instalación sobre un kit falso, carpetas que no se tocan y limpieza. Simulación de repeticiones con el orden de GekkoNet y modo verificación. |
+
+**Errores encontrados y corregidos.** Con un nombre de versión largo (9.9.2-TEST) la fila de actualización se encimaba con el texto de la derecha; ahora dice UPDATE GAME con la versión a la derecha, y los errores largos se parten en varias líneas.
+
+**Pendiente.** Run-ahead 2. Relé para redes que bloquean la conexión directa (postergado).
+
+SHA-256 del EXE distribuido: **810bff3900ceed4f0366c0dc192bd4dc42db2b8b5bca9a52eebac86ee1724697**.
 
 ## Fase 9.9: repeticiones y todos los personajes en red
 
