@@ -41,7 +41,7 @@ endif()
 add_library(kofxi_devices STATIC
   devices/aw_rom.cpp devices/aw_cart.cpp devices/g1_dma.cpp devices/aw_flash.cpp devices/aw_board.cpp devices/aw_pad.cpp
   devices/register_devices.cpp devices/uni_probe.cpp devices/uni_manual.cpp devices/versus.cpp
-  devices/live_input.cpp devices/host_sampler.cpp devices/kofxi_cheats.cpp devices/kofxi_restart.cpp devices/kofxi_idle.cpp devices/kofxi_state.cpp devices/kofxi_watch.cpp devices/kofxi_net.cpp devices/kofxi_net_lobby.cpp devices/kofxi_http.cpp devices/kofxi_udp.cpp devices/kofxi_combo.cpp devices/kofxi_prepare.cpp devices/kofxi_update.cpp
+  devices/live_input.cpp devices/host_sampler.cpp devices/kofxi_cheats.cpp devices/kofxi_restart.cpp devices/kofxi_idle.cpp devices/kofxi_state.cpp devices/kofxi_watch.cpp devices/kofxi_net.cpp devices/kofxi_net_lobby.cpp devices/kofxi_http.cpp devices/kofxi_udp.cpp devices/kofxi_combo.cpp devices/kofxi_prepare.cpp devices/kofxi_update.cpp devices/kofxi_frameprof.cpp
   devices/kofxi_replay.cpp devices/kofxi_deflate.c
   ../decomp/kofxi/src/uni.c ../decomp/kofxi/src/uni_resource_regs.c
   ../decomp/kofxi/src/uni_a029_0c6338_regs.c ../decomp/kofxi/src/uni_a029_0c6200_regs.c
@@ -111,7 +111,8 @@ add_executable(kofxi_verify_sq_observer tools/verify_sq_observer.cpp)
 target_link_libraries(kofxi_verify_sq_observer PRIVATE dream::runtime)
 dream_target_defaults(kofxi_verify_sq_observer)
 add_test(NAME kofxi.sq_observer COMMAND kofxi_verify_sq_observer)
-if(DREAM_DEV_INTERPRETER)
+# Verificaciones contra el codigo traducido: solo con los datos del juego (el payload de tu ROM).
+if(DREAM_DEV_INTERPRETER AND TARGET kofxi_boot)
   find_package(Python3 COMPONENTS Interpreter REQUIRED)
   set(_extra_e_reference ${CMAKE_CURRENT_BINARY_DIR}/uni_extra_e_original.inc)
   add_custom_command(OUTPUT ${_extra_e_reference}
@@ -808,6 +809,11 @@ target_include_directories(kofxi_devices_tests SYSTEM PRIVATE ${DREAM_ROOT_SUB}/
 target_compile_definitions(kofxi_devices_tests PRIVATE
   KOFXI_DEFAULT_DECRYPTED_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../decrypted")
 target_link_libraries(kofxi_devices_tests PRIVATE kofxi_devices)
+if(NOT TARGET kofxi_boot)
+  # Sin datos del juego (GitHub Actions, una copia sin ROM) no hay codigo traducido: register_devices.cpp
+  # nombra unas pocas funciones del juego, que aqui son relleno (las pruebas no las llaman).
+  target_sources(kofxi_devices_tests PRIVATE tests/gen_stubs.cpp)
+endif()
 dream_target_defaults(kofxi_devices_tests)
 add_test(NAME kofxi.devices COMMAND kofxi_devices_tests)
 
@@ -852,11 +858,15 @@ if(TARGET dream::render_vk)
   add_test(NAME kofxi.translucency COMMAND kofxi_translucency_tests)
   set_tests_properties(kofxi.translucency PROPERTIES SKIP_RETURN_CODE 77)
   add_executable(kofxi_system_menu_tests tests/test_main.cpp tests/test_system_menu.cpp tests/test_controllers_order.cpp)
+  # Compara el decodificador con la copia original de DreamRecomp, que ya no viene en el repositorio
+  # (motor consolidado en la 9.8): solo se compila si alguien la deja en third_party/dream-recomp.
+  if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/dream-recomp/render/src/texture.cpp)
   add_executable(kofxi_texture_decode_tests tests/test_main.cpp tests/test_texture_decode.cpp tests/texture_reference.cpp)
   target_include_directories(kofxi_texture_decode_tests SYSTEM PRIVATE ${DREAM_ROOT_SUB}/third_party/doctest)
   target_link_libraries(kofxi_texture_decode_tests PRIVATE dream::render)
   dream_target_defaults(kofxi_texture_decode_tests)
   add_test(NAME kofxi.texture_decode COMMAND kofxi_texture_decode_tests)
+  endif()
   target_include_directories(kofxi_system_menu_tests SYSTEM PRIVATE ${DREAM_ROOT_SUB}/third_party/doctest)
   target_link_libraries(kofxi_system_menu_tests PRIVATE dream::render)
   dream_target_defaults(kofxi_system_menu_tests)
@@ -879,3 +889,24 @@ target_include_directories(kofxi_resume_tests SYSTEM PRIVATE ${DREAM_ROOT_SUB}/t
 target_link_libraries(kofxi_resume_tests PRIVATE dream::runtime)
 dream_target_defaults(kofxi_resume_tests)
 add_test(NAME kofxi.resume COMMAND kofxi_resume_tests)
+
+# Sin datos del juego no hay kofxi_boot, pero el bucle del juego (boot_main.cpp) y la interfaz de Windows
+# son lo que mas se edita: se compilan igual, sin enlazar, para que GitHub Actions avise si se rompen.
+if(NOT TARGET kofxi_boot)
+  add_library(kofxi_boot_check OBJECT ${DREAM_ROOT_SUB}/runtime/boot/boot_main.cpp)
+  target_link_libraries(kofxi_boot_check PRIVATE dream::runtime dream::translator kofxi_devices)
+  target_compile_definitions(kofxi_boot_check PRIVATE KOFXI_VERSION="${KOFXI_VERSION}")
+  if(TARGET dream_render_vk)
+    target_link_libraries(kofxi_boot_check PRIVATE dream::render_vk)
+    target_compile_definitions(kofxi_boot_check PRIVATE DREAM_WITH_RENDERER)
+  endif()
+  if(TARGET dream_audio)
+    target_link_libraries(kofxi_boot_check PRIVATE dream::audio)
+    target_compile_definitions(kofxi_boot_check PRIVATE DREAM_WITH_AUDIO)
+  endif()
+  if(WIN32 AND TARGET dream_render_vk)
+    target_sources(kofxi_boot_check PRIVATE windows_ui/portable_win.cpp)
+    target_include_directories(kofxi_boot_check PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/windows_ui)
+  endif()
+  dream_target_defaults(kofxi_boot_check)
+endif()

@@ -26,6 +26,7 @@
 // VRAM y RAM de sonido. Dos corridas equivalentes producen archivos identicos.
 // KOFXI_IDLE_HASH_EVERY=N: solo uno de cada N cuadros (por defecto todos).
 
+#include "kofxi_frameprof.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -149,6 +150,7 @@ void report() {
     rollback_report();
     lagtest_report();
     runahead_report();
+    kofxi_prof_report();
     kofxi_ring_report();  // final del anillo (si se uso)
     std::fprintf(stderr,
                  "kofxi idle: mode=%d heads=%llu idle=%llu idle_after_event=%llu skips=%llu "

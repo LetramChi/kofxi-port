@@ -16,6 +16,9 @@ bool kofxi_net_on();
 bool kofxi_net_resim();
 // Marcas del anfitrion para el rastro: 4 menu abierto, 8 ventana sin foco o cambiando de modo.
 void kofxi_net_host_flags(unsigned flags);
+// Tiempos acumulados (us) para el desglose por cuadro de kofxi_frameprof: esperas al rival, rollbacks
+// (cargas, re-simulacion y sus guardados) y guardados normales.
+void kofxi_net_prof_totals(double& stall_us, double& rollback_us, double& save_us);
 // Arranque a toda velocidad hasta la seleccion de personajes (sin esperar entre cuadros).
 bool kofxi_net_fast_forward();
 bool kofxi_net_audio_muted();

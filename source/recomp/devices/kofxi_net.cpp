@@ -181,6 +181,8 @@ struct Net {
     // Medicion.
     std::uint64_t new_frames = 0, resim_frames = 0, loads = 0, saves = 0, save_fail = 0, stalls = 0;
     double stall_us = 0, load_us = 0, episode_t0 = 0, episode_us = 0, episode_max_us = 0;
+    double frozen_us = 0;  // congelado tras irse el rival
+    double save_us = 0;  // guardados fuera de un rollback (los de dentro cuentan en episode_us)
     std::uint64_t episodes = 0;
     bool in_episode = false;
     double ahead_sum = 0;
@@ -603,6 +605,7 @@ void frozen_wait() {
     } else {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
+    N.frozen_us += now_us() - t0;
 }
 
 unsigned slot_of(int frame) { return static_cast<unsigned>((static_cast<long long>(frame) + 1) % N.ring); }
@@ -741,6 +744,12 @@ bool kofxi_net_on() {
 }
 
 void kofxi_net_host_flags(unsigned flags) { N.host_flags = flags; }
+
+void kofxi_net_prof_totals(double& stall_us, double& rollback_us, double& save_us) {
+    stall_us = N.stall_us + N.frozen_us;
+    rollback_us = N.episode_us;
+    save_us = N.save_us;
+}
 
 bool kofxi_net_resim() {
     // Durante el arranque a toda velocidad se dibuja uno de cada 20 cuadros (la ventana sigue viva).
@@ -981,6 +990,7 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
         switch (e->type) {
             case GekkoSaveEvent: {
                 auto& s = e->data.save;
+                const double save_t0 = now_us();
                 const unsigned slot = slot_of(s.frame);
                 const bool ok = kofxi_ring_save(sys, slot, N.ring);
                 N.slot_frame[slot] = ok ? s.frame : kNoFrame;
@@ -991,6 +1001,7 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
                 *s.checksum = state_checksum(sys, s.frame);
                 trace_put(sys, s.frame);
                 ++N.saves;
+                if (!N.in_episode) N.save_us += now_us() - save_t0;
                 break;
             }
             case GekkoLoadEvent: {

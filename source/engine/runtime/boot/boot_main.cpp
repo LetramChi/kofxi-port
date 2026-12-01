@@ -58,6 +58,7 @@
 #include "kofxi_restart.h"
 #include "kofxi_net.h"
 #include "kofxi_net_lobby.h"
+#include "kofxi_frameprof.h"
 #include "kofxi_http.h"
 #include "kofxi_replay.h"
 #include "kofxi_update.h"
@@ -137,7 +138,9 @@ namespace {
 [[maybe_unused]] static bool g_host_muted = false;
 // El dispositivo de audio de la sesion, para pausarlo limpio durante un cambio de pantalla
 // completa (la ventana vive en Live y el audio en main).
+#ifdef DREAM_WITH_AUDIO
 [[maybe_unused]] static dream::audio::Sink* g_live_sink = nullptr;
+#endif
 
 struct StopRun {
     const char* why;
@@ -4156,7 +4159,11 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
                 previous_render(stream);
             kofxi_lagtest_render(stream, pvr.reg_block());
             const int ra = kofxi_runahead_render_mode();
-            if (ra < 0 ? !kofxi_rollback_resimulating() : ra > 0) live->render(stream);
+            if (ra < 0 ? !kofxi_rollback_resimulating() : ra > 0) {
+                const auto t0 = std::chrono::steady_clock::now();
+                live->render(stream);
+                kofxi_prof_add(kProfRender, std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count());
+            }
         };
         // Real time, so the title runs at the speed it was written for. The guest clock is the
         // reference: sleep only while ahead of it, never speed anything up to catch up, because a
@@ -4198,8 +4205,11 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
             const bool ra_fallback = run_ahead && kofxi_runahead_real_vblank();
             // Repeticion a x2/x4 o saltando al round siguiente (fase 11): no se presentan todos los cuadros.
             const bool draw_now = kofxi_replay_should_present(sys.spg.frames());
-            if (low_latency && (!run_ahead || ra_fallback) && draw_now)
+            if (low_latency && (!run_ahead || ra_fallback) && draw_now) {
+                const auto t0 = std::chrono::steady_clock::now();
                 live->present_draw(sys.spg.frames());
+                kofxi_prof_add(kProfPresent, std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count());
+            }
             // Red: si vamos adelantados al rival, GekkoNet pide cuadros algo mas largos.
             if (const long long debt = kofxi_net_take_pace_debt_ns(); debt > 0)
                 paused_for += std::chrono::nanoseconds(debt);
@@ -4237,7 +4247,11 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
                 if (now > target + std::chrono::milliseconds(100)) {
                     paused_for += now - target;
                 } else if (target > now && target - now < std::chrono::seconds(1)) {
-                    std::this_thread::sleep_for(target - now);
+                    const auto want = target - now;
+                    std::this_thread::sleep_for(want);
+                    if (!kofxi_net_fast_forward())
+                        kofxi_prof_sleep(std::chrono::duration<double, std::milli>(want).count(),
+                                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - now).count());
                 } else if (target > now) {
                     // El reloj del juego salto hacia adelante (se cargo el estado de arranque de la
                     // red: ~50 s de juego en un instante). Antes no se esperaba nunca y el juego
@@ -4250,13 +4264,20 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
                 // suelto con falta de potencia (6d: un solo tiron bajaba el nivel).
                 // (sin run-ahead tambien se mide: queda como referencia en el resumen final)
                 static std::chrono::steady_clock::time_point ra_wake{};
-                if (ra_wake != std::chrono::steady_clock::time_point{})
+                // El arranque de la red a toda velocidad no cuenta (antes inflaba "sobre 16 ms" con ~150 cuadros).
+                if (ra_wake != std::chrono::steady_clock::time_point{} && !kofxi_net_fast_forward()) {
                     kofxi_runahead_tick(std::chrono::duration<double, std::milli>(now - ra_wake).count());
+                    kofxi_prof_frame(sys.spg.frames(), std::chrono::duration<double, std::milli>(now - ra_wake).count());
+                }
                 ra_wake = std::chrono::steady_clock::now();
             }
-            if (!(low_latency || !draw_now ? live->present_poll(sys.spg.frames(), sys.ctx.cycles)
-                                           : live->present(sys.spg.frames(), sys.ctx.cycles)))
-                throw StopRun{"the window was closed"};
+            {
+                const auto t0 = std::chrono::steady_clock::now();
+                if (!(low_latency || !draw_now ? live->present_poll(sys.spg.frames(), sys.ctx.cycles)
+                                               : live->present(sys.spg.frames(), sys.ctx.cycles)))
+                    throw StopRun{"the window was closed"};
+                kofxi_prof_add(kProfPresent, std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count());
+            }
             // The binding screen stops the guest rather than drawing over a running one: nobody
             // rebinds a control mid-corner, and a control being captured cannot also be played.
             // The window keeps presenting, so the screen still draws and still answers the player.

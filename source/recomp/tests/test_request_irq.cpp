@@ -191,6 +191,16 @@ RunResult run_send(bool adapted) {
 }  // namespace
 
 TEST_CASE("send adapter: an interrupt delivered at its poll matches the original") {
+    // Necesita la imagen del juego (tu ROM descifrada); sin ella (GitHub Actions) se salta.
+    {
+        const char* directory = std::getenv("KOFXI_DECRYPTED_DIR");
+        const std::string path = std::string(directory && *directory ? directory : KOFXI_DEFAULT_DECRYPTED_DIR) +
+                                 "/ax3201p01.fmem1.dec";
+        if (!std::ifstream(path, std::ios::binary)) {
+            MESSAGE("sin la imagen del juego (" << path << "): prueba saltada");
+            return;
+        }
+    }
     const RunResult original = run_send(false);
     const RunResult adapted = run_send(true);
 

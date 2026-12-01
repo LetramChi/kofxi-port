@@ -1,6 +1,6 @@
 // Compare cached scheduler against the pinned, unmodified upstream implementation.
 #define sched reference_sched
-#include "../../third_party/dream-recomp/runtime/include/dream/runtime/sched/scheduler.h"
+#include "upstream_reference/runtime/include/dream/runtime/sched/scheduler.h"
 #undef sched
 #include "dream/runtime/sched/scheduler.h"
 #include <array>

@@ -53,6 +53,15 @@ cmake --build build/windows --target kofxi_boot --parallel 4
 
 Pruebas útiles: **kofxi_system_menu_tests**, **kofxi_portable_profile_tests** (recibe un directorio vacío) y **recomp/tests/net_harness.cpp** (sesión en red con juego simulado).
 
+## Compilación automática (GitHub Actions)
+
+Cada vez que se sube un cambio a **main**, GitHub compila y prueba el código solo (pestaña **Actions** del repositorio; también se puede lanzar a mano con **Run workflow**). Como los datos del juego nunca se suben, no se arma el EXE: se compila todo lo demás.
+
+- **Linux · compilar y probar**: el motor, los dispositivos y el bucle del juego (sin enlazar), más las pruebas automáticas (`ctest`, `make system-menu-test update-test replay-sim-test`).
+- **Windows · compilar**: lo mismo con LLVM-MinGW 20250826, SDL3 3.2.30 y Vulkan, igual que el EXE distribuido, incluida la interfaz de Windows. Desde cualquier Linux: `scripts/ci/windows-cross.sh`.
+
+Si algo falla, el cambio queda con una ✗ roja y GitHub avisa por correo a quien lo subió.
+
 ## Actualizar DreamRecomp
 
 engine/UPSTREAM.md explica cómo traer cambios del DreamRecomp original con una mezcla de tres vías usando docs/historial/motor-vs-dreamrecomp-original.diff.

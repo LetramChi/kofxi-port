@@ -562,3 +562,13 @@ update-test:
 	c++ -std=c++20 -O1 -Irecomp/devices -Iengine/third_party/libchdr/deps/miniz-3.1.2 recomp/tests/test_update.cpp recomp/devices/kofxi_update.cpp recomp/devices/kofxi_prepare.cpp recomp/devices/kofxi_http.cpp build/update-test/miniz.o -o build/update-test/test
 	cd build/update-test && ./test kit.zip $$(sha256sum kit.zip | cut -d' ' -f1)
 .PHONY: update-test
+
+# Pruebas del menu F2 tal como va en Windows (KOFXI_WINDOWS_UI), sin ventana ni Vulkan (fase 9.9.2).
+system-menu-test:
+	mkdir -p build/system-menu-test
+	c++ -std=c++20 -O1 -DKOFXI_WINDOWS_UI=1 -Iengine/render/include -Iengine/runtime/include -Iengine/third_party/doctest \
+	  engine/render/src/input_menu.cpp engine/render/src/overlay.cpp engine/render/src/input.cpp \
+	  recomp/tests/test_main.cpp recomp/tests/test_system_menu.cpp recomp/tests/test_controllers_order.cpp \
+	  -o build/system-menu-test/test
+	build/system-menu-test/test
+.PHONY: system-menu-test

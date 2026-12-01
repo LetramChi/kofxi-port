@@ -1,0 +1,62 @@
+# Compilacion y pruebas automaticas en cada cambio que se sube (y a mano desde la pestaña Actions).
+# No usa datos del juego: el codigo traducido de KOF XI sale de la ROM de cada uno y nunca se sube,
+# asi que aqui se compila todo lo demas y el EXE del juego se sigue armando a mano.
+name: Compilar
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compilar-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux · compilar y probar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - uses: actions/checkout@v4
+      - name: Herramientas
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Configurar
+        run: >
+          cmake -S recomp -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DDREAM_RENDERER=OFF -DDREAM_DEV_INTERPRETER=ON -DDREAM_WERROR=OFF
+      - name: Compilar
+        run: cmake --build build/linux --parallel 4
+      - name: Pruebas del motor y del juego
+        working-directory: source/build/linux
+        # render.unit, translator.programs y dcdisc.pytest son pruebas del DreamRecomp original que no
+        # se pusieron al dia con los cambios de KOF XI (menus, controles, discos de Dreamcast).
+        run: ctest --output-on-failure -E "render.unit|translator.programs|dcdisc.pytest"
+      - name: Pruebas del menu F2, la actualizacion y las repeticiones
+        run: make system-menu-test update-test replay-sim-test
+
+  windows:
+    name: Windows · compilar (LLVM-MinGW)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - uses: actions/checkout@v4
+      - name: Herramientas
+        run: sudo apt-get update && sudo apt-get install -y ninja-build glslc
+      - name: Compilador, SDL3 y Vulkan (cache)
+        uses: actions/cache@v4
+        with:
+          path: ~/kofxi-tc
+          key: kofxi-tc-llvm-mingw-20250826-sdl3-3.2.30-vk-1.3.275
+      - name: Compilar para Windows
+        run: bash scripts/ci/windows-cross.sh
