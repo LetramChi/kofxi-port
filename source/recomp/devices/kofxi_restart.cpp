@@ -63,7 +63,11 @@ void remember_command_line(int argc, char** argv) {
 #endif
     std::error_code ec;
     const auto full = std::filesystem::canonical(path.c_str(), ec);
-    if (!ec && !g_command.empty()) g_command.front() = full.string();
+    // Solo si argv[0] ya apunta a este mismo ejecutable (ruta relativa): si no, por ejemplo un nombre
+    // que se busca en PATH o un argv[0] ficticio de una prueba, se relanzaria otro programa (o el
+    // binario de pruebas en bucle).
+    if (!ec && !g_command.empty() && std::filesystem::equivalent(g_command.front(), full, ec) && !ec)
+        g_command.front() = full.string();
 #endif
 }
 
