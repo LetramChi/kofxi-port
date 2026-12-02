@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Herramientas
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libcurl4-openssl-dev
       - name: Configurar
         run: >
           cmake -S recomp -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release
