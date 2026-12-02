@@ -1,0 +1,23 @@
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-05 18:19:45
++++ b/runtime/boot/boot_main.cpp	2026-11-05 18:19:45
+@@ -45,6 +45,10 @@
+ 
+ // KOF XI: defined in recomp/devices/register_devices.cpp (patches/0002).
+ void kofxi_register_devices(dream::System& sys);
++// Opt-in direct fight entry, run at the vblank boundary (register_devices.cpp).
++void kofxi_direct_entry_vblank(dream::System& sys);
++// State hashes are sampled synchronously at the VBlank-out boundary.
++void kofxi_state_hash_vblank(dream::System& sys);
+ void kofxi_start_mode(unsigned mode, const unsigned* six_characters);
+ // KOF XI: defined in recomp/devices/register_devices.cpp (patches/0004); replaces maple.attach(0, pad).
+ void kofxi_attach_input(dream::System& sys, dream::maple::Bus& maple,
+@@ -1986,6 +1990,8 @@
+     sys.spg.on_vblank_out = [&] {
+         kofxi_host_sample_frame(sys.spg.frames());
+         kofxi_host_frame_time(sys.spg.frames(), sys.ctx.cycles);
++        kofxi_state_hash_vblank(sys);
++        kofxi_direct_entry_vblank(sys);
+         if (kofxi_versus_active()) {
+             bool stop = kofxi_versus_tick(sys, pad_ptr->state);
+             if (stop) throw StopRun{"versus scenario ended"};

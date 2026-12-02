@@ -1,0 +1,122 @@
+diff --git a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+index ab28acf..46e2bfb 100644
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -1071,6 +1071,7 @@ void usage(const char* argv0, std::FILE* out) {
+         "  --no-create-vmu        fail instead of creating a missing card\n"
+         "  --unthrottled          run as fast as the host can rather than at the guest's clock\n"
+         "  --no-audio / --audio   force sound off, or on for a headless run\n"
++        "  --aica-profile         sample ARM7 PC histogram (adds per-sample profiling work)\n"
+         "\n"
+         "In the window: arrow keys are the d-pad, Z X A S are A B X Y, return is start, Q and W\n"
+         "are the triggers, F10 toggles the frame-rate counter, F11 captures the frame, F12 writes\n"
+@@ -1130,6 +1131,7 @@ int main(int argc, char** argv) {
+     // that do want bounding: every headless check in this repository passes it explicitly.
+     std::uint64_t max_frames = 0, max_seconds = 0, sample_every = 0;
+     bool interpret_all = false;  // dev builds: run everything through the interpreter
++    bool aica_profile = false;
+     std::string wav;             // --wav FILE: record the AICA output (16-bit stereo 44.1 kHz)
+     std::string dump_aram;       // --dump-aram FILE: write the 2 MB of sound RAM at the stop
+     std::string dump_ta;         // --dump-ta FILE: write one render's TA parameter stream
+@@ -1292,6 +1294,8 @@ int main(int argc, char** argv) {
+             audio = true;
+         else if (!std::strcmp(argv[i], "--no-audio"))
+             no_audio = true;
++        else if (!std::strcmp(argv[i], "--aica-profile"))
++            aica_profile = true;
+         else if (!std::strcmp(argv[i], "--replay"))
+             replay_all = true;
+         else if (!std::strcmp(argv[i], "--replay-self-check"))
+@@ -1665,8 +1669,14 @@ int main(int argc, char** argv) {
+     // (WP2.5; no sound generation yet).
+     dream::aica::Aica aica(sys.sched, sys.holly, sys.memory);
+     sys.memory.map_mmio(dream::aica::Aica::kRegBase, dream::aica::Aica::kRegEnd, &aica);
+-    // ARM7 program-counter histogram sampled once per 44.1 kHz tick (where the driver spends its
+-    // time), and the optional recording.
++#ifdef DREAM_WITH_AUDIO
++    const bool want_audio = !no_audio && (audio || window_mode);
++#else
++    const bool want_audio = false;
++#endif
++    aica.render_audio = want_audio || !wav.empty();
++    // ARM7 program-counter profiling is opt-in: updating a hash table on every 44.1 kHz tick
++    // adds measurable host work to every normal run.
+     std::unordered_map<std::uint32_t, std::uint64_t> arm_pcs;
+     std::vector<std::int16_t> pcm;  // interleaved L/R
+ #ifdef DREAM_WITH_AUDIO
+@@ -1674,7 +1684,6 @@ int main(int argc, char** argv) {
+     // headless run is usually being measured, where a device consuming at its own rate would pace
+     // the guest rather than the other way round.
+     dream::audio::Sink sink;
+-    const bool want_audio = !no_audio && (audio || window_mode);
+     if (want_audio) {
+         if (sink.open())
+             std::printf("audio: playing through the default device\n");
+@@ -1691,16 +1700,19 @@ int main(int argc, char** argv) {
+                      "the mixer's output\n");
+     (void)no_audio;
+ #endif
+-    aica.on_sample = [&](std::int16_t l, std::int16_t r) {
+-        ++arm_pcs[aica.arm.next_pc()];
++    if (aica_profile || want_audio || !wav.empty())
++        aica.on_sample = [&](std::int16_t l, std::int16_t r) {
++            if (aica_profile)
++                ++arm_pcs[aica.arm.next_pc()];
+ #ifdef DREAM_WITH_AUDIO
+-        sink.push(l, r);
++            if (want_audio)
++                sink.push(l, r);
+ #endif
+-        if (!wav.empty() && pcm.size() < 44100u * 2u * 600u) {  // cap at ten minutes
+-            pcm.push_back(l);
+-            pcm.push_back(r);
+-        }
+-    };
++            if (!wav.empty() && pcm.size() < 44100u * 2u * 600u) {  // cap at ten minutes
++                pcm.push_back(l);
++                pcm.push_back(r);
++            }
++        };
+     // The console's clock. Seeded from the host clock so a title shows the right date, but that
+     // makes two runs of the same build diverge, and a run that cannot be repeated cannot be
+     // compared against another. --rtc-seed fixes it.
+@@ -2045,7 +2057,7 @@ int main(int argc, char** argv) {
+             std::fclose(f);
+         }
+     }
+-    {
++    if (aica_profile) {
+         std::vector<std::pair<std::uint64_t, std::uint32_t>> top;
+         for (const auto& [pc, n] : arm_pcs) top.push_back({n, pc});
+         std::sort(top.rbegin(), top.rend());
+diff --git a/runtime/include/dream/runtime/aica/aica.h b/runtime/include/dream/runtime/aica/aica.h
+index 1ac2d5e..31179a4 100644
+--- a/runtime/include/dream/runtime/aica/aica.h
++++ b/runtime/include/dream/runtime/aica/aica.h
+@@ -50,6 +50,8 @@ public:
+     // is raised, both interrupt controllers are re-evaluated and the mixer produces one stereo
+     // sample, handed to `on_sample` when set. Scheduled on the virtual clock; callable by tests.
+     void sample_tick();
++    // Whether the host mixer generates samples for playback or WAV capture.
++    bool render_audio = true;
+     std::function<void(std::int16_t left, std::int16_t right)> on_sample;
+     std::int16_t last_left = 0, last_right = 0;
+ 
+diff --git a/runtime/src/aica/aica.cpp b/runtime/src/aica/aica.cpp
+index 5af4efc..36e9022 100644
+--- a/runtime/src/aica/aica.cpp
++++ b/runtime/src/aica/aica.cpp
+@@ -233,9 +233,12 @@ void Aica::sample_tick() {
+     ++samples;
+     arm.run(Arm7::kCyclesPerSample);
+     step_timers();
+     set16(kScipd, reg16(kScipd) | kIntSampleDone);
+     set16(kMcipd, reg16(kMcipd) | kIntSampleDone);
+-    mixer.sample(last_left, last_right);
++    if (render_audio)
++        mixer.sample(last_left, last_right);
++    else
++        last_left = last_right = 0;
+     if (on_sample)
+         on_sample(last_left, last_right);
+     update_arm_interrupts();

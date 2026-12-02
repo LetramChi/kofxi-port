@@ -1,0 +1,133 @@
+{
+  "version": 2,
+  "mode": "record",
+  "status": "complete",
+  "seed": 1,
+  "max_frames": 48000,
+  "keyframe_every": 3600,
+  "uni_probe": null,
+  "audio_enabled": true,
+  "host_timing_enabled": false,
+  "present_profile_enabled": false,
+  "host_samples": null,
+  "host_frame_times": null,
+  "render_digests": null,
+  "binary": "E:\\github\\kofxi_aw_modding\\build\\recomp-win-window\\games\\kofxi\\kofxi_boot.exe",
+  "binary_sha256": "f10d91929aa06d7bea94ec949b67c3d76d574bf223ceb30ddc79a128fe2f9d3e",
+  "rom_directory": "E:\\github\\kofxi_aw_modding\\decrypted",
+  "rom_sha256": {
+    "ax3201p01.fmem1.dec": "6374d8cf90ff81c6c93475b1a24a27fa1e1be6460ba21337bd4f182de5cc9657",
+    "ax3201m01.mrom1.dec": "b01f6c9aa008857e8ec61d3946e3381f6d061d76f5981b202daff834f531abbc",
+    "ax3202m01.mrom2.dec": "e35fa0be1be86bae932d8c97e035e27b9940dd9e7305284666e167d1f1ad7abd",
+    "ax3203m01.mrom3.dec": "a757f2673f36da7ee1b5a9ab5437d4e998b6b4108811df5f7cf958bd29a11696",
+    "ax3204m01.mrom4.dec": "0e0d7dd02d1582faf277f9446197b9f748145aec3f783d061d3d65a4e41dc03f",
+    "ax3205m01.mrom5.dec": "aea526fb086e863674908e6a2cc16d61b537f71395f8203ebd5ef210584b698e",
+    "ax3206m01.mrom6.dec": "8564eefe87826b31fb5c683daeadca9664f356e9ea21bfd3c2cec34d026d7497",
+    "ax3207m01.mrom7.dec": "12f4d36453fb73acb80bdc9dedf8a7bdb113ec449c8605d50c786ed09e1e1f92"
+  },
+  "instrumentation_environment": {
+    "KOFXI_CHEATS": "damage1x8,cpustop",
+    "KOFXI_STATE_HASH": "artifacts\\arcade-runs\\win-p1-full-20261116T220300-78adfc\\state-hash.txt",
+    "KOFXI_STATE_HASH_EVERY": "1",
+    "KOFXI_STATE_HASH_FROM": "0"
+  },
+  "initial_console_flash_sha256": "7dff873dd7c67ee1bbd18d49a4f30d6fdd59337ae2352d15c1df54508db20958",
+  "initial_aw_bios_flash_sha256": "b5a41c3758763bbec72769fab4a2533bf2db0b6312d93d25a695f9e4b9e02260",
+  "paths": {
+    "binary": "build/recomp-win-window/games/kofxi/kofxi_boot.exe",
+    "config": "recomp/games/kofxi/kofxi.toml",
+    "decrypted": "decrypted",
+    "inputs": "inputs.csv"
+  },
+  "paths_outside_repository": [],
+  "identity": {
+    "repository_commit": "294d563a3d2adc20b06bd1acf36a82e995b4ad8b",
+    "submodule_commit": "51a148c7bf9191fa8593e707c4996cf887076b33",
+    "patch_series_sha256": "ca9cbe7cfec342f6703463ba37eccff28e668b69756dcb1e9c6855641a4ff7b1",
+    "binary_sha256": "f10d91929aa06d7bea94ec949b67c3d76d574bf223ceb30ddc79a128fe2f9d3e",
+    "worktree_dirty": true
+  },
+  "button_map": {
+    "blowback": 1,
+    "hp": 2,
+    "lp": 4,
+    "start": 8,
+    "up": 16,
+    "down": 32,
+    "left": 64,
+    "right": 128,
+    "hk": 512,
+    "lk": 1024,
+    "coin": 2048,
+    "service": 4096,
+    "test": 8192,
+    "light_punch": 4,
+    "heavy_punch": 2,
+    "light_kick": 1024,
+    "heavy_kick": 512
+  },
+  "environment": {
+    "KOFXI_ARCADE_KEYFRAME_EVERY": "3600",
+    "KOFXI_CHEATS": "damage1x8,cpustop",
+    "KOFXI_STATE_HASH": "artifacts\\arcade-runs\\win-p1-full-20261116T220300-78adfc\\state-hash.txt",
+    "KOFXI_STATE_HASH_EVERY": "1",
+    "KOFXI_STATE_HASH_FROM": "0"
+  },
+  "initial_state": {
+    "console_flash": {
+      "image": "repo-default:recomp/defaults/kofxi_unlocked_console_flash.bin",
+      "sha256": "7dff873dd7c67ee1bbd18d49a4f30d6fdd59337ae2352d15c1df54508db20958"
+    },
+    "aw_bios_flash": {
+      "image": "erased:131072",
+      "sha256": "b5a41c3758763bbec72769fab4a2533bf2db0b6312d93d25a695f9e4b9e02260"
+    },
+    "rtc_seed": 1,
+    "launcher_mode": "window",
+    "audio": true,
+    "keyframe_every": 3600,
+    "present_mode": "vsync",
+    "unthrottled": false,
+    "game_mode": "arcade",
+    "settings_file": {
+      "file": "settings-initial.txt",
+      "sha256": "922377dc9a2b2e902d6f9a3f702b415cab5a19035157c84f0a9e09980dde5179",
+      "source": "arcade-defaults"
+    }
+  },
+  "source_session": null,
+  "source_binary_sha256": null,
+  "source_format": null,
+  "source_rom_hashes_available": null,
+  "source_aw_bios_flash_hash_available": null,
+  "input_frames": null,
+  "command": [
+    "E:\\github\\kofxi_aw_modding\\build\\recomp-win-window\\games\\kofxi\\kofxi_boot.exe",
+    "--config",
+    "E:\\github\\kofxi_aw_modding\\recomp\\games\\kofxi\\kofxi.toml",
+    "--settings",
+    "E:\\github\\kofxi_aw_modding\\artifacts\\arcade-runs\\win-p1-full-20261116T220300-78adfc\\settings.txt",
+    "--rtc-seed",
+    "1",
+    "--max-frames",
+    "48000",
+    "--flash",
+    "E:\\github\\kofxi_aw_modding\\artifacts\\arcade-runs\\win-p1-full-20261116T220300-78adfc\\console-flash.bin",
+    "--dump-flash",
+    "E:\\github\\kofxi_aw_modding\\artifacts\\arcade-runs\\win-p1-full-20261116T220300-78adfc\\console-flash-final.bin",
+    "--report",
+    "E:\\github\\kofxi_aw_modding\\artifacts\\arcade-runs\\win-p1-full-20261116T220300-78adfc\\report.txt",
+    "--audio",
+    "--wav",
+    "E:\\github\\kofxi_aw_modding\\artifacts\\arcade-runs\\win-p1-full-20261116T220300-78adfc\\replay-audio.wav",
+    "--window",
+    "--present-mode",
+    "vsync",
+    "--scale",
+    "1"
+  ],
+  "returncode": 0,
+  "frames_captured": 3276,
+  "keyframes": 9,
+  "credit_events": true
+}

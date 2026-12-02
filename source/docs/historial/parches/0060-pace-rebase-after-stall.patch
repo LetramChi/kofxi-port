@@ -1,0 +1,21 @@
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-05 16:58:03
++++ b/runtime/boot/boot_main.cpp	2026-11-05 16:58:03
+@@ -2072,8 +2072,16 @@
+                     started + paused_for +
+                     std::chrono::duration_cast<std::chrono::steady_clock::duration>(guest);
+                 const auto now = std::chrono::steady_clock::now();
+-                if (target > now && target - now < std::chrono::seconds(1))
++                // A long host stall (first shader creation, a debugger, a blocking read) leaves the
++                // guest behind its own clock. Sleeping cannot fix that, and running flat out to
++                // catch up produces frames and audio samples in a burst the device cannot consume:
++                // measured, a 1 s startup stall led to 38 400 dropped audio samples. Accept the
++                // lost time and rebase the pace from now instead. Short overshoots still sleep.
++                if (now > target + std::chrono::milliseconds(100)) {
++                    paused_for += now - target;
++                } else if (target > now && target - now < std::chrono::seconds(1)) {
+                     std::this_thread::sleep_for(target - now);
++                }
+             }
+             if (!live->present(sys.spg.frames(), sys.ctx.cycles))
+                 throw StopRun{"the window was closed"};

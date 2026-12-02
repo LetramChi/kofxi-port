@@ -1,0 +1,49 @@
+# Referencia: este parche NO se aplica con `patch`. CMake lo detecta por nombre
+# (0074-rematch-overlay.patch) y ejecuta recomp/scripts/apply_rematch_overlay.py,
+# porque BSD patch (macOS) rechazaba todos los hunks. El script es idempotente.
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -40,1 +40,7 @@
+ #include "kofxi_cheats.h"
++#include "kofxi_rematch.h"
++
++// Texto que el runtime de dispositivos publica para el menú de revancha (0x0308). Se copia y se
++// dibuja sobre el frame solo en la build con ventana; en headless el string no se muestra.
++std::string g_rematch_overlay;
++void rematch_overlay_sink(const char* text) { g_rematch_overlay = text ? text : ""; }
+@@ -510,1 +510,1 @@
+-            if (show_fps || menu.is_open() || system.is_open())
++            if (show_fps || menu.is_open() || system.is_open() || !g_rematch_overlay.empty())
+@@ -516,2 +516,4 @@
+                                      if (show_fps)
+                                          draw_counter(px, w, h);
++                                     if (!g_rematch_overlay.empty())
++                                         draw_rematch_overlay(px, w, h);
+@@ -862,2 +862,20 @@
+         dream::render::draw_text(px, w, w, h, margin, margin, line, style);
+     }
++
++    // Menú mínimo de revancha: una línea con las opciones, dibujada por el host sobre el frame.
++    // No ocupa RAM del guest ni espacio del ejecutable; solo existe en la build con ventana.
++    void draw_rematch_overlay(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
++        if (g_rematch_overlay.empty())
++            return;
++        dream::render::TextStyle style;
++        style.scale = std::max(2u, 2u * (w / kGuestWidth));
++        style.fg = 0xFFFFFFFFu;
++        style.bg = 0xC0000000u;
++        const int margin = static_cast<int>(4 * style.scale);
++        const unsigned text_w = dream::render::text_width(g_rematch_overlay, style.scale);
++        const unsigned text_h = dream::render::text_height(style.scale);
++        dream::render::fill_rect(px, w, w, h, margin - 4, margin - 4,
++                                 static_cast<int>(text_w + 8), static_cast<int>(text_h + 8),
++                                 0xC0000000u);
++        dream::render::draw_text(px, w, w, h, margin, margin, g_rematch_overlay, style);
++    }
+@@ -1918,1 +1918,2 @@
+     kofxi_register_devices(sys);  // KOF XI: AW cartridge + G1 GD-DMA, mapped before the G1 stub
++    kofxi::set_rematch_overlay_sink(rematch_overlay_sink);  // menú de revancha en ventana
+@@ -2029,1 +2029,3 @@
+         kofxi_direct_entry_vblank(sys);
++        // Menú de revancha (M1): votos/fichas/timeout una vez por vblank.
++        kofxi::rematch_menu_vblank(sys.spg.frames(), sys.memory);

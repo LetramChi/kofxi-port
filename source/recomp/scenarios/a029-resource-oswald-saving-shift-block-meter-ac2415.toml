@@ -1,0 +1,53 @@
+version = 1
+seed = 1
+duration_frames = 3000
+boot_timeout_frames = 12000
+
+# Saving Shift en block con tag meter forzado a 224 (2 skill bars).
+# Entrada: game A+C (adapter a+b); guardia con left. Variante AC@2415.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[resource_controls]]
+player = 1
+at = 2300
+first = 224
+second = 0
+address = 0x8C27CBE0
+
+[[actions]]
+player = 1
+at = 2398
+frames = 22
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 2415
+frames = 3
+buttons = ["lp", "hp"]
+
+[[actions]]
+player = 2
+at = 2340
+frames = 44
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 2400
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 2700
+frames = 3
+buttons = ["lp"]

@@ -1,0 +1,37 @@
+Optional Windows x64 host RIP sampling; disabled unless KOFXI_HOST_SAMPLES is set.
+No guest cycles or state are read by the worker.
+
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -36,6 +36,7 @@
+ #include "dream/runtime/sh4/ops.h"
+ #include "dream/runtime/system.h"
+ #include "versus.h"
++#include "host_sampler.h"
+ #ifdef DREAM_DEV_INTERPRETER
+ #include "dream/runtime/devinterp/interpreter.h"
+ #include "dream/runtime/devinterp/replay.h"
+@@ -1623,6 +1624,7 @@
+         };
+     }
+     sys.spg.on_vblank_out = [&] {
++        kofxi_host_sample_frame(sys.spg.frames());
+         if (kofxi_versus_active()) {
+             bool stop = kofxi_versus_tick(sys, pad_ptr->state);
+             if (stop) throw StopRun{"versus scenario ended"};
+@@ -1986,6 +1988,7 @@
+     }
+     const char* stop = "returned from the entry function";
+     int rc = 0;
++    kofxi_host_sample_start();
+     const auto t0 = std::chrono::steady_clock::now();
+     try {
+ #ifdef DREAM_DEV_INTERPRETER
+@@ -2032,6 +2035,7 @@
+     }
+     const double host_s =
+         std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
++    kofxi_host_sample_stop();
+ #ifdef DREAM_DEV_INTERPRETER
+     if (dream::devinterp::replay()) {
+         dream::devinterp::set_replay(nullptr);

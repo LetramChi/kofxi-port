@@ -1,0 +1,88 @@
+diff --git a/runtime/include/dream/runtime/mem/dc_memory.h b/runtime/include/dream/runtime/mem/dc_memory.h
+--- a/runtime/include/dream/runtime/mem/dc_memory.h
++++ b/runtime/include/dream/runtime/mem/dc_memory.h
+@@ -100,6 +100,8 @@
+     DcMemory();
+ 
+     std::uint8_t* ram() noexcept { return ram_.get(); }
++    // Verdadero si RAM, VRAM y ARAM tienen seguimiento de escritura del sistema.
++    bool write_watch() const noexcept { return ram_.get_deleter().virt && vram_.get_deleter().virt && aram_.get_deleter().virt; }
+     std::uint8_t* vram() noexcept { return vram_.get(); }
+     std::uint8_t* aram() noexcept { return aram_.get(); }
+     std::uint8_t* bios() noexcept { return bios_.get(); }
+@@ -249,7 +251,16 @@
+     };
+     MmioHandler* find(const std::vector<Range>& t, std::uint32_t a) const noexcept;
+ 
+-    std::unique_ptr<std::uint8_t[]> ram_, vram_, aram_, bios_, flash_, ocram_;
++    // RAM, VRAM y ARAM se reservan con seguimiento de escritura del sistema (Windows
++    // MEM_WRITE_WATCH) cuando se puede: el guardado de estado copia solo las paginas tocadas.
++    struct TrackedFree {
++        bool virt = false;
++        void operator()(std::uint8_t* p) const noexcept;
++    };
++    using TrackedPtr = std::unique_ptr<std::uint8_t[], TrackedFree>;
++    static TrackedPtr alloc_tracked(std::size_t bytes);
++    TrackedPtr ram_, vram_, aram_;
++    std::unique_ptr<std::uint8_t[]> bios_, flash_, ocram_;
+     std::vector<Range> phys_mmio_, p4_mmio_;
+     std::uint32_t sq_[2][8]{};
+     std::uint32_t qacr_[2]{};
+diff --git a/runtime/src/mem/dc_memory.cpp b/runtime/src/mem/dc_memory.cpp
+--- a/runtime/src/mem/dc_memory.cpp
++++ b/runtime/src/mem/dc_memory.cpp
+@@ -5,7 +5,17 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <stdexcept>
++#include <new>
+ #include <type_traits>
++#ifdef _WIN32
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#ifndef WIN32_LEAN_AND_MEAN
++#define WIN32_LEAN_AND_MEAN
++#endif
++#include <windows.h>
++#endif
+ 
+ namespace {
+ // Diagnostic only, off unless DREAM_WRITE32_STATS is set. Classifies every 32-bit guest store
+@@ -102,10 +112,33 @@
+ 
+ // ---- DcMemory ----------------------------------------------------------------------------------
+ 
++DcMemory::TrackedPtr DcMemory::alloc_tracked(std::size_t bytes) {
++#ifdef _WIN32
++    if (!std::getenv("KOFXI_NO_WRITE_WATCH")) {
++        if (void* p = VirtualAlloc(nullptr, bytes, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH,
++                                   PAGE_READWRITE))
++            return TrackedPtr(static_cast<std::uint8_t*>(p), TrackedFree{true});  // ya en cero
++    }
++#endif
++    auto* p = static_cast<std::uint8_t*>(std::calloc(bytes, 1));
++    if (!p) throw std::bad_alloc();
++    return TrackedPtr(p, TrackedFree{false});
++}
++
++void DcMemory::TrackedFree::operator()(std::uint8_t* p) const noexcept {
++#ifdef _WIN32
++    if (virt) {
++        VirtualFree(p, 0, MEM_RELEASE);
++        return;
++    }
++#endif
++    std::free(p);
++}
++
+ DcMemory::DcMemory()
+-    : ram_(new std::uint8_t[kRamSize]()),
+-      vram_(new std::uint8_t[kVramSize]()),
+-      aram_(new std::uint8_t[kAramSize]()),
++    : ram_(alloc_tracked(kRamSize)),
++      vram_(alloc_tracked(kVramSize)),
++      aram_(alloc_tracked(kAramSize)),
+       bios_(new std::uint8_t[kBiosSize]()),
+       flash_(new std::uint8_t[kFlashSize]()),
+       ocram_(new std::uint8_t[kOcramSize]()) {

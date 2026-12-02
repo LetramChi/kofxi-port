@@ -1,0 +1,96 @@
+version = 1
+seed = 1
+duration_frames = 2400
+boot_timeout_frames = 12000
+
+# Cadena de derrota: los tres slots de P1 quedan con salud 1 en los frames 59-61
+# y P2 avanza y golpea. Objetivo: agotar el equipo propio y recorrer la cadena
+# 0x0308 -> 0x030C -> 0x0304 -> 0x0306.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[health]]
+player = 1
+at = 59
+value = 1
+
+# slot 1 de P1: health = 1, stun/guard = 112 cada uno.
+[[resource_controls]]
+player = 1
+at = 60
+first = 1
+second = 0x00700070
+address = 0x8C27CCC8
+
+# slot 2 de P1: health = 1, stun/guard = 112 cada uno.
+[[resource_controls]]
+player = 1
+at = 61
+first = 1
+second = 0x00700070
+address = 0x8C27CCE8
+
+[[actions]]
+player = 2
+at = 10
+frames = 1190
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 75
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 150
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 225
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 300
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 375
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 450
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 525
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 600
+frames = 8
+buttons = ["hp"]
+
+[[captures]]
+at = 700
+label = "after-p1-three-ko"

@@ -1,0 +1,5 @@
+--- a/runtime/src/aica/mixer.cpp
++++ b/runtime/src/aica/mixer.cpp
+@@ -730,1 +730,1 @@
+-                if ((offset == 1 || size == 2) && ccd->KYONEX) {
++                if ((offset == 1 || size >= 2) && ccd->KYONEX) {

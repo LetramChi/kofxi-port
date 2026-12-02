@@ -1,0 +1,210 @@
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -139,6 +139,21 @@
+         }
+     };
+ 
++    struct PresentStageTiming {
++        Live& owner;
++        unsigned stage;
++        std::chrono::steady_clock::time_point started{};
++        PresentStageTiming(Live& live, unsigned index) : owner(live), stage(index) {
++            if (owner.profile_present) started = std::chrono::steady_clock::now();
++        }
++        ~PresentStageTiming() {
++            if (owner.profile_present) {
++                owner.present_stage_elapsed[stage] += std::chrono::steady_clock::now() - started;
++                ++owner.present_stage_samples[stage];
++            }
++        }
++    };
++
+     Live(dream::mem::DcMemory& memory, const dream::pvr::Core& pvr) : memory_(memory), pvr_(pvr) {}
+ 
+     // `scale` multiplies the resolution the geometry is drawn at. The frame is resampled back to
+@@ -254,78 +269,88 @@
+     bool present(std::uint64_t frame, std::uint64_t guest_cycles) {
+         Measurement measurement{present_elapsed, present_samples};
+         guest_frame = frame;
+-        if (!window.poll())
+-            return false;
+-        update_counter(guest_cycles);
+-        pump_menu();
+-
+-        dream::render::FramebufferInfo fb;
+-        const bool described = dream::render::describe_framebuffer(pvr_.reg_block(), fb);
+-        // The guest is displaying the buffer the renderer drew into, so show what was drawn rather
+-        // than a copy of it squeezed back through the guest's pixel format. This is also what makes
+-        // --scale visible: the window gets the full rendered resolution.
+-        from_renderer = described && fb.enabled && rendered_into(fb.address);
+-        if (from_renderer) {
+-            shown = fb;
+-            shown.width = offscreen.width();
+-            shown.height = offscreen.height();
+-            have_frame = true;
+-        } else if (described && fb.enabled &&
+-                   dream::render::decode_framebuffer(fb, memory_.vram(),
+-                                                     dream::mem::DcMemory::kVramSize, pixels)) {
+-            shown = fb;
+-            have_frame = true;
+-            ++decoded_frames;
+-        }
+-        if (!have_frame)
+-            return true;  // nothing displayable yet: the window keeps its cleared background
+-
++        { PresentStageTiming stage_timing{*this, 0};
++            if (!window.poll())
++                return false;
++            update_counter(guest_cycles);
++            pump_menu();
++        }
++        { PresentStageTiming stage_timing{*this, 1};
++            dream::render::FramebufferInfo fb;
++            const bool described = dream::render::describe_framebuffer(pvr_.reg_block(), fb);
++            // The guest is displaying the buffer the renderer drew into, so show what was drawn rather
++            // than a copy of it squeezed back through the guest's pixel format. This is also what makes
++            // --scale visible: the window gets the full rendered resolution.
++            from_renderer = described && fb.enabled && rendered_into(fb.address);
++            if (from_renderer) {
++                shown = fb;
++                shown.width = offscreen.width();
++                shown.height = offscreen.height();
++                have_frame = true;
++            } else if (described && fb.enabled &&
++                       dream::render::decode_framebuffer(fb, memory_.vram(),
++                                                         dream::mem::DcMemory::kVramSize, pixels)) {
++                shown = fb;
++                have_frame = true;
++                ++decoded_frames;
++            }
++            if (!have_frame)
++                return true;  // nothing displayable yet: the window keeps its cleared background
++        }
+         std::uint32_t image = 0;
+         VkCommandBuffer cmd = VK_NULL_HANDLE;
+-        if (!window.begin_frame(image, cmd)) {
+-            window.recreate_swapchain();
+-            return true;
+-        }
+-        const std::uint32_t* source = from_renderer ? offscreen.pixels() : pixels.data();
+-        // Composited into the frame as it is handed to the GPU, so it costs no extra copy of the
+-        // picture. Deliberately not into the buffers screenshot() and capture() read: F12 and F11
+-        // are meant to produce the game's own pixels, which is what makes one comparable with
+-        // another and usable as a reference image.
+-        if (show_fps || menu.is_open())
+-            presenter.upload(cmd, source, shown.width, shown.height,
+-                             [this](std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
+-                                 if (show_fps)
+-                                     draw_counter(px, w, h);
+-                                 // Last, so the screen sits over the counter rather than under it.
+-                                 if (menu.is_open())
+-                                     menu.draw(px, w, w, h, window.devices());
+-                             });
+-        else
+-            presenter.upload(cmd, source, shown.width, shown.height);
+-        VkClearValue clears[2]{};
+-        clears[0].color = {{0.0f, 0.0f, 0.0f, 1.0f}};
+-        clears[1].depthStencil = {0.0f, 0};
+-        VkRenderPassBeginInfo rpbi{};
+-        rpbi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+-        rpbi.renderPass = window.render_pass();
+-        rpbi.framebuffer = window.framebuffer(image);
+-        rpbi.renderArea.extent = window.extent();
+-        rpbi.clearValueCount = 2;
+-        rpbi.pClearValues = clears;
+-        vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
+-        const VkViewport viewport{0.0f,
+-                                  0.0f,
+-                                  static_cast<float>(window.extent().width),
+-                                  static_cast<float>(window.extent().height),
+-                                  0.0f,
+-                                  1.0f};
+-        const VkRect2D scissor{{0, 0}, window.extent()};
+-        vkCmdSetViewport(cmd, 0, 1, &viewport);
+-        vkCmdSetScissor(cmd, 0, 1, &scissor);
+-        presenter.draw(cmd, window.extent());
+-        vkCmdEndRenderPass(cmd);
+-        if (!window.end_frame(image))
+-            window.recreate_swapchain();
++        { PresentStageTiming stage_timing{*this, 2};
++            if (!window.begin_frame(image, cmd)) {
++                window.recreate_swapchain();
++                return true;
++            }
++        }
++        { PresentStageTiming stage_timing{*this, 3};
++            const std::uint32_t* source = from_renderer ? offscreen.pixels() : pixels.data();
++            // Composited into the frame as it is handed to the GPU, so it costs no extra copy of the
++            // picture. Deliberately not into the buffers screenshot() and capture() read: F12 and F11
++            // are meant to produce the game's own pixels, which is what makes one comparable with
++            // another and usable as a reference image.
++            if (show_fps || menu.is_open())
++                presenter.upload(cmd, source, shown.width, shown.height,
++                                 [this](std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
++                                     if (show_fps)
++                                         draw_counter(px, w, h);
++                                     // Last, so the screen sits over the counter rather than under it.
++                                     if (menu.is_open())
++                                         menu.draw(px, w, w, h, window.devices());
++                                 });
++            else
++                presenter.upload(cmd, source, shown.width, shown.height);
++        }
++        { PresentStageTiming stage_timing{*this, 4};
++            VkClearValue clears[2]{};
++            clears[0].color = {{0.0f, 0.0f, 0.0f, 1.0f}};
++            clears[1].depthStencil = {0.0f, 0};
++            VkRenderPassBeginInfo rpbi{};
++            rpbi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
++            rpbi.renderPass = window.render_pass();
++            rpbi.framebuffer = window.framebuffer(image);
++            rpbi.renderArea.extent = window.extent();
++            rpbi.clearValueCount = 2;
++            rpbi.pClearValues = clears;
++            vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
++            const VkViewport viewport{0.0f,
++                                      0.0f,
++                                      static_cast<float>(window.extent().width),
++                                      static_cast<float>(window.extent().height),
++                                      0.0f,
++                                      1.0f};
++            const VkRect2D scissor{{0, 0}, window.extent()};
++            vkCmdSetViewport(cmd, 0, 1, &viewport);
++            vkCmdSetScissor(cmd, 0, 1, &scissor);
++            presenter.draw(cmd, window.extent());
++            vkCmdEndRenderPass(cmd);
++        }
++        { PresentStageTiming stage_timing{*this, 5};
++            if (!window.end_frame(image))
++                window.recreate_swapchain();
++        }
+         ++presented;
+         if (window.pressed(dream::render::vk::Control::ToggleFps)) {
+             show_fps = !show_fps;
+@@ -687,6 +712,9 @@
+     std::uint64_t fps_frames_at_mark = 0;
+     double fps_guest_at_mark = 0;
+     double fps_shown = 0, speed_shown = 0;
++    bool profile_present = std::getenv("DREAM_PRESENT_PROFILE") != nullptr;
++    std::chrono::duration<double> present_stage_elapsed[6]{};
++    std::uint64_t present_stage_samples[6]{};
+     std::chrono::duration<double> render_elapsed{}, present_elapsed{};
+     std::uint64_t render_samples = 0, present_samples = 0;
+     bool writeback = false;       // --framebuffer-writeback
+@@ -2133,6 +2161,16 @@
+                     live->renderer.textures().budget_evictions,
+                     static_cast<unsigned long long>(live->renderer.textures().live_image_bytes),
+                     static_cast<unsigned long long>(live->renderer.textures().peak_image_bytes));
++        if (live->profile_present) {
++            const char* names[] = {"poll", "framebuffer", "acquire", "upload", "draw", "submit_present"};
++            for (unsigned stage = 0; stage < 6; ++stage) {
++                const auto calls = live->present_stage_samples[stage];
++                const double total_ms = live->present_stage_elapsed[stage].count() * 1000.0;
++                std::printf("present stage %s: %llu calls, %.3f ms total, %.6f ms/call\n",
++                            names[stage], static_cast<unsigned long long>(calls), total_ms,
++                            calls ? total_ms / static_cast<double>(calls) : 0.0);
++            }
++        }
+         if (live->have_frame)
+             std::printf("window: last shown %s\n", live->shown.describe().c_str());
+         // Vulkan objects are destroyed now rather than at scope exit, while everything they were

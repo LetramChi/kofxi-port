@@ -1,0 +1,126 @@
+Optional AICA mixer activity diagnostics (DREAM_MIXER_STATS=1), off by default. Counts the
+per-sample structure of the mixer -- how many of the 64 channel slots are enabled, how often
+the effects DSP runs -- and the host wall time spent in the channel loop, in dsp_step() and
+in the rest of sample(). File-local and read-only: no guest state, output, register or sound
+RAM traffic changes.
+
+--- a/runtime/src/aica/mixer.cpp
++++ b/runtime/src/aica/mixer.cpp
+@@ -4,6 +4,9 @@
+ #include "dream/runtime/aica/mixer.h"
+ 
+ #include <algorithm>
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ 
+ namespace dream::aica {
+@@ -161,6 +164,46 @@
+     r >>= 8;
+     r >>= exponent;
+     return r;
++}
++}  // namespace
++
++// Diagnostic only, off unless DREAM_MIXER_STATS is set. Counts the per-sample structure of the
++// mixer (how many of the 64 channel slots are enabled, how often the effects DSP runs) and the
++// host time spent in the channel loop, in dsp_step() and in the rest of sample(). It is read-only
++// and file-local: no guest state, output or register/ARAM traffic changes.
++namespace {
++using MixClock = std::chrono::steady_clock;
++
++bool g_mix_stats_on = false;
++std::uint64_t g_mix_samples = 0, g_mix_enabled_calls = 0, g_mix_dsp_runs = 0, g_mix_dsp_stopped = 0;
++std::uint64_t g_mix_loop_ns = 0, g_mix_dsp_ns = 0, g_mix_other_ns = 0;
++
++void mixer_stats_init() {
++    static bool done = false;
++    if (done)
++        return;
++    done = true;
++    const char* v = std::getenv("DREAM_MIXER_STATS");
++    if (!v || !*v || *v == '0')
++        return;
++    g_mix_stats_on = true;
++    std::atexit([] {
++        std::fprintf(stderr,
++                     "mixer stats: samples=%llu enabled_calls=%llu (%.3f/sample) dsp_runs=%llu "
++                     "dsp_stopped=%llu\n",
++                     (unsigned long long)g_mix_samples, (unsigned long long)g_mix_enabled_calls,
++                     g_mix_samples ? static_cast<double>(g_mix_enabled_calls) /
++                                         static_cast<double>(g_mix_samples)
++                                   : 0.0,
++                     (unsigned long long)g_mix_dsp_runs, (unsigned long long)g_mix_dsp_stopped);
++        std::fprintf(stderr, "mixer stats: host ns loop=%llu dsp=%llu other=%llu\n",
++                     (unsigned long long)g_mix_loop_ns, (unsigned long long)g_mix_dsp_ns,
++                     (unsigned long long)g_mix_other_ns);
++    });
++}
++std::uint64_t mix_ns(MixClock::time_point a, MixClock::time_point b) {
++    return static_cast<std::uint64_t>(
++        std::chrono::duration_cast<std::chrono::nanoseconds>(b - a).count());
+ }
+ }  // namespace
+ 
+@@ -807,6 +850,7 @@
+ 
+ Mixer::Mixer(std::uint8_t* regs, std::uint8_t* aram) noexcept
+     : regs_(regs), aram_(aram), chans_(nullptr) {
++    mixer_stats_init();
+     chans_ = new Channel[64];
+     reset();
+ }
+@@ -909,8 +953,13 @@
+                 break;
+             }
+     }
+-    if (dsp_.stopped)
++    if (dsp_.stopped) {
++        if (g_mix_stats_on)
++            ++g_mix_dsp_stopped;
+         return;
++    }
++    if (g_mix_stats_on)
++        ++g_mix_dsp_runs;
+     s32 ACC = 0, SHIFTED = 0, X = 0, Y = 0, B = 0, INPUTS = 0;
+     s32 MEMVAL[4] = {0, 0, 0, 0};
+     s32 FRC_REG = 0, Y_REG = 0;
+@@ -1027,14 +1076,22 @@
+ 
+ void Mixer::sample(std::int16_t& left, std::int16_t& right) {
+     ++samples;
++    const bool st = g_mix_stats_on;
+     SampleType mixl = 0, mixr = 0;
+     std::memset(dsp_.MIXS, 0, sizeof dsp_.MIXS);
+-    for (int i = 0; i < 64; ++i) chans_[i].step_mix(mixl, mixr);
++    const MixClock::time_point t0 = st ? MixClock::now() : MixClock::time_point{};
++    for (int i = 0; i < 64; ++i) {
++        if (st && chans_[i].enabled)
++            ++g_mix_enabled_calls;
++        chans_[i].step_mix(mixl, mixr);
++    }
++    const MixClock::time_point t1 = st ? MixClock::now() : MixClock::time_point{};
+     DspData* dsp = reinterpret_cast<DspData*>(regs_ + 0x3000);
+     const DspOutVol* out_vol = reinterpret_cast<const DspOutVol*>(regs_ + 0x2000);
+     // CDDA (EXTS) is not modelled: silence on both inputs.
+     dsp->EXTS[0] = dsp->EXTS[1] = 0;
+     dsp_step();
++    const MixClock::time_point t2 = st ? MixClock::now() : MixClock::time_point{};
+     if (!dsp_.stopped)
+         for (int i = 0; i < 16; i++)
+             volume_pan(static_cast<s16>(dsp->EFREG[i]), out_vol[i].EFSDL, out_vol[i].EFPAN, mixl,
+@@ -1055,6 +1112,13 @@
+         ++nonzero_samples;
+     left = static_cast<std::int16_t>(mixl);
+     right = static_cast<std::int16_t>(mixr);
++    if (st) {
++        const MixClock::time_point t3 = MixClock::now();
++        ++g_mix_samples;
++        g_mix_loop_ns += mix_ns(t0, t1);
++        g_mix_dsp_ns += mix_ns(t1, t2);
++        g_mix_other_ns += mix_ns(t2, t3);
++    }
+ }
+ 
+ }  // namespace dream::aica

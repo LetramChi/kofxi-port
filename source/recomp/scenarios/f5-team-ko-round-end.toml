@@ -1,0 +1,76 @@
+version = 1
+seed = 1
+duration_frames = 1200
+boot_timeout_frames = 12000
+
+# Lote de equipos, caso del cierre de combate: agotar los tres miembros del
+# equipo contrario para llegar a la pantalla de victoria/derrota.
+#
+# Lo que se aprendio midiendo (f4-teams-tag-ko.toml): forzar el contador de
+# salud a cero NO basta. La transicion de KO la dispara el golpe que deja la
+# salud a cero, no el valor del contador. Por eso cada KO combina las dos
+# cosas: la salud del punto activo se fuerza a cero y P1 golpea justo
+# despues, cuando ya esta en rango.
+#
+# El miembro siguiente entra desde fuera de pantalla (x~2120) y camina hacia
+# dentro, asi que P1 tiene que recorrer la distancia entre KO y KO.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[health]]
+player = 2
+at = 60
+value = 0
+
+[[health]]
+player = 2
+at = 250
+value = 0
+
+[[health]]
+player = 2
+at = 430
+value = 0
+
+[[actions]]
+player = 1
+at = 10
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 75
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 95
+frames = 160
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 258
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 280
+frames = 150
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 438
+frames = 8
+buttons = ["hp"]

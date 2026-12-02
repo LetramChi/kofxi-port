@@ -1,0 +1,102 @@
+diff --git a/render/include/dream/render/vk/window.h b/render/include/dream/render/vk/window.h
+--- a/render/include/dream/render/vk/window.h
++++ b/render/include/dream/render/vk/window.h
+@@ -176,6 +176,12 @@
+     VkExtent2D capture_extent_{};
+     bool capture_ready_ = false;
+     bool suboptimal_acquire_ = false;
++    // SUBOPTIMAL solo obliga a recrear si la superficie cambio de tamano. Algunos drivers (NVIDIA
++    // en laptops hibridas, al volver de minimizar) lo devuelven en cada cuadro con el mismo tamano;
++    // recrear cada vez descartaba la mitad de los cuadros.
++    bool surface_changed() const;
++    std::uint64_t recreates_ = 0, acquire_out_of_date_ = 0, present_out_of_date_ = 0,
++                  suboptimal_kept_ = 0, suboptimal_recreated_ = 0;
+     bool held_[static_cast<unsigned>(Control::Count)]{};
+     bool pressed_[static_cast<unsigned>(Control::Count)]{};
+     bool running_ = true;
+diff --git a/render/src/vk/window.cpp b/render/src/vk/window.cpp
+--- a/render/src/vk/window.cpp
++++ b/render/src/vk/window.cpp
+@@ -321,10 +321,27 @@
+ }
+ 
+ bool Window::recreate_swapchain() {
++    // Minimizada no hay nada que construir: se espera a que vuelva en vez de intentarlo en cada
++    // cuadro (cada intento esperaba a la GPU entera).
++    if (!swapchain_ && window_ && (SDL_GetWindowFlags(window_) & SDL_WINDOW_MINIMIZED))
++        return true;
++    ++recreates_;
+     destroy_swapchain();
+     return create_swapchain();
+ }
+ 
++bool Window::surface_changed() const {
++    VkSurfaceCapabilitiesKHR caps{};
++    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(ctx_.physical_device(), surface_, &caps) != VK_SUCCESS)
++        return true;
++    if (caps.currentExtent.width == 0xFFFFFFFFu) {
++        int w = 0, h = 0;
++        SDL_GetWindowSizeInPixels(window_, &w, &h);
++        return static_cast<std::uint32_t>(w) != extent_.width || static_cast<std::uint32_t>(h) != extent_.height;
++    }
++    return caps.currentExtent.width != extent_.width || caps.currentExtent.height != extent_.height;
++}
++
+ #ifdef KOFXI_WINDOWS_UI
+ bool Window::fullscreen() const noexcept {
+     return window_ && (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN);
+@@ -720,15 +737,18 @@
+     capture_ready_ = false;
+     const VkResult r = vkAcquireNextImageKHR(ctx_.device(), swapchain_, UINT64_MAX,
+                                              acquired_[frame_], VK_NULL_HANDLE, &image_index);
+-    if (r == VK_ERROR_OUT_OF_DATE_KHR)
++    if (r == VK_ERROR_OUT_OF_DATE_KHR) {
++        ++acquire_out_of_date_;
+         return false;
++    }
+     if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
+         error_ = "vkAcquireNextImageKHR failed";
+         return false;
+     }
+     // SUBOPTIMAL still acquired an image and signaled its semaphore. Consume
+     // that semaphore through submission/presentation before recreating.
+-    suboptimal_acquire_ = r == VK_SUBOPTIMAL_KHR;
++    suboptimal_acquire_ = r == VK_SUBOPTIMAL_KHR && surface_changed();
++    if (r == VK_SUBOPTIMAL_KHR && !suboptimal_acquire_) ++suboptimal_kept_;
+     vkResetFences(ctx_.device(), 1, &fences_[frame_]);
+     cmd = cmds_[frame_];
+     vkResetCommandBuffer(cmd, 0);
+@@ -763,7 +783,18 @@
+     pi.pImageIndices = &image_index;
+     const VkResult r = vkQueuePresentKHR(ctx_.queue(), &pi);
+     frame_ = (frame_ + 1) % kFramesInFlight;
+-    return r == VK_SUCCESS && !suboptimal_acquire_;
++    if (r == VK_ERROR_OUT_OF_DATE_KHR) ++present_out_of_date_;
++    bool ok = r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR;
++    if (r == VK_SUBOPTIMAL_KHR) {
++        if (surface_changed()) {
++            ok = false;
++            ++suboptimal_recreated_;
++        } else {
++            ++suboptimal_kept_;
++        }
++    }
++    if (suboptimal_acquire_) ++suboptimal_recreated_;
++    return ok && !suboptimal_acquire_;
+ }
+ 
+ bool Window::capture_pixels(VkCommandBuffer cmd, std::uint32_t image_index) {
+@@ -848,6 +879,13 @@
+ }
+ 
+ void Window::destroy() {
++    if (recreates_ || suboptimal_kept_)
++        std::fprintf(stderr,
++                     "swapchain: %llu recreaciones (adquirir fuera de fecha %llu, presentar fuera de fecha "
++                     "%llu, suboptimo con cambio de tamano %llu), suboptimo sin cambio ignorado %llu\n",
++                     (unsigned long long)recreates_, (unsigned long long)acquire_out_of_date_,
++                     (unsigned long long)present_out_of_date_, (unsigned long long)suboptimal_recreated_,
++                     (unsigned long long)suboptimal_kept_);
+     if (ctx_.device()) {
+         vkDeviceWaitIdle(ctx_.device());
+         destroy_swapchain();

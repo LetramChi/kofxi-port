@@ -1,0 +1,127 @@
+--- a/render/include/dream/render/vk/texture_cache.h
++++ b/render/include/dream/render/vk/texture_cache.h
+@@ -36,6 +36,10 @@
+                     const std::uint32_t* palette_ram, PaletteFormat palette_format);
+     // Drops everything, for instance after the guest rewrites palette memory.
+     void invalidate();
++    // Before recording a frame: retire entries backed by guest-modified VRAM pages.
++    // All CPU, DMA and SQ writers are covered by comparing the physical VRAM bytes.
++    void invalidate_changed_vram();
++    std::uint32_t guest_updates = 0;
+     // Re-reads palette memory and drops everything only if it actually changed. A title rewrites
+     // the palette registers far more often than it changes what is in them, and dropping the cache
+     // every frame would decode every texture every frame. Returns true when it invalidated.
+@@ -100,6 +104,7 @@
+     Entry fallback_{};
+     const std::uint8_t* vram_ = nullptr;
+     std::size_t vram_size_ = 0;
++    std::vector<std::uint8_t> vram_snapshot_;
+     std::uint32_t palette_[1024]{};
+     std::string error_;
+ };
+--- a/render/src/vk/texture_cache.cpp
++++ b/render/src/vk/texture_cache.cpp
+@@ -2,6 +2,7 @@
+ #include "dream/render/vk/texture_cache.h"
+ 
+ #include <cstring>
++#include <algorithm>
+ 
+ #include "dream/render/tsp.h"
+ 
+@@ -49,6 +50,7 @@
+                               const std::uint32_t* palette_ram, PaletteFormat palette_format) {
+     vram_ = vram;
+     vram_size_ = vram_size;
++    vram_snapshot_.clear();
+     if (palette_ram)
+         unpack_palette(palette_ram, palette_format, palette_);
+         invalidate();
+@@ -60,6 +62,51 @@
+-    vkDeviceWaitIdle(ctx_->device());
+     for (auto& [key, e] : entries_) free_entry(e);
+     entries_.clear();
++}
++
++void TextureCache::invalidate_changed_vram() {
++    if (!vram_ || !vram_size_)
++        return;
++    if (vram_snapshot_.size() != vram_size_) {
++        // set_memory() already invalidated everything when the backing memory changed.
++        vram_snapshot_.assign(vram_, vram_ + vram_size_);
++        return;
++    }
++    constexpr std::size_t page = 4096;
++    std::vector<std::pair<std::size_t, std::size_t>> changed;
++    for (std::size_t begin = 0; begin < vram_size_; begin += page) {
++        const auto size = std::min(page, vram_size_ - begin);
++        if (std::memcmp(vram_ + begin, vram_snapshot_.data() + begin, size) == 0)
++            continue;
++        std::memcpy(vram_snapshot_.data() + begin, vram_ + begin, size);
++        if (!changed.empty() && changed.back().second == begin)
++            changed.back().second = begin + size;
++        else
++            changed.emplace_back(begin, begin + size);
++    }
++    if (changed.empty())
++        return;
++    std::vector<std::uint64_t> doomed;
++    for (const auto& [key, e] : entries_) {
++        // size_bytes() is an approximation for mip/stride layouts. Invalidate those
++        // conservatively, and retry failed entries instead of retaining failed uploads.
++        bool dirty = !e.set || e.info.mipmapped || e.info.stride;
++        const std::size_t lo = e.info.address, hi = lo + e.info.size_bytes();
++        for (const auto& [begin, end] : changed)
++            dirty = dirty || (lo < end && begin < hi);
++        if (dirty)
++            doomed.push_back(key);
++    }
++    if (doomed.empty())
++        return;
++    // Offscreen::render waits on its fence before returning to the guest, so no
++    // previous frame can still reference these resources when this runs. A
++    // device-wide idle here serialized every frame that rewrote texture memory.
++    for (auto key : doomed) {
++        auto it = entries_.find(key);
++        free_entry(it->second);
++        entries_.erase(it);
++    }
++    guest_updates += static_cast<std::uint32_t>(doomed.size());
+ }
+ 
+ void TextureCache::free_entry(Entry& e) {
+@@ -102,6 +147,5 @@
+     }
+     if (doomed.empty())
+         return 0;
+-    vkDeviceWaitIdle(ctx_->device());
+     for (std::uint64_t key : doomed) {
+         auto it = entries_.find(key);
+--- a/render/src/vk/renderer.cpp
++++ b/render/src/vk/renderer.cpp
+@@ -309,12 +309,14 @@
+ void Renderer::set_memory(const std::uint8_t* vram, std::size_t vram_size,
+                           const std::uint32_t* palette_ram, PaletteFormat palette_format) {
+     textures_.set_memory(vram, vram_size, palette_ram, palette_format);
++    textures_.invalidate_changed_vram();
+     frame_sets_.clear();
+ }
+ 
+ // Textures are decoded and uploaded before the render pass begins, because a copy cannot be
+ // recorded inside one. The descriptor sets are remembered for the draw that follows.
+ void Renderer::prepare(VkCommandBuffer upload, const Frame& frame) {
++    textures_.invalidate_changed_vram();
+     frame_sets_.clear();
+     fallback_set_ = textures_.fallback(upload);
+     // Two passes, because whether a texture is addressed with repeat or clamp is a property of
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -594,6 +594,8 @@
+             std::fprintf(f, "textures: %u decoded, %u failed, %u overwritten\n",
+                          renderer.textures().decoded, renderer.textures().failed,
+                          renderer.textures().overwritten);
++            std::fprintf(f, "textures refreshed after guest VRAM writes: %u\n",
++                         renderer.textures().guest_updates);
+             std::fprintf(f, "display: %s\n", shown.describe().c_str());
+             std::fprintf(f, "source: %s\n", from_renderer ? "the renderer" : "video memory");
+             std::fprintf(f, "parameter words: %zu\n", last_stream.size());

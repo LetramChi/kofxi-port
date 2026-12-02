@@ -1,0 +1,109 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 20, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "linux-x86_64-release",
+      "displayName": "Linux x86-64, release, gcc (corpus principal)",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/../build/recomp",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "DREAM_DEV_INTERPRETER": "ON",
+        "DREAM_WERROR": "OFF"
+      }
+    },
+    {
+      "name": "linux-x86_64-docker",
+      "displayName": "Linux x86-64, release, Docker build dir",
+      "inherits": "linux-x86_64-release",
+      "binaryDir": "${sourceDir}/../build/recomp-docker"
+    },
+    {
+      "name": "linux-x86_64-debug",
+      "displayName": "Linux x86-64, debug, gcc",
+      "inherits": "linux-x86_64-release",
+      "binaryDir": "${sourceDir}/../build/recomp-debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "linux-x86_64-clang-release",
+      "displayName": "Linux x86-64, release, clang (segundo compilador de F7)",
+      "inherits": "linux-x86_64-release",
+      "binaryDir": "${sourceDir}/../build/recomp-clang",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++"
+      }
+    },
+    {
+      "name": "windows-x86_64-msvc-release",
+      "displayName": "Windows x86-64, MSVC + Ninja (sin Vulkan/SDL3: DREAM_RENDERER=OFF)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/../build/recomp-win",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "DREAM_DEV_INTERPRETER": "ON",
+        "DREAM_WERROR": "OFF",
+        "DREAM_RENDERER": "OFF"
+      }
+    },
+    {
+      "name": "darwin-arm64-clang-release",
+      "displayName": "macOS arm64, release, clang, headless (sin Vulkan/glslc)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/../build/recomp-macos",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "DREAM_DEV_INTERPRETER": "ON",
+        "DREAM_WERROR": "OFF",
+        "DREAM_RENDERER": "OFF"
+      }
+    },
+    {
+      "name": "darwin-arm64-vulkan-release",
+      "displayName": "macOS arm64, release, clang, ventana (Vulkan/MoltenVK + SDL3)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/../build/recomp-vk",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "DREAM_DEV_INTERPRETER": "ON",
+        "DREAM_WERROR": "OFF",
+        "DREAM_RENDERER": "ON"
+      }
+    },
+    {
+      "name": "linux-x86_64-no-interpreter",
+      "displayName": "Linux x86-64, release, sin intérprete",
+      "inherits": "linux-x86_64-release",
+      "binaryDir": "${sourceDir}/../build/recomp-no-interpreter",
+      "cacheVariables": { "DREAM_DEV_INTERPRETER": "OFF" }
+    },
+    {
+      "name": "windows-x86_64-no-interpreter",
+      "displayName": "Windows x86-64, MSVC + Ninja, sin intérprete",
+      "inherits": "windows-x86_64-msvc-release",
+      "binaryDir": "${sourceDir}/../build/recomp-win-no-interpreter",
+      "cacheVariables": { "DREAM_DEV_INTERPRETER": "OFF" }
+    },
+    {
+      "name": "darwin-arm64-no-interpreter",
+      "displayName": "macOS arm64, release, clang, sin intérprete",
+      "inherits": "darwin-arm64-clang-release",
+      "binaryDir": "${sourceDir}/../build/recomp-macos-no-interpreter",
+      "cacheVariables": { "DREAM_DEV_INTERPRETER": "OFF" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "linux-x86_64-release", "configurePreset": "linux-x86_64-release" },
+    { "name": "linux-x86_64-docker", "configurePreset": "linux-x86_64-docker" },
+    { "name": "linux-x86_64-debug", "configurePreset": "linux-x86_64-debug" },
+    { "name": "linux-x86_64-clang-release", "configurePreset": "linux-x86_64-clang-release" },
+    { "name": "windows-x86_64-msvc-release", "configurePreset": "windows-x86_64-msvc-release" },
+    { "name": "darwin-arm64-clang-release", "configurePreset": "darwin-arm64-clang-release" },
+    { "name": "darwin-arm64-vulkan-release", "configurePreset": "darwin-arm64-vulkan-release" },
+    { "name": "linux-x86_64-no-interpreter", "configurePreset": "linux-x86_64-no-interpreter" },
+    { "name": "windows-x86_64-no-interpreter", "configurePreset": "windows-x86_64-no-interpreter" },
+    { "name": "darwin-arm64-no-interpreter", "configurePreset": "darwin-arm64-no-interpreter" }
+  ]
+}

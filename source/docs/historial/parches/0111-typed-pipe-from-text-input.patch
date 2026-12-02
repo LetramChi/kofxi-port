@@ -1,0 +1,33 @@
+diff -ruN a/render/src/vk/window.cpp b/render/src/vk/window.cpp
+--- a/render/src/vk/window.cpp	2026-11-28 20:16:36.486770125 -0300
++++ b/render/src/vk/window.cpp	2026-11-28 20:16:45.477451362 -0300
+@@ -82,6 +82,9 @@
+     if (const char* v = std::getenv("KOFXI_SYNC_WINDOW"); v && *v == '1') sync_window_ = true;
+ #endif
+     if (const char* v = std::getenv("KOFXI_OLD_SWAPCHAIN"); v && *v == '0') reuse_old_swapchain_ = false;
++    // Texto de verdad segun la distribucion del teclado (fase 9.4b): la '|' sale en una tecla distinta en
++    // cada pais (sola, con Mayus o con AltGr) y por codigo de tecla no siempre se reconoce.
++    SDL_StartTextInput(window_);
+ 
+     std::uint32_t ext_count = 0;
+     const char* const* sdl_exts = SDL_Vulkan_GetInstanceExtensions(&ext_count);
+@@ -525,6 +528,10 @@
+ #endif
+     SDL_Event ev;
+     while (SDL_PollEvent(&ev)) {
++        // '|' para "EQUIPO | NOMBRE": llega como texto, sea cual sea la tecla en ese teclado.
++        if (ev.type == SDL_EVENT_TEXT_INPUT && !capturing_ && ev.text.text)
++            for (const char* c = ev.text.text; *c; ++c)
++                if (*c == '|') typed_ += '|';
+         if (ev.type == SDL_EVENT_KEY_DOWN && !capturing_) {
+             const SDL_Keycode k = ev.key.key;
+             if (k == SDLK_V && (ev.key.mod & SDL_KMOD_CTRL)) {
+@@ -553,8 +560,6 @@
+                 typed_ += static_cast<char>('A' + (k - SDLK_A));
+             else if (k == SDLK_SPACE) typed_ += ' ';
+             else if (k == SDLK_MINUS || k == SDLK_KP_MINUS) typed_ += '-';
+-            // '|' para "EQUIPO | NOMBRE": tecla propia (latinoamericano, a la izquierda del 1) o Mayus+\\.
+-            else if (k == SDLK_PIPE || (k == SDLK_BACKSLASH && (ev.key.mod & SDL_KMOD_SHIFT))) typed_ += '|';
+         }
+ #ifdef KOFXI_WINDOWS_UI
+         if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) {

@@ -1,0 +1,71 @@
+# Control de combo: Oswald 2A x3 contra Malin stand.
+# P1 camina y hace down+A en 140/148/156/164/172; conectan 3 hits en 150/166/182.
+# La version "crouch" hace que P2 mantenga down desde el 120. Con
+# KOFXI_C_DAMAGE_TRACE=1 se ve el escalado del tercer hit (receiver_scale 0.7).
+version = 1
+seed = 1
+duration_frames = 320
+boot_timeout_frames = 40000
+
+[p1]
+team = ["oswald", "ash", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["malin", "kim", "duck-king"]
+order = "ABC"
+leader = 1
+
+[[clock]]
+at = 0
+value = 99
+hold = true
+
+[[resource_controls]]
+player = 1
+at = 10
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 10
+first = 336
+second = 224
+
+[[actions]]
+player = 1
+at = 30
+frames = 110
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 140
+frames = 5
+buttons = ["down", "lp"]
+
+[[actions]]
+player = 1
+at = 148
+frames = 5
+buttons = ["down", "lp"]
+
+[[actions]]
+player = 1
+at = 156
+frames = 5
+buttons = ["down", "lp"]
+
+[[actions]]
+player = 1
+at = 164
+frames = 5
+buttons = ["down", "lp"]
+
+[[actions]]
+player = 1
+at = 172
+frames = 5
+buttons = ["down", "lp"]

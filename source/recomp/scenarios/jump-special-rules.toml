@@ -1,0 +1,69 @@
+# Reglas: ataque simultaneo (100), +2F (100), +7F (112); back jump 13/102 y back hop 16/114.
+version = 1
+seed = 1
+duration_frames = 540
+boot_timeout_frames = 40000
+
+[p1]
+team = ["ash", "gato", "ryo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["terry", "kim", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 90
+frames = 3
+buttons = ["up", "lp"]
+
+[[actions]]
+player = 1
+at = 170
+frames = 3
+buttons = ["up"]
+
+[[actions]]
+player = 1
+at = 172
+frames = 2
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 250
+frames = 3
+buttons = ["up"]
+
+[[actions]]
+player = 1
+at = 257
+frames = 2
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 330
+frames = 38
+buttons = ["up", "left"]
+
+[[actions]]
+player = 1
+at = 337
+frames = 2
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 410
+frames = 3
+buttons = ["up", "left"]
+
+[[actions]]
+player = 1
+at = 417
+frames = 2
+buttons = ["lp"]

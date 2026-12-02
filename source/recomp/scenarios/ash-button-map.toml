@@ -1,0 +1,81 @@
+version = 1
+seed = 1
+duration_frames = 600
+boot_timeout_frames = 12000
+
+# Mapa de botones: cada boton pulsado agachado (DOWN + boton) por separado, con
+# 40 frames neutros entre medias, para identificar que accion produce cada uno.
+# Resultado medido: a=90 (2A crouch LP), b=96 (2C crouch HP), c=160 (movida
+# unica E), x=93 (2B crouch LK), y=99 (2D crouch HK).
+# El formato de escenario nombra los botones del mando de Dreamcast (C,B,A,
+# Start,Up,Down,Left,Right,Z/Y,X), no los de la placa Atomiswave
+# (BTN_NORTH/SOUTH/WEST/EAST/TR).
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["kim", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 10
+frames = 4
+buttons = ["down", "lp"]
+
+[[actions]]
+player = 1
+at = 14
+frames = 4
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 70
+frames = 4
+buttons = ["down", "hp"]
+
+[[actions]]
+player = 1
+at = 74
+frames = 4
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 130
+frames = 4
+buttons = ["down", "blowback"]
+
+[[actions]]
+player = 1
+at = 134
+frames = 4
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 190
+frames = 4
+buttons = ["down", "lk"]
+
+[[actions]]
+player = 1
+at = 194
+frames = 4
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 250
+frames = 4
+buttons = ["down", "hk"]
+
+[[actions]]
+player = 1
+at = 254
+frames = 4
+buttons = ["down"]

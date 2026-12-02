@@ -1,0 +1,574 @@
+PYTHON ?= python3
+ROM_DIR ?= roms
+ROMSET_ZIP ?= kofxi.zip
+WORK_DIR ?= .
+ZIP ?= kofxi_mod.zip
+EXE_FILE ?= decrypted/ax3201p01.fmem1.dec
+
+# Herramientas de recursos LZSS/PVR/MAZ/DMX
+FS_DIR ?= fs_extracted
+BROWSE_DIR ?= artifacts/kofxi_browse
+INPUT ?=
+OUTPUT ?=
+SEC3_DEFAULT_ENTRIES := 0,1,2,3,4,5,6,7,8,9,10,11
+
+# Directorios por juego
+KOFNW_ROM_DIR ?= roms_kofnw
+KOFNW_WORK_DIR ?= work_kofnw
+KOFNW_ZIP ?= kofnw_mod.zip
+
+NGBC_ROM_DIR ?= roms_ngbc
+NGBC_WORK_DIR ?= work_ngbc
+NGBC_ZIP ?= ngbc_mod.zip
+
+.PHONY: help unpack pack repack romset quick clean clean-intermediate clean-cache clean-all verify verify-rom verify-decrypted info test viewer exe-help exe-info
+.PHONY: unpack-kofnw pack-kofnw repack-kofnw unpack-ngbc pack-ngbc repack-ngbc
+.PHONY: resource-help resource-info lz-decode dmx-extract dmx-pack maz-frame maz-frame-replace pvr-indexes pvr-indexes-replace pal-bank pal-bank-replace browse-extract demo-report analyze-capture uni-script-report probe-decord-pad probe-ps probe-win probe-sec1-dispatch probe-sec1-context probe-sec1-pipeline probe-sec3-writes probe-sec3-reads probe-descriptor-sec3 probe-sec3-consumers probe-sec3-getter probe-sec3-context probe-sec18-load probe-sec18-descriptor-writes resource-check resource-audit
+
+help:
+	@echo "Atomiswave ROM workflow (Makefile)"
+	@echo ""
+	@echo "=== KOF XI (default) ==="
+	@echo "  make romset                      # kofxi.zip local -> roms/ + decrypted/ + payload"
+	@echo "  make verify-rom                  # CRC32/SHA-1/SHA-256 del zip (original)"
+	@echo "  make verify-decrypted            # SHA-256 de los .dec y del payload"
+	@echo "  make unpack                      # ROM -> decrypted + fs_extracted"
+	@echo "  make pack                        # fs_extracted -> ZIP"
+	@echo "  make repack                      # unpack + pack"
+	@echo ""
+	@echo "=== KOF NeoWave ==="
+	@echo "  make unpack-kofnw                # ROM -> work_kofnw/"
+	@echo "  make pack-kofnw                  # work_kofnw/ -> kofnw_mod.zip"
+	@echo "  make repack-kofnw                # unpack + pack"
+	@echo ""
+	@echo "=== NeoGeo Battle Coliseum ==="
+	@echo "  make unpack-ngbc                 # ROM -> work_ngbc/"
+	@echo "  make pack-ngbc                   # work_ngbc/ -> ngbc_mod.zip"
+	@echo "  make repack-ngbc                 # unpack + pack"
+	@echo ""
+	@echo "=== KOF XI recompilado ==="
+	@echo "  make recomp-play                 # compila y abre una ventana (RECOMP_CHEATS_FILE=ruta: cheats en caliente)"
+	@echo "  make freeplay                    # Windows: flash persistente + cheats en caliente (freeplay-fresh, freeplay-cheats)"
+	@echo "  make recomp-versus               # versus offline con equipos elegidos"
+	@echo "  make recomp-arcade-record        # graba Arcade Mode en DreamRecomp"
+	@echo "  make recomp-arcade-record-p1     # captura P1 con cheats y hashes (usa build existente; exige eventos de créditos)"
+	@echo "    make recomp-arcade-record-p1 ARCADE_P1_CHEATS=time10,cpustop"
+	@echo "  make recomp-report               # registra destinos sin traducir"
+	@echo "  make recomp-render-build         # build con renderer (para ver frames sin ventana)"
+	@echo "  make recomp-help                 # opciones de build, controles y diagnostico"
+	@echo ""
+	@echo "=== Web app (visor/playground) ==="
+	@echo "  make webapp-dev                  # FastAPI+SQLite en http://127.0.0.1:8273 (--reload)"
+	@echo "  make webapp-db                   # (re)construir data/kofxi.db desde fs_extracted"
+	@echo "  make webapp-test                 # pytest de la webapp"
+	@echo "  make export-viewer               # data/kofxi.db -> dist/ (sitio estatico)"
+	@echo "  make publish-viewer              # export + wrangler deploy (Cloudflare)"
+	@echo ""
+	@echo "Variables opcionales:"
+	@echo "  ROM_DIR=roms_alt WORK_DIR=. ZIP=mi_mod.zip"
+	@echo "  KOFNW_ROM_DIR=... NGBC_ROM_DIR=..."
+	@echo ""
+	@echo "Diagnóstico:"
+	@echo "  make info | make verify | make test"
+	@echo ""
+	@echo "Limpieza:"
+	@echo "  make clean-intermediate          # borra repacked_* y decrypted_modified"
+	@echo "  make clean                       # clean-intermediate + outputs principales"
+	@echo "  make clean-cache                 # __pycache__ y *.pyc"
+	@echo "  make clean-all                   # clean + clean-cache"
+	@echo ""
+	@echo "Visor sprites:"
+	@echo "  make viewer                      # abre visor PAL/UNI"
+	@echo ""
+	@echo "EXE editor:"
+	@echo "  make exe-help                    # ayuda de src/exe_editor.py"
+	@echo "  make exe-info                    # info de EXE_FILE"
+	@echo "  (override) EXE_FILE=decrypted/ax3201p01.fmem1.dec"
+	@echo ""
+	@echo "=== Recursos LZSS / PVR / MAZ / DMX ==="
+	@echo "  make resource-help               # ayuda completa de la herramienta"
+	@echo "  make browse-extract              # genera artifacts/kofxi_browse"
+	@echo "  make demo-report                 # reporta DMB, películas y tablas de demo"
+	@echo "  make uni-script-report           # desensambla Sec4/Sec6/Sec8 sin nombres inventados"
+	@echo "  make resource-info INPUT=FILE    # inspecciona un recurso"
+	@echo "  make lz-decode INPUT=FILE OUTPUT=FILE"
+	@echo "  make lz-encode INPUT=FILE OUTPUT=FILE"
+	@echo "  make dmx-extract INPUT=FILE OUTPUT=DIR"
+	@echo "  make dmx-pack OUTPUT=FILE ENTRIES='ID=FILE ID=FILE ...'"
+	@echo "  make maz-frame INPUT=MAZ OUTPUT=PIXELS [FRAME=N]"
+	@echo "  make maz-frame-replace INPUT=MAZ OUTPUT=MAZ PIXELS=FILE [FRAME=N]"
+	@echo "  make pvr-indexes INPUT=PVR OUTPUT=FILE [BLOCK=N]"
+	@echo "  make pvr-indexes-replace INPUT=PVR INDEXES=FILE OUTPUT=PVR [BLOCK=N]"
+	@echo "  make pal-bank INPUT=PAL OUTPUT=FILE [BANK=N]"
+	@echo "  make pal-bank-replace INPUT=PAL PALETTE=FILE OUTPUT=PAL [BANK=N]"
+	@echo "  make analyze-capture INPUT=decord.json  # clasifica dumps runtime"
+	@echo "  make probe-decord-pad                 # captura cargas con pad virtual"
+	@echo "  make probe-ps                         # captura Player Select/paleta"
+	@echo "  make probe-win                        # captura recursos al forzar KO"
+	@echo "  make probe-sec1-dispatch              # captura Sec1 -> intérprete (Flycast ya abierto)"
+	@echo "  make probe-sec1-context               # captura clase de contexto Sec1 (Flycast ya abierto)"
+	@echo "  make probe-sec1-pipeline              # lanza una captura integrada del pipeline Sec1"
+	@echo "  make probe-sec3-writes                # vigila inicialización del directorio runtime Sec3"
+	@echo "  make probe-sec3-reads                 # prueba lecturas runtime de cada subtabla Sec3"
+	@echo "  make probe-descriptor-sec3             # vigila Character Descriptor+0x24 (getter directo Sec3)"
+	@echo "  make probe-sec3-consumers              # captura entradas de lectores Sec3 aún no observados"
+	@echo "  make probe-sec3-getter                 # captura selector y caller del getter directo Sec3"
+	@echo "  make probe-sec3-context                # captura subíndices de callers indirectos de Sec3"
+	@echo "  make probe-sec18-load                 # vigila stores Sec18 durante autoload (BASE=...)"
+	@echo "  make probe-sec18-descriptor-writes    # vigila productores de descriptor antes del autoload"
+	@echo "  make resource-check              # sintaxis y round-trip LZSS"
+	@echo "  make resource-audit              # round-trip estructural de todo fs_extracted"
+
+unpack:
+	$(PYTHON) src/unpack.py unpack -g kofxi -d "$(ROM_DIR)" -w "$(WORK_DIR)"
+
+pack:
+	$(PYTHON) src/unpack.py pack -g kofxi -d "$(ROM_DIR)" -w "$(WORK_DIR)" -o "$(ZIP)"
+
+repack: unpack pack
+
+# KOF NeoWave targets
+unpack-kofnw:
+	$(PYTHON) src/unpack.py unpack -g kofnw -d "$(KOFNW_ROM_DIR)" -w "$(KOFNW_WORK_DIR)"
+
+pack-kofnw:
+	$(PYTHON) src/unpack.py pack -g kofnw -d "$(KOFNW_ROM_DIR)" -w "$(KOFNW_WORK_DIR)" -o "$(KOFNW_ZIP)"
+
+repack-kofnw: unpack-kofnw pack-kofnw
+
+# NGBC targets
+unpack-ngbc:
+	$(PYTHON) src/unpack.py unpack -g ngbc -d "$(NGBC_ROM_DIR)" -w "$(NGBC_WORK_DIR)"
+
+pack-ngbc:
+	$(PYTHON) src/unpack.py pack -g ngbc -d "$(NGBC_ROM_DIR)" -w "$(NGBC_WORK_DIR)" -o "$(NGBC_ZIP)"
+
+repack-ngbc: unpack-ngbc pack-ngbc
+
+# Prepara el set desde un zip que ya tengas en el disco: valida contra el manifiesto,
+# extrae, verifica CRC32, descifra y saca el payload. No descarga nada.
+romset:
+	$(PYTHON) scripts/setup_romset.py --zip "$(ROMSET_ZIP)" --roms "$(ROM_DIR)" $(ROMSET_ARGS)
+
+# Comprobacion publica: no escribe nada, solo dice si el set es el original.
+#   make verify-rom ROMSET_ZIP=roms/kofxi_original.zip
+verify-rom:
+	$(PYTHON) scripts/verify_rom.py --zip "$(ROMSET_ZIP)"
+
+verify-decrypted:
+	$(PYTHON) scripts/verify_rom.py --decrypted decrypted
+
+quick:
+	$(PYTHON) src/main.py -d "$(ROM_DIR)" decrypt
+	$(PYTHON) src/main.py -d "$(ROM_DIR)" fs-extract
+
+info:
+	$(PYTHON) src/main.py -d "$(ROM_DIR)" info
+
+verify:
+	$(PYTHON) src/main.py -d "$(ROM_DIR)" verify
+
+test:
+	$(PYTHON) src/main.py -d "$(ROM_DIR)" test
+
+viewer:
+	$(PYTHON) src/sprite_viewer.py fs_extracted
+
+exe-help:
+	$(PYTHON) src/exe_editor.py --help
+
+exe-info:
+	$(PYTHON) src/exe_editor.py "$(EXE_FILE)" info
+
+# === Herramientas de recursos investigadas ===
+resource-help:
+	$(PYTHON) scripts/kofxi_resource_tool.py --help
+
+resource-info:
+	test -n "$(INPUT)" || (echo "Uso: make resource-info INPUT=archivo"; exit 2)
+	$(PYTHON) scripts/kofxi_resource_tool.py info "$(INPUT)"
+
+lz-decode:
+	test -n "$(INPUT)" -a -n "$(OUTPUT)" || (echo "Uso: make lz-decode INPUT=archivo.lz OUTPUT=archivo.dec"; exit 2)
+	$(PYTHON) scripts/kofxi_resource_tool.py lz-decode "$(INPUT)" "$(OUTPUT)"
+
+lz-encode:
+	test -n "$(INPUT)" -a -n "$(OUTPUT)" || (echo "Uso: make lz-encode INPUT=archivo.dec OUTPUT=archivo.lz"; exit 2)
+	$(PYTHON) scripts/kofxi_resource_tool.py lz-encode "$(INPUT)" "$(OUTPUT)"
+
+dmx-extract:
+	test -n "$(INPUT)" -a -n "$(OUTPUT)" || (echo "Uso: make dmx-extract INPUT=archivo.dmx OUTPUT=directorio"; exit 2)
+	$(PYTHON) scripts/kofxi_resource_tool.py dmx-extract "$(INPUT)" "$(OUTPUT)"
+
+dmx-pack:
+	test -n "$(OUTPUT)" -a -n "$(ENTRIES)" || (echo "Uso: make dmx-pack OUTPUT=archivo.dmx ENTRIES='0=uno.dec 1=dos.dec'"; exit 2)
+	$(PYTHON) scripts/kofxi_resource_tool.py dmx-pack "$(OUTPUT)" $(ENTRIES)
+
+maz-frame:
+	test -n "$(INPUT)" -a -n "$(OUTPUT)" || (echo "Uso: make maz-frame INPUT=archivo.dec OUTPUT=frame.bin FRAME=0"; exit 2)
+	$(PYTHON) scripts/kofxi_resource_tool.py maz-frame "$(INPUT)" "$(OUTPUT)" --frame "$(or $(FRAME),0)"
+
+maz-frame-replace:
+	test -n "$(INPUT)" -a -n "$(OUTPUT)" -a -n "$(PIXELS)" || (echo "Uso: make maz-frame-replace INPUT=archivo.dec PIXELS=frame.bin OUTPUT=archivo_edit.dec FRAME=0"; exit 2)
+	$(PYTHON) scripts/kofxi_resource_tool.py maz-frame-replace "$(INPUT)" "$(PIXELS)" "$(OUTPUT)" --frame "$(or $(FRAME),0)"
+
+pvr-indexes:
+	test -n "$(INPUT)" -a -n "$(OUTPUT)" || (echo "Uso: make pvr-indexes INPUT=archivo.dec OUTPUT=indices.bin"; exit 2)
+	$(PYTHON) scripts/kofxi_resource_tool.py pvr-indexes "$(INPUT)" "$(OUTPUT)" --block "$(or $(BLOCK),0)"
+
+pvr-indexes-replace:
+	test -n "$(INPUT)" -a -n "$(INDEXES)" -a -n "$(OUTPUT)" || (echo "Uso: make pvr-indexes-replace INPUT=archivo.dec INDEXES=indices.bin OUTPUT=edit.dec"; exit 2)
+	$(PYTHON) scripts/kofxi_resource_tool.py pvr-indexes-replace "$(INPUT)" "$(INDEXES)" "$(OUTPUT)" --block "$(or $(BLOCK),0)"
+
+pal-bank:
+	test -n "$(INPUT)" -a -n "$(OUTPUT)" || (echo "Uso: make pal-bank INPUT=FACE.PAL OUTPUT=palette.bin BANK=0"; exit 2)
+	$(PYTHON) scripts/kofxi_resource_tool.py pal-bank "$(INPUT)" "$(OUTPUT)" --bank "$(or $(BANK),0)"
+
+pal-bank-replace:
+	test -n "$(INPUT)" -a -n "$(PALETTE)" -a -n "$(OUTPUT)" || (echo "Uso: make pal-bank-replace INPUT=FACE.PAL PALETTE=palette.bin OUTPUT=FACE_edit.PAL BANK=0"; exit 2)
+	$(PYTHON) scripts/kofxi_resource_tool.py pal-bank-replace "$(INPUT)" "$(PALETTE)" "$(OUTPUT)" --bank "$(or $(BANK),0)"
+
+browse-extract:
+	$(PYTHON) scripts/extract_browseable.py "$(FS_DIR)" -o "$(BROWSE_DIR)" --skip-existing
+
+demo-report:
+	$(PYTHON) scripts/report_demo_scripts.py "$(FS_DIR)" --output "artifacts/demo_scripts"
+
+uni-script-report:
+	$(PYTHON) scripts/disassemble_uni_scripts.py "$(or $(INPUT),fs_extracted/0004_0000.UNI)" --focus "$(or $(FOCUS),0004_0000.UNI)" --json "$(or $(OUTPUT),docs/research/animation/uni-script-disassembly.json)" --markdown "$(or $(REPORT),docs/research/animation/uni-script-disassembly.md)"
+
+analyze-capture:
+	test -n "$(INPUT)" || (echo "Uso: make analyze-capture INPUT=decord.json"; exit 2)
+	$(PYTHON) scripts/analyze_decord_capture.py "$(INPUT)" --filesystem "$(FS_DIR)"
+
+probe-decord-pad:
+	$(PYTHON) scripts/probe_decord_with_pad.py $(if $(AUTOLOAD_STATE),--autoload-state,) $(if $(NO_INPUT),--no-input,) --output "$(or $(OUTPUT),/tmp/decord_pad.json)" --dump-dir "$(or $(DUMP_DIR),/tmp/decord_pad_dumps)"
+
+probe-ps:
+	$(PYTHON) scripts/probe_ps_runtime.py --output "$(or $(OUTPUT),/tmp/ps_runtime.json)"
+
+probe-win:
+	$(PYTHON) scripts/probe_win_runtime.py --force-win --output "$(or $(OUTPUT),/tmp/win_runtime.json)"
+
+probe-sec1-dispatch:
+	$(PYTHON) scripts/capture_sec1_script_dispatch.py --count "$(or $(COUNT),200)" --jsonl "$(or $(OUTPUT),/tmp/ash-sec1-script-dispatch.ndjson)"
+
+probe-sec1-context:
+	$(PYTHON) scripts/capture_sec1_context_class.py --count "$(or $(COUNT),200)" --jsonl "$(or $(OUTPUT),/tmp/ash-sec1-context-class.ndjson)"
+
+probe-sec1-pipeline:
+	$(PYTHON) scripts/probe_sec3_context_entries.py --slot "$(or $(SLOT),4)" --watch-interpreter --watch-sec1-pipeline --transition-input --settle "$(or $(SETTLE),8)" --window "$(or $(WINDOW),1.5)" --gdb-port "$(or $(GDB_PORT),3293)" --quiet $(if $(OUTPUT),--json-output "$(OUTPUT)",)
+
+probe-sec3-writes:
+	$(PYTHON) scripts/capture_sec3_table_writes.py --count "$(or $(COUNT),32)" $(if $(NONZERO_ONLY),--nonzero-only,) --jsonl "$(or $(OUTPUT),/tmp/sec3-table-writes.ndjson)"
+
+probe-sec3-reads:
+	$(PYTHON) scripts/probe_sec3_reads.py --slot "$(or $(SLOT),2)" --gdb-port "$(or $(GDB_PORT),3276)" --entries "$(or $(ENTRIES),$(SEC3_DEFAULT_ENTRIES))" $(if $(OUTPUT),--json-output "$(OUTPUT)",)
+
+probe-descriptor-sec3:
+	$(PYTHON) scripts/probe_descriptor_sec3.py --slot "$(or $(SLOT),2)" --gdb-port "$(or $(GDB_PORT),3281)" $(if $(OUTPUT),--json-output "$(OUTPUT)",)
+
+probe-sec3-consumers:
+	$(PYTHON) scripts/probe_sec3_consumer_entries.py --slot "$(or $(SLOT),2)" --gdb-port "$(or $(GDB_PORT),3277)" $(if $(NO_AUTOLOAD),--no-autoload,) $(if $(SETTLE),--settle "$(SETTLE)",) $(if $(TRANSITION_INPUT),--transition-input,) $(if $(TAG_INPUT),--tag-input,) $(if $(COMBAT_INPUTS),--combat-inputs,) $(if $(KO_INPUT),--ko-input,) $(if $(FORCE_WIN),--force-win,) $(if $(FORCE_ROSTER_INIT),--force-roster-init,) $(if $(WATCH_CATEGORY_CALLER),--watch-category-caller,) $(if $(WATCH_CATEGORY_RESOLVER),--watch-category-resolver,) $(if $(WATCH_INDEPENDENT_CALLERS),--watch-independent-callers,) $(if $(WATCH_ROSTER_STATE_MACHINE),--watch-roster-state-machine,) $(if $(WATCH_ROSTER_REGISTRATION),--watch-roster-registration,) $(if $(WATCH_ROSTER_SETUPS),--watch-roster-setups,) $(if $(WATCH_SCENE_DISPATCH),--watch-scene-dispatch,) $(if $(WATCH_TRANSITION_FAMILIES),--watch-transition-families,) $(if $(TRANSITION_FAMILY_ADDRESSES),--transition-family-addresses "$(TRANSITION_FAMILY_ADDRESSES)",) $(if $(FORCE_CATEGORY_SOURCE),--force-category-source "$(FORCE_CATEGORY_SOURCE)",) $(if $(ENTRIES),--entries "$(ENTRIES)",) $(if $(OUTPUT),--json-output "$(OUTPUT)",)
+
+probe-sec3-getter:
+	$(PYTHON) scripts/probe_sec3_getter_calls.py --slot "$(or $(SLOT),2)" --gdb-port "$(or $(GDB_PORT),3278)" $(if $(TRANSITION_INPUT),--transition-input,) $(if $(OUTPUT),--json-output "$(OUTPUT)",)
+
+probe-sec3-context:
+	$(PYTHON) scripts/probe_sec3_context_entries.py --slot "$(or $(SLOT),2)" --gdb-port "$(or $(GDB_PORT),3279)" $(if $(NO_AUTOLOAD),--no-autoload,) $(if $(TRANSITION_INPUT),--transition-input,) $(if $(TAG_INPUT),--tag-input,) $(if $(KO_INPUT),--ko-input,) $(if $(OUTPUT),--json-output "$(OUTPUT)",)
+
+probe-sec18-load:
+	test -n "$(BASE)" || (echo "Uso: make probe-sec18-load BASE=0x8CE52180 [SLOT=3]"; exit 2)
+	$(PYTHON) scripts/capture_sec18_load.py --slot "$(or $(SLOT),3)" --base "$(BASE)" --gdb-port "$(or $(GDB_PORT),3276)" $(if $(QUIET),--quiet,) --json-output "$(or $(OUTPUT),/tmp/sec18-load.ndjson)"
+
+probe-sec18-descriptor-writes:
+	$(PYTHON) scripts/capture_sec18_descriptor_writes.py --slot "$(or $(SLOT),2)" --gdb-port "$(or $(GDB_PORT),3311)" --settle "$(or $(SETTLE),2)" --timeout "$(or $(TIMEOUT),25)" $(if $(QUIET),--quiet,) --json-output "$(or $(OUTPUT),/tmp/sec18-descriptor-writes.json)"
+
+resource-check:
+	$(PYTHON) -m py_compile src/lz_tool.py src/pvr_tool.py src/kofxi_formats.py scripts/kofxi_resource_tool.py scripts/extract_browseable.py scripts/analyze_decord_capture.py scripts/audit_resource_roundtrips.py scripts/probe_decord_with_pad.py scripts/probe_ps_runtime.py scripts/probe_win_runtime.py
+	$(PYTHON) -c 'import sys; sys.path.insert(0, "src"); from lz_tool import compress_lzss, decompress_lzss; d=(b"KOFXI"*100)+bytes(range(256)); assert decompress_lzss(compress_lzss(d)) == d; print("LZSS round-trip OK")'
+
+resource-audit:
+	$(PYTHON) scripts/audit_resource_roundtrips.py "$(FS_DIR)"
+
+clean-intermediate:
+	rm -rf repacked_dec repacked_enc decrypted_modified
+
+clean: clean-intermediate
+	rm -rf decrypted fs_extracted encrypted
+	rm -f kofxi_mod.zip
+
+clean-cache:
+	find . -type d -name "__pycache__" -prune -exec rm -rf {} +
+	find . -type f -name "*.py[co]" -delete
+
+clean-all: clean clean-cache
+
+# === Web app: dev (FastAPI + SQLite) y visor estático para Cloudflare ===
+.PHONY: webapp-dev webapp-db webapp-test export-viewer publish-viewer
+
+WEBAPP_PORT ?= 8273
+WEBAPP_HOST ?= 0.0.0.0
+
+webapp-dev:
+	cd webapp && uv run uvicorn kofxi_web.api.main:app --reload --host $(WEBAPP_HOST) --port $(WEBAPP_PORT)
+
+webapp-db:
+	cd webapp && uv run python -m kofxi_web.etl.build_db
+
+webapp-test:
+	cd webapp && uv run --extra dev python -m pytest
+
+export-viewer:
+	cd webapp && uv run python -m kofxi_web.etl.export_static
+
+publish-viewer: export-viewer
+	npx wrangler deploy
+
+# === KOF XI: recompilacion estatica con DreamRecomp ===
+CMAKE ?= cmake
+CTEST ?= ctest
+RECOMP_BUILD_DIR ?= build/recomp
+RECOMP_JOBS ?= 1
+RECOMP_SECONDS ?= 75
+RECOMP_PRESS ?= coin@600,coin@1800,coin@3600
+RECOMP_REPORT_PRESS ?= coin@600,start@660,lp@1200,hp@1320,blowback@1440,lk@1560,hk@1680,lp@1800,hp@1920,blowback@2040,lk@2160,hk@2280
+RECOMP_REPORT_DIR ?= artifacts/recomp/manual
+RECOMP_ARGS ?=
+RECOMP_AUDIO_ARGS ?= --audio
+RECOMP_CMAKE_ARGS ?=
+RECOMP_CONFIG := recomp/games/kofxi/kofxi.toml
+RECOMP_PAYLOAD := recomp/games/kofxi/extracted/kofxi_payload.bin
+RECOMP_BOOT := $(RECOMP_BUILD_DIR)/games/kofxi/kofxi_boot
+RECOMP_CONSOLE_FLASH := recomp/saves/kofxi_console_flash.bin
+RECOMP_DEFAULT_CONSOLE_FLASH := recomp/defaults/kofxi_unlocked_console_flash.bin
+
+.PHONY: recomp-help recomp-configure recomp-build recomp-play recomp-report recomp-test
+.PHONY: recomp-clean recomp-distclean
+
+recomp-help:
+	@echo "make recomp-play       # compila si hace falta y abre la ventana; cerrar para salir"
+	@echo "make recomp-build      # extrae el payload, configura y compila"
+	@echo "make recomp-configure  # reconfigura explicitamente CMake"
+	@echo "make recomp-clean      # limpia staging de parches y deja el cache de CMake"
+	@echo "make recomp-distclean  # borra build/recomp completo; luego recomp-configure"
+	@echo "make recomp-report     # corrida headless de 75 s con guion de seleccion y reporte"
+	@echo "make recomp-test       # compila y ejecuta los tests sinteticos de KOF XI"
+	@echo "make recomp-video-test # regresion de cache de texturas (Vulkan o Lavapipe)"
+	@echo "make recomp-render-capture INPUT=capture-000.ta OUTPUT=artifacts/recomp/capture.ppm"
+	@echo ""
+	@echo "Ventana: Enter=Start, flechas, Z/X/A/S/C; 5=coin, F2=service, F3=test; F1=configuracion. Audio activado."
+	@echo "  RECOMP_AUDIO_ARGS=--no-audio silencia recomp-play."
+	@echo "Test Menu: SYSTEM MENU > CONFIGURATION > SYSTEM SETTINGS > SAVE&EXIT guarda AREA/LANGUAGE."
+	@echo "Flash de consola: save desbloqueado por defecto; progreso persistido en recomp/saves/."
+	@echo "Monedas automaticas en frames 600, 1800 y 3600. No hay limite de tiempo en ventana."
+	@echo "Override: RECOMP_JOBS=1 por defecto; subir solo con margen de RAM; RECOMP_SECONDS=120 RECOMP_PRESS=coin@900"
+	@echo "  RECOMP_REPORT_DIR=artifacts/recomp/otra-corrida RECOMP_ARGS='--interpret'"
+	@echo "  RECOMP_BUILD_DIR=build/recomp RECOMP_CMAKE_ARGS='-DCMAKE_BUILD_TYPE=Release'"
+	@echo "Docker build/test: 1 job, 1 CPU y 3 GiB máx.; variables RECOMP_DOCKER_CPUS/RECOMP_DOCKER_MEMORY_LIMIT."
+	@echo "Requiere submodulo inicializado y decrypted/*.dec; ventana requiere SDL3/Vulkan/glslc."
+
+$(RECOMP_PAYLOAD): decrypted/ax3201p01.fmem1.dec recomp/scripts/extract_payload.py
+	$(PYTHON) recomp/scripts/extract_payload.py
+
+# Only configure automatically when there is no cache. CMake's build system tracks
+# subsequent source/config changes.
+$(RECOMP_BUILD_DIR)/CMakeCache.txt: | $(RECOMP_PAYLOAD)
+	$(CMAKE) -S recomp -B "$(RECOMP_BUILD_DIR)" -DDREAM_DEV_INTERPRETER=ON -DDREAM_WERROR=OFF $(RECOMP_CMAKE_ARGS)
+
+recomp-configure: $(RECOMP_PAYLOAD)
+	$(CMAKE) -S recomp -B "$(RECOMP_BUILD_DIR)" -DDREAM_DEV_INTERPRETER=ON -DDREAM_WERROR=OFF $(RECOMP_CMAKE_ARGS)
+
+# Restos de builds anteriores a la consolidacion en engine/ (copias parcheadas del motor).
+recomp-clean:
+	rm -rf "$(RECOMP_BUILD_DIR)/boot_tree" "$(RECOMP_BUILD_DIR)/boot_tree_staging" "$(RECOMP_BUILD_DIR)/patch_src"
+	@echo "Limpiados restos antiguos de $(RECOMP_BUILD_DIR); el cache de CMake se conserva."
+
+recomp-distclean:
+	rm -rf "$(RECOMP_BUILD_DIR)"
+	@echo "Borrado $(RECOMP_BUILD_DIR). Vuelve a configurar con make recomp-configure."
+
+recomp-build: $(RECOMP_PAYLOAD) $(RECOMP_BUILD_DIR)/CMakeCache.txt
+	$(CMAKE) --build "$(RECOMP_BUILD_DIR)" --target kofxi_boot --parallel "$(RECOMP_JOBS)"
+
+recomp-play: recomp-build
+	mkdir -p "$(dir $(RECOMP_CONSOLE_FLASH))"
+	@if [ "$(RECOMP_CONSOLE_FLASH)" = "recomp/saves/kofxi_console_flash.bin" ] && [ ! -f "$(RECOMP_CONSOLE_FLASH)" ]; then \
+	  cp "$(RECOMP_DEFAULT_CONSOLE_FLASH)" "$(RECOMP_CONSOLE_FLASH)"; \
+	  echo "Instalado save inicial desbloqueado en $(RECOMP_CONSOLE_FLASH)"; \
+	fi
+	$(if $(RECOMP_CHEATS_FILE),KOFXI_CHEATS_FILE="$(RECOMP_CHEATS_FILE)") "$(RECOMP_BOOT)" --config "$(RECOMP_CONFIG)" --window $(RECOMP_AUDIO_ARGS) --rtc-seed 1 \
+	  --flash "$(RECOMP_CONSOLE_FLASH)" --dump-flash "$(RECOMP_CONSOLE_FLASH)" \
+	  --press "$(RECOMP_PRESS)" $(RECOMP_ARGS)
+
+# Diagnostic saves are separate from the interactive save. Reuse the directory to
+# measure warm boots; choose a new RECOMP_REPORT_DIR for a fresh flash.
+recomp-report: recomp-build
+	mkdir -p "$(RECOMP_REPORT_DIR)/save"
+	KOFXI_SAVE_DIR="$(abspath $(RECOMP_REPORT_DIR))/save" "$(RECOMP_BOOT)" --config "$(RECOMP_CONFIG)" \
+	  --no-audio --rtc-seed 1 --max-seconds "$(RECOMP_SECONDS)" \
+	  --press "$(RECOMP_REPORT_PRESS)" --report "$(RECOMP_REPORT_DIR)/report.txt" $(RECOMP_ARGS)
+
+recomp-test: $(RECOMP_BUILD_DIR)/CMakeCache.txt
+	$(CMAKE) --build "$(RECOMP_BUILD_DIR)" --target kofxi_devices_tests kofxi_resume_tests --parallel "$(RECOMP_JOBS)"
+	$(CTEST) --test-dir "$(RECOMP_BUILD_DIR)" -R '^kofxi\.(devices|resume)$$' --output-on-failure
+
+.PHONY: recomp-video-test recomp-render-capture
+recomp-video-test: $(RECOMP_BUILD_DIR)/CMakeCache.txt
+	$(CMAKE) --build "$(RECOMP_BUILD_DIR)" --target kofxi_texture_cache_tests --parallel "$(RECOMP_JOBS)"
+	$(CTEST) --test-dir "$(RECOMP_BUILD_DIR)" -R '^kofxi\.texture_cache$$' --output-on-failure
+
+recomp-render-capture: $(RECOMP_BUILD_DIR)/CMakeCache.txt
+	@test -n "$(INPUT)" -a -n "$(OUTPUT)" || (echo "Uso: make recomp-render-capture INPUT=capture-000.ta OUTPUT=artifacts/recomp/capture.ppm"; exit 2)
+	$(CMAKE) --build "$(RECOMP_BUILD_DIR)" --target kofxi_render_capture --parallel "$(RECOMP_JOBS)"
+	mkdir -p "$(dir $(OUTPUT))"
+	"$(RECOMP_BUILD_DIR)/kofxi_render_capture" "$(INPUT)" "$(OUTPUT)"
+
+# Build con renderer: el que puede volcar la lista de display de un render
+# (--dump-ta) y por tanto deja ver el juego sin ventana. Necesita el SDK de
+# Vulkan (glslc) y SDL3; en un equipo sin GPU vale el Vulkan por software
+# (lavapipe, paquete mesa-vulkan-drivers).
+RECOMP_RENDER_BUILD_DIR ?= build/recomp-vk
+VULKAN_GLSLC_EXECUTABLE ?=
+.PHONY: recomp-render-build
+recomp-render-build:
+	$(CMAKE) -S recomp -B "$(RECOMP_RENDER_BUILD_DIR)" -DDREAM_DEV_INTERPRETER=ON -DDREAM_WERROR=OFF \
+	  $(if $(VULKAN_GLSLC_EXECUTABLE),-DVulkan_GLSLC_EXECUTABLE=$(VULKAN_GLSLC_EXECUTABLE),) \
+	  $(RECOMP_CMAKE_ARGS)
+	$(CMAKE) --build "$(RECOMP_RENDER_BUILD_DIR)" --target kofxi_render_capture kofxi_boot --parallel "$(RECOMP_JOBS)"
+
+# Offline versus launcher; pass additional options with VERSUS_ARGS.
+VERSUS_ARGS ?=
+.PHONY: recomp-versus recomp-arcade-record recomp-arcade-record-p1
+recomp-versus: recomp-build
+	$(PYTHON) scripts/run_recomp_versus.py --binary "$(RECOMP_BOOT)" $(VERSUS_ARGS)
+
+recomp-arcade-record: recomp-build
+	$(PYTHON) scripts/run_recomp_arcade.py --binary "$(RECOMP_BOOT)" --record $(ARCADE_ARGS)
+
+# P1's longer, cheat-enabled manual recording. Deliberately uses the existing
+# Mac binary (no build prerequisite); each run gets a unique output directory.
+ARCADE_P1_CHEATS ?= time10,cpustop
+ARCADE_P1_MAX_FRAMES ?= 24000
+recomp-arcade-record-p1:
+	@set -eu; \
+	run="artifacts/arcade-runs/mac-p1-full-$$(date +%Y%m%dT%H%M%S)"; \
+	echo "Grabación P1: $$run"; \
+	echo "Cheats: $(ARCADE_P1_CHEATS)"; \
+	KOFXI_CHEATS="$(ARCADE_P1_CHEATS)" \
+	KOFXI_STATE_HASH="$$run/state-hash.txt" \
+	KOFXI_STATE_HASH_EVERY=1 \
+	KOFXI_STATE_HASH_FROM=0 \
+	"$(PYTHON)" scripts/run_recomp_arcade.py --binary "$(RECOMP_BOOT)" \
+	  --record --require-credit-events --out "$$run" --max-frames "$(ARCADE_P1_MAX_FRAMES)"
+
+# --- Docker (Linux headless): compilar y ejecutar sin depender del host -----------------------
+# El binario de recomp/docker se ejecuta dentro del contenedor (ruta de ROMs valida ahi).
+# Ejemplos:
+#   make recomp-docker-build
+#   make recomp-docker-test
+#   make recomp-docker-run MODE=versus FRAMES=9000 CHEATS=judge1,time10 TRACE=1
+DOCKER_COMPOSE ?= docker compose -f recomp/docker/compose.yaml
+MODE ?= versus
+FRAMES ?= 600
+CHEATS ?=
+RUN_ARGS ?=
+.PHONY: recomp-docker-image recomp-docker-build recomp-docker-test recomp-docker-run recomp-docker-shell
+
+recomp-docker-image:
+	$(DOCKER_COMPOSE) build build
+
+recomp-docker-build: recomp-docker-image
+	$(DOCKER_COMPOSE) run --rm build bash -lc 'set -e; \
+	  test -f games/kofxi/extracted/kofxi_payload.bin || python3 scripts/extract_payload.py; \
+	  cmake --preset linux-x86_64-docker; \
+	  cmake --build --preset linux-x86_64-docker --target kofxi_boot --parallel "$${CMAKE_BUILD_PARALLEL_LEVEL:-1}"'
+
+recomp-docker-test: recomp-docker-image
+	$(DOCKER_COMPOSE) run --rm build bash -lc 'set -e; \
+	  cmake --preset linux-x86_64-docker >/dev/null; \
+	  cmake --build --preset linux-x86_64-docker --target kofxi_devices_tests --parallel "$${CMAKE_BUILD_PARALLEL_LEVEL:-1}"; \
+	  /work/build/recomp-docker/kofxi_devices_tests'
+
+# TRACE=1 deja la traza de cheats en artifacts/docker-run/cheats.csv
+recomp-docker-run:
+	@mkdir -p artifacts/docker-run
+	KOFXI_CHEATS="$(CHEATS)" $(if $(TRACE),KOFXI_CHEAT_TRACE=/work/artifacts/docker-run/cheats.csv) \
+	$(DOCKER_COMPOSE) run --rm run --config kofxi.toml --no-audio --rtc-seed 1 --unthrottled \
+	  --mode $(MODE) --max-frames $(FRAMES) --report /work/artifacts/docker-run/report.txt $(RUN_ARGS)
+
+recomp-docker-shell: recomp-docker-image
+	$(DOCKER_COMPOSE) run --rm build bash
+
+# Compila el menu del motor (engine/) con los flags estrictos del proyecto y ejecuta su prueba de
+# logica (exclusiones, paginas DEBUG, dibujo).
+.PHONY: recomp-docker-menu-check
+recomp-docker-menu-check: recomp-docker-image
+	$(DOCKER_COMPOSE) run --rm build bash -lc 'set -e; cd /work; T=engine; R=engine; \
+	  INC="-I$$T/render/include -I$$R/render/include -I$$T/runtime/include -I$$R/runtime/include"; \
+	  FL="-std=c++20 -O1 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion -Werror"; \
+	  g++ $$FL $$INC -c $$T/render/src/input_menu.cpp -o /tmp/im.o; \
+	  g++ $$FL $$INC -c $$R/render/src/overlay.cpp -o /tmp/ov.o; \
+	  g++ -std=c++20 -O1 $$INC -c $$T/render/src/input.cpp -o /tmp/in.o; \
+	  g++ -std=c++20 -O1 $$INC recomp/tests/manual/test_system_menu_logic.cpp /tmp/im.o /tmp/ov.o /tmp/in.o -o /tmp/test_menu; \
+	  /tmp/test_menu'
+
+# --- Probar el juego con switches de debug y flash persistente (flujo de Windows, JUGAR-*.cmd) ----------
+# El archivo de cheats se recarga solo mientras el juego corre: editalo, guardalo y los cambios se aplican
+# (banderas del menu de debug con dbgN=0x.., stageN, cpustop, draw...). F2 o P abre ademas el menu del host.
+#   make freeplay                          # flash persistente + cheats en caliente
+#   make freeplay-fresh                    # igual, con la flash de consola y la AW desde cero
+#   make freeplay FREEPLAY_CHEATS="stage5"  # cheats fijos de arranque
+#   make freeplay-cheats                    # solo crea/abre el archivo de cheats
+CHEATS_FILE ?= artifacts/freeplay-windows/cheats.txt
+FREEPLAY_CHEATS ?=
+FREEPLAY_ARGS ?=
+.PHONY: freeplay freeplay-fresh freeplay-cheats debug-flags-scan
+
+freeplay:
+	$(PYTHON) scripts/run_recomp_freeplay_windows.py --cheats-file "$(CHEATS_FILE)" \
+	  $(if $(FREEPLAY_CHEATS),--cheats "$(FREEPLAY_CHEATS)") $(FREEPLAY_ARGS)
+
+freeplay-fresh:
+	$(PYTHON) scripts/run_recomp_freeplay_windows.py --fresh --cheats-file "$(CHEATS_FILE)" \
+	  $(if $(FREEPLAY_CHEATS),--cheats "$(FREEPLAY_CHEATS)") $(FREEPLAY_ARGS)
+
+freeplay-cheats:
+	@mkdir -p "$(dir $(CHEATS_FILE))"
+	@test -f "$(CHEATS_FILE)" || cp recomp/defaults/cheats-template.txt "$(CHEATS_FILE)"
+	@echo "Archivo de cheats en caliente: $(CHEATS_FILE)"
+
+# Que bit de las banderas del menu de debug lee cada funcion (analisis estatico de la fmem1 descifrada).
+debug-flags-scan:
+	$(PYTHON) scripts/scan_debug_flag_readers.py
+
+# Simulacion de las repeticiones (fase 11), nativa y sin datos del juego.
+replay-sim-test:
+	mkdir -p build/replay-sim
+	cc -O2 -w -Irecomp/third_party/miniz_kofxi -Irecomp/devices -c recomp/devices/kofxi_deflate.c -o build/replay-sim/deflate.o
+	c++ -std=c++20 -O1 -Irecomp/tests/replay_sim -Irecomp/devices -Iengine/runtime/include recomp/tests/test_replay_sim.cpp recomp/devices/kofxi_replay.cpp build/replay-sim/deflate.o -o build/replay-sim/test -lpthread
+	cd build/replay-sim && ./test
+.PHONY: replay-sim-test
+
+# Actualizacion automatica (9.9.1): JSON de GitHub e instalacion desde un zip con la forma del kit.
+update-test:
+	mkdir -p build/update-test
+	cd build/update-test && rm -rf kit && mkdir -p kit/KOFXI_9.9.2_Windows_x64/config kit/KOFXI_9.9.2_Windows_x64/overlays kit/KOFXI_9.9.2_Windows_x64/licenses kit/KOFXI_9.9.2_Windows_x64/saves && \
+	  printf 'EXE NUEVO' > kit/KOFXI_9.9.2_Windows_x64/kofxi_boot.exe && printf 'readme nuevo' > kit/KOFXI_9.9.2_Windows_x64/README.md && \
+	  printf 'fabrica' > kit/KOFXI_9.9.2_Windows_x64/config/kofxi.toml && printf 'overlay fabrica' > kit/KOFXI_9.9.2_Windows_x64/overlays/kofxi.png && \
+	  printf 'licencia' > kit/KOFXI_9.9.2_Windows_x64/licenses/nueva.txt && printf 'x' > kit/KOFXI_9.9.2_Windows_x64/saves/console.bin && \
+	  rm -f kit.zip && cd kit && zip -qr ../kit.zip KOFXI_9.9.2_Windows_x64
+	cc -O2 -w -Iengine/third_party/libchdr/deps/miniz-3.1.2 -c engine/third_party/libchdr/deps/miniz-3.1.2/miniz.c -o build/update-test/miniz.o
+	c++ -std=c++20 -O1 -Irecomp/devices -Iengine/third_party/libchdr/deps/miniz-3.1.2 recomp/tests/test_update.cpp recomp/devices/kofxi_update.cpp recomp/devices/kofxi_prepare.cpp recomp/devices/kofxi_http.cpp build/update-test/miniz.o -o build/update-test/test
+	cd build/update-test && ./test kit.zip $$(sha256sum kit.zip | cut -d' ' -f1)
+.PHONY: update-test
+
+# Pruebas del menu F2 tal como va en Windows (KOFXI_WINDOWS_UI), sin ventana ni Vulkan (fase 9.9.2).
+system-menu-test:
+	mkdir -p build/system-menu-test
+	c++ -std=c++20 -O1 -DKOFXI_WINDOWS_UI=1 -Iengine/render/include -Iengine/runtime/include -Iengine/third_party/doctest \
+	  engine/render/src/input_menu.cpp engine/render/src/overlay.cpp engine/render/src/input.cpp \
+	  recomp/tests/test_main.cpp recomp/tests/test_system_menu.cpp recomp/tests/test_controllers_order.cpp \
+	  -o build/system-menu-test/test
+	build/system-menu-test/test
+.PHONY: system-menu-test

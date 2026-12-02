@@ -1,0 +1,258 @@
+diff -ruN a/render/include/dream/render/input_menu.h b/render/include/dream/render/input_menu.h
+--- a/render/include/dream/render/input_menu.h	2026-11-27 21:01:24.124292096 -0300
++++ b/render/include/dream/render/input_menu.h	2026-11-27 21:02:18.827703629 -0300
+@@ -175,6 +175,10 @@
+     // Texto tecleado (Window::typed()): solo cuenta en la fila ADDRESS de NETPLAY.
+     void type_text(const std::string& text);
+     // NETPLAY abierto en JOIN y sin conectar: boot_main busca partidas en la red local.
++    // Pantalla CONTROLLER TEST (NETPLAY): boot_main le pasa en cada cuadro los botones del jugador 1
++    // como los ve la placa (activos en bajo), que es justo lo que viaja en la partida en red.
++    bool pad_test_open() const noexcept { return open_ && page_ == kPadTestPage; }
++    void set_pad_test(std::uint16_t buttons) noexcept { pad_test_ = buttons; }
+     bool wants_discovery() const noexcept {
+         return open_ && page_ == kNetplayPage && net_.state == 0 && !settings_.net_host;
+     }
+@@ -194,7 +198,7 @@
+     void draw(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height) const;
+ 
+ private:
+-    enum Page : int { kHomePage, kSystemPage, kCheatsPage, kNetplayPage };
++    enum Page : int { kHomePage, kSystemPage, kCheatsPage, kNetplayPage, kPadTestPage };
+     enum Row : int {
+         kStartRow = 0,
+         kControllersRow, kSystemRow, kCheatsRow,
+@@ -234,7 +238,8 @@
+         kNetStartRow,
+         kNetLeaveRow,
+         kNetRecentRow,
+-        kNetFound0, kNetFound1, kNetFound2, kNetFound3
++        kNetFound0, kNetFound1, kNetFound2, kNetFound3,
++        kNetPadTestRow
+     };
+ 
+     // Las filas visibles dependen de la página; row_ es el índice dentro de esa lista.
+@@ -260,6 +265,8 @@
+     std::size_t ip_cursor_ = 0;
+     void ip_edit_end();
+     std::size_t recent_ = 0;  // IP reciente que muestra la fila RECENT
++    std::uint16_t pad_test_ = 0xFFFFu;
++    void draw_pad_test(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height) const;
+ };
+ 
+ }  // namespace dream::render
+diff -ruN a/render/src/input_menu.cpp b/render/src/input_menu.cpp
+--- a/render/src/input_menu.cpp	2026-11-27 21:01:24.125592581 -0300
++++ b/render/src/input_menu.cpp	2026-11-27 21:03:30.991401372 -0300
+@@ -244,6 +244,7 @@
+         if (net_.state == 2) return {kResumeRow, kNetplayRow, kSystemRow, kControllersRow, kExitRow};
+         return {kResumeRow, kSystemRow, kControllersRow, kCheatsRow, kNetplayRow, kResetRow, kExitRow};
+     }
++    if (page_ == kPadTestPage) return {};
+     if (page_ == kNetplayPage) {
+         if (net_.state == 1) return {kNetStartRow, kCloseRow};
+         if (net_.state == 2) return {kNetLeaveRow, kCloseRow};
+@@ -258,6 +259,7 @@
+             rows.push_back(kNetAddressRow);
+             if (!settings_.net_recent.empty()) rows.push_back(kNetRecentRow);
+         }
++        rows.push_back(kNetPadTestRow);
+         rows.push_back(kNetStartRow);
+         rows.push_back(kCloseRow);
+         return rows;
+@@ -331,7 +333,7 @@
+ }
+ 
+ void SystemMenu::move(int delta) {
+-    if (!open_ || delta == 0)
++    if (!open_ || delta == 0 || page_ == kPadTestPage)
+         return;
+     if (ip_edit_) {
+         auto& a = settings_.net_address;
+@@ -353,7 +355,7 @@
+ }
+ 
+ SystemMenu::Action SystemMenu::adjust(int delta) {
+-    if (!open_ || delta == 0)
++    if (!open_ || delta == 0 || page_ == kPadTestPage)
+         return Action::None;
+     if (ip_edit_) {
+         auto& a = settings_.net_address;
+@@ -518,6 +520,11 @@
+         if (!settings_.net_host && settings_.net_address.empty()) return Action::None;
+         return Action::NetStart;
+     }
++    if (id == kNetPadTestRow) {
++        page_ = kPadTestPage;
++        pad_test_ = 0xFFFFu;
++        return Action::None;
++    }
+     if (id == kNetLeaveRow) {
+         if (armed_ != id) {
+             armed_ = id;
+@@ -596,6 +603,14 @@
+         return Action::Changed;
+     }
+     if (page_ == kHomePage) return Action::Close;
++    if (page_ == kPadTestPage) {
++        page_ = kNetplayPage;
++        const auto rows = visible_rows();
++        row_ = 0;
++        for (std::size_t i = 0; i < rows.size(); ++i)
++            if (rows[i] == kNetPadTestRow) row_ = static_cast<int>(i);
++        return Action::None;
++    }
+     // Vuelve a la fila de la seccion de la que salio.
+     const int from = page_ == kSystemPage ? kSystemRow : page_ == kCheatsPage ? kCheatsRow : kNetplayRow;
+     page_ = kHomePage;
+@@ -629,6 +644,10 @@
+ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height) const {
+     if (!open_ || !rgba || width == 0 || height == 0)
+         return;
++    if (page_ == kPadTestPage) {
++        draw_pad_test(rgba, pitch, width, height);
++        return;
++    }
+     const auto rows = visible_rows();
+     const int row_count = static_cast<int>(rows.size());
+     const int w = static_cast<int>(width), h = static_cast<int>(height);
+@@ -734,6 +753,7 @@
+                                                          : "< " + std::to_string(settings_.net_delay) + " >");
+                 row(kNetWindowRow, "MAX ROLLBACK", "< " + std::to_string(settings_.net_window) + " >");
+             }
++            row(kNetPadTestRow, "TEST CONTROLLER", ">");
+             row(kNetStartRow, settings_.net_host ? "WAIT FOR PLAYER 2" : "CONNECT", "ENTER");
+         } else if (net_.state == 1) {
+             row(kNetStartRow, "CANCEL", "ENTER");
+@@ -848,3 +868,86 @@
+ }
+ 
+ }  // namespace dream::render
++
++namespace dream::render {
++
++// CONTROLLER TEST: palanca en una cuadricula de 3x3 y los botones de la placa. Se enciende lo que
++// llega a la placa del jugador 1 con los controles configurados en CONTROLLERS (teclado o mando),
++// que es lo que se envia en red.
++void SystemMenu::draw_pad_test(u32* rgba, unsigned pitch, unsigned width, unsigned height) const {
++    // Bits de la placa (Maple, activos en bajo).
++    constexpr std::uint16_t kBtnC = 1u << 0, kBtnB = 1u << 1, kBtnA = 1u << 2, kBtnStart = 1u << 3,
++                            kBtnUp = 1u << 4, kBtnDown = 1u << 5, kBtnLeft = 1u << 6, kBtnRight = 1u << 7,
++                            kBtnY = 1u << 9, kBtnX = 1u << 10, kBtnCoin = 1u << 11;
++    const std::uint16_t held = static_cast<std::uint16_t>(~pad_test_);
++    const auto on = [&](std::uint16_t bit) { return (held & bit) != 0; };
++
++    const int w = static_cast<int>(width), h = static_cast<int>(height);
++    const unsigned s = std::max(1u, width / 320u);
++    const int si = static_cast<int>(s);
++    const int line = static_cast<int>(text_height(s)) + si;
++    const int pad = si * 6;
++    fill_rect(rgba, pitch, width, height, 0, 0, w, h, kUiShade);
++    const int card_w = std::min(w - pad * 2, si * 250);
++    const int card_h = std::min(h - pad * 2, line * 15 + pad * 2);
++    const int cx = (w - card_w) / 2, cy = (h - card_h) / 2;
++    fill_rect(rgba, pitch, width, height, cx, cy, card_w, card_h, kUiWhite);
++    const int banner_h = line + pad;
++    fill_rect(rgba, pitch, width, height, cx, cy, card_w, banner_h, kUiOrange);
++    const int mark = banner_h / 3;
++    fill_rect(rgba, pitch, width, height, cx + pad, cy + (banner_h - mark) / 2, mark, mark, kUiWhite);
++    draw_text(rgba, pitch, width, height, cx + pad + mark + pad, cy + pad / 2, "CONTROLLER TEST",
++              TextStyle{kUiWhite, 0, s});
++    const int left = cx + pad, right = cx + card_w - pad;
++    int y = cy + banner_h + pad;
++    const TextStyle ink{kUiInk, 0, s};
++    draw_text(rgba, pitch, width, height, left, y, "PLAYER 1, AS NETPLAY SENDS IT", ink);
++    y += line * 2;
++
++    // Caja con texto centrado; encendida en naranja.
++    auto box = [&](int x, int by, int bw, int bh, const char* label, bool lit) {
++        fill_rect(rgba, pitch, width, height, x, by, bw, bh, lit ? kUiOrange : kUiGrey);
++        if (!lit) fill_rect(rgba, pitch, width, height, x + si, by + si, bw - si * 2, bh - si * 2, kUiWhite);
++        if (label && *label) {
++            const int tw = static_cast<int>(text_width(label, s));
++            draw_text(rgba, pitch, width, height, x + (bw - tw) / 2, by + (bh - static_cast<int>(text_height(s))) / 2,
++                      label, TextStyle{lit ? kUiWhite : kUiInk, 0, s});
++        }
++    };
++
++    // Palanca: 3x3, la celda de la direccion se enciende (el centro, en reposo).
++    const int cell = line * 2;
++    const int ux = on(kBtnLeft) && !on(kBtnRight) ? 0 : on(kBtnRight) && !on(kBtnLeft) ? 2 : 1;
++    const int uy = on(kBtnUp) && !on(kBtnDown) ? 0 : on(kBtnDown) && !on(kBtnUp) ? 2 : 1;
++    static const char* const kArrows[3][3] = {{"UL", "U", "UR"}, {"L", "", "R"}, {"DL", "D", "DR"}};
++    for (int gy = 0; gy < 3; ++gy)
++        for (int gx = 0; gx < 3; ++gx)
++            box(left + gx * (cell + si), y + gy * (cell + si), cell, cell, kArrows[gy][gx], gx == ux && gy == uy);
++
++    // Botones: A B C D E arriba, START y COIN abajo.
++    const int bx0 = left + 3 * (cell + si) + pad * 2;
++    const int bw = std::max(cell, (right - bx0 - si * 8) / 5);
++    struct B { const char* label; std::uint16_t bit; };
++    const B top[] = {{"A LP", kBtnA}, {"B LK", kBtnX}, {"C HP", kBtnB}, {"D HK", kBtnY}, {"E", kBtnC}};
++    for (int i = 0; i < 5; ++i) box(bx0 + i * (bw + si * 2), y, bw, cell, top[i].label, on(top[i].bit));
++    box(bx0, y + cell * 2, bw * 2 + si * 2, cell, "START", on(kBtnStart));
++    box(bx0 + (bw + si * 2) * 2, y + cell * 2, bw * 2 + si * 2, cell, "COIN", on(kBtnCoin));
++    y += 3 * (cell + si) + line;
++
++    // Avisos utiles antes de conectar.
++    const TextStyle warn{kUiOrange, 0, s};
++    if (on(kBtnLeft) && on(kBtnRight)) {
++        draw_text(rgba, pitch, width, height, left, y, "LEFT AND RIGHT AT ONCE: THE GAME SEES NEUTRAL", warn);
++        y += line;
++    }
++    if (on(kBtnUp) && on(kBtnDown)) {
++        draw_text(rgba, pitch, width, height, left, y, "UP AND DOWN AT ONCE: THE GAME SEES NEUTRAL", warn);
++        y += line;
++    }
++    const TextStyle hint{kUiGrey, 0, s};
++    draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2,
++              "NOT LIGHTING UP: CHECK CONTROLLERS", hint);
++    draw_text(rgba, pitch, width, height, left, cy + card_h - line, "HOLD ESC TO GO BACK, F2 CLOSES", hint);
++}
++
++}  // namespace dream::render
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-27 21:01:24.122854985 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-27 21:06:17.350610870 -0300
+@@ -1042,6 +1042,8 @@
+ #endif
+     }
+ 
++    std::chrono::steady_clock::time_point pad_test_back_at{};
++
+     void pump_menu() {
+         using dream::render::vk::Control;
+         // Escape does two things a keystroke apart: leave the screen, then end the run. The key has
+@@ -1067,6 +1069,24 @@
+                 return;
+             }
+         }
++        if (system.is_open() && !menu.is_open() && system.pad_test_open()) {
++            // CONTROLLER TEST: todos los botones son para probar. Se sale manteniendo ESC (el boton
++            // "atras" del mando tambien es un boton del juego) o con F2.
++            dream::maple::ControllerState pad;
++            read_controls(pad, 0);
++            system.set_pad_test(pad.buttons);
++            if (window.held(Control::Back)) {
++                if (pad_test_back_at == std::chrono::steady_clock::time_point{})
++                    pad_test_back_at = std::chrono::steady_clock::now();
++                else if (std::chrono::steady_clock::now() - pad_test_back_at > std::chrono::milliseconds(1200)) {
++                    pad_test_back_at = {};
++                    system.back();
++                }
++            } else {
++                pad_test_back_at = {};
++            }
++            return;
++        }
+         if (system.is_open() && !menu.is_open()) {
+             if (!window.typed().empty()) system.type_text(window.typed());
+             if (window.pressed(Control::Back)) {
+@@ -1400,7 +1420,7 @@
+             if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+             else if (static_cast<unsigned char>(c) >= 0x80) c = ' ';
+         }
+-        if (t.size() > 46) t = t.substr(0, 46);
++        if (t.size() > 160) t = t.substr(0, 160);
+         return t;
+     }
+ 

@@ -1,0 +1,150 @@
+diff -ruN a/audio/include/dream/audio/sink.h b/audio/include/dream/audio/sink.h
+--- a/audio/include/dream/audio/sink.h	2026-11-26 14:25:36.052820121 -0300
++++ b/audio/include/dream/audio/sink.h	2026-11-26 14:26:26.018116781 -0300
+@@ -42,6 +42,12 @@
+     void hold();
+     void release();
+     bool held() const noexcept { return held_; }
++    // Guarda: primer campo del objeto. En la base 8 algo pisaba los primeros bytes del Sink (el
++    // contador de pausas salia con valores al azar). Nada la escribe a proposito; push() la revisa y
++    // anota cuando cambia, y KOFXI_WATCH_SINK=1 pone un punto de parada de hardware sobre ella.
++    static constexpr std::uint64_t kGuard = 0x5AFE5AFE5AFE5AFEull;
++    std::uint64_t guard = kGuard;
++    std::uint64_t guard_bad_value = 0, guard_bad_at = 0;  // muestra (pushed) en que se vio alterada
+     std::uint64_t holds = 0, held_dropped = 0;
+     // Sends whatever is buffered, whether or not it fills a block. For the end of a run.
+     void flush();
+diff -ruN a/audio/src/sdl_sink.cpp b/audio/src/sdl_sink.cpp
+--- a/audio/src/sdl_sink.cpp	2026-11-26 14:25:36.062025935 -0300
++++ b/audio/src/sdl_sink.cpp	2026-11-26 14:26:26.018766186 -0300
+@@ -65,6 +65,10 @@
+     ++pushed;
+     if (block_.size() < kBlockFrames * 2)
+         return;
++    if (guard != kGuard && guard_bad_at == 0) {
++        guard_bad_value = guard;
++        guard_bad_at = pushed;
++    }
+     if (held_) {
+         held_dropped += kBlockFrames;
+         block_.clear();
+diff -ruN a/render/include/dream/render/vk/window.h b/render/include/dream/render/vk/window.h
+--- a/render/include/dream/render/vk/window.h	2026-11-26 14:25:36.043250566 -0300
++++ b/render/include/dream/render/vk/window.h	2026-11-26 14:26:46.394016986 -0300
+@@ -86,7 +86,9 @@
+     bool set_fullscreen(bool enabled);
+     // Desde el cambio de modo hasta que la swapchain nueva quedo hecha (o 20 cuadros si no hizo
+     // falta rehacerla). Quien toca audio lo usa para pausar limpio durante esa ventana.
+-    bool mode_change_settling() const noexcept { return settle_frames_ > 0; }
++    // Incluye los cuadros que siguen a la swapchain nueva hasta que el ritmo se normaliza: en Intel,
++    // al entrar a pantalla completa hay una segunda pausa 2 o 3 cuadros despues de rehacerla.
++    bool mode_change_settling() const noexcept { return settle_frames_ > 0 || post_frames_ > 0; }
+ #endif
+ 
+     // Acquires the next image. Returns false when the swapchain needs rebuilding (a resize), in
+@@ -228,6 +230,10 @@
+     // Cambio de modo: cuantas veces, y cuanto duro la pausa desde la llamada a SDL hasta tener la
+     // swapchain nueva. Se informa al cerrar.
+     int settle_frames_ = 0;
++    int post_frames_ = 0, smooth_frames_ = 0;  // fase posterior a la swapchain nueva
++    std::uint64_t last_begin_ns_ = 0;
++    double mode_post_ms_max_ = 0;
++    std::uint64_t mode_post_slow_ = 0;  // cuadros de mas de 25 ms en esa fase
+     std::uint64_t mode_start_ns_ = 0;
+     std::uint64_t mode_changes_ = 0;
+     double mode_sdl_ms_max_ = 0, mode_sdl_ms_sum_ = 0;
+diff -ruN a/render/src/vk/window.cpp b/render/src/vk/window.cpp
+--- a/render/src/vk/window.cpp	2026-11-26 14:25:36.030727953 -0300
++++ b/render/src/vk/window.cpp	2026-11-26 14:26:46.394481391 -0300
+@@ -361,6 +361,11 @@
+         mode_total_ms_sum_ += total_ms;
+         mode_total_ms_max_ = std::max(mode_total_ms_max_, total_ms);
+         settle_frames_ = 0;
++        // Se sigue en "cambio de modo" hasta 4 cuadros seguidos normales (o 60 cuadros como tope):
++        // el audio no se retoma en medio de la segunda pausa.
++        post_frames_ = 60;
++        smooth_frames_ = 0;
++        last_begin_ns_ = 0;
+     }
+     return ok;
+ }
+@@ -804,6 +809,21 @@
+ bool Window::begin_frame(std::uint32_t& image_index, VkCommandBuffer& cmd) {
+     if (settle_frames_ > 0)
+         --settle_frames_;
++    if (post_frames_ > 0) {
++        const std::uint64_t now = SDL_GetTicksNS();
++        if (last_begin_ns_) {
++            const double dt = static_cast<double>(now - last_begin_ns_) / 1e6;
++            mode_post_ms_max_ = std::max(mode_post_ms_max_, dt);
++            if (dt > 25.0) {
++                ++mode_post_slow_;
++                smooth_frames_ = 0;
++            } else if (++smooth_frames_ >= 4) {
++                post_frames_ = 1;  // termina en este cuadro
++            }
++        }
++        last_begin_ns_ = now;
++        --post_frames_;
++    }
+     if (!swapchain_)
+         return false;
+     vkWaitForFences(ctx_.device(), 1, &fences_[frame_], VK_TRUE, UINT64_MAX);
+@@ -964,13 +984,15 @@
+         std::fprintf(stderr,
+                      "cambio de modo: %llu veces, pausa total peor %.1f ms (prom %.1f) en %llu con "
+                      "swapchain nueva; SDL peor %.1f ms (prom %.1f); swapchain peor %.1f ms (prom "
+-                     "%.1f); esperar a Windows %s, reutilizar swapchain %s\n",
++                     "%.1f); despues de rehacer peor %.1f ms, %llu cuadros lentos; esperar a Windows %s, "
++                     "reutilizar swapchain %s\n",
+                      (unsigned long long)mode_changes_, mode_total_ms_max_,
+                      mode_swaps_ ? mode_total_ms_sum_ / mode_swaps_ : 0.0,
+                      (unsigned long long)mode_swaps_, mode_sdl_ms_max_,
+                      mode_sdl_ms_sum_ / mode_changes_, mode_swap_ms_max_,
+-                     mode_swaps_ ? mode_swap_ms_sum_ / mode_swaps_ : 0.0,
+-                     sync_window_ ? "si" : "no", reuse_old_swapchain_ ? "si" : "no");
++                     mode_swaps_ ? mode_swap_ms_sum_ / mode_swaps_ : 0.0, mode_post_ms_max_,
++                     (unsigned long long)mode_post_slow_, sync_window_ ? "si" : "no",
++                     reuse_old_swapchain_ ? "si" : "no");
+     if (ctx_.device()) {
+         vkDeviceWaitIdle(ctx_.device());
+         destroy_swapchain();
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-26 14:25:36.071339202 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-26 14:26:46.393448933 -0300
+@@ -62,6 +62,8 @@
+ 
+ // KOF XI: defined in recomp/devices/register_devices.cpp (patches/0002).
+ void kofxi_register_devices(dream::System& sys);
++void kofxi_watch_start(const void* addr, const char* name);
++void kofxi_watch_report();
+ // Opt-in direct fight entry, run at the vblank boundary (register_devices.cpp).
+ void kofxi_direct_entry_vblank(dream::System& sys);
+ // State hashes are sampled synchronously at the VBlank-out boundary.
+@@ -2738,6 +2740,7 @@
+         if (sink.open()) {
+             std::printf("audio: playing through the default device\n");
+             g_live_sink = &sink;
++            kofxi_watch_start(&sink.guard, "guarda del audio");
+         }
+         else
+             std::fprintf(stderr, "audio: %s\n", sink.error().c_str());
+@@ -3058,6 +3061,18 @@
+     g_live_sink = nullptr;
+     if (sink.is_open()) {
+         sink.flush();
++        kofxi_watch_report();
++        if (sink.guard == dream::audio::Sink::kGuard && sink.guard_bad_at == 0)
++            std::printf("audio guarda: intacta\n");
++        else if (sink.guard_bad_at == 0)
++            std::printf("audio guarda: ALTERADA solo al final (valor 0x%016llx)\n",
++                        static_cast<unsigned long long>(sink.guard));
++        else
++            std::printf("audio guarda: ALTERADA (primera vez cerca del cuadro %llu, valor 0x%016llx; al "
++                        "final 0x%016llx)\n",
++                        static_cast<unsigned long long>(sink.guard_bad_at * 59.94 / 44100.0),
++                        static_cast<unsigned long long>(sink.guard_bad_value),
++                        static_cast<unsigned long long>(sink.guard));
+         if (sink.holds)
+             std::printf("audio pausas por cambio de modo: %llu, %llu muestras descartadas\n",
+                         static_cast<unsigned long long>(sink.holds),

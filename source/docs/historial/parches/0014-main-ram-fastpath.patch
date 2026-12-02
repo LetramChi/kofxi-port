@@ -1,0 +1,53 @@
+--- a/runtime/src/mem/dc_memory.cpp
++++ b/runtime/src/mem/dc_memory.cpp
+@@ -171,5 +171,12 @@
+ template <typename T>
+ T DcMemory::load(std::uint32_t a) {
++    // Guest code reads main RAM far more often than any other region. Avoid constructing a
++    // Target and walking the full address map when this is one of the P0/P1/P2/P3 RAM aliases.
++    if ((a & 0xE0000000u) != 0xE0000000u && (a & 0x1C000000u) == 0x0C000000u) {
++        T v;
++        std::memcpy(&v, ram_.get() + (a & (kRamSize - 1)), sizeof(T));
++        return v;
++    }
+     const Target t = resolve(a, sizeof(T), false);
+     if (t.kind == Target::kBytes) {
+         T v;
+@@ -189,5 +196,12 @@
+ template <typename T>
+ void DcMemory::store(std::uint32_t a, T v) {
++    // The normal play path has no write journal, hash or watch. Keep those development paths on
++    // resolve(), while letting ordinary RAM writes skip its address-map dispatch.
++    if ((a & 0xE0000000u) != 0xE0000000u && (a & 0x1C000000u) == 0x0C000000u &&
++        !journaling && !tracing_writes()) {
++        std::memcpy(ram_.get() + (a & (kRamSize - 1)), &v, sizeof(T));
++        return;
++    }
+     const Target t = resolve(a, sizeof(T), true);
+     if (t.kind == Target::kBytes) {
+         if (journaling) {
+@@ -260,7 +274,12 @@
+     }
+     return load<std::uint32_t>(a);
+ }
+ std::uint64_t DcMemory::read64(std::uint32_t a) {
++    if ((a & 0xE0000000u) != 0xE0000000u && (a & 0x1C000000u) == 0x0C000000u) {
++        std::uint64_t v;
++        std::memcpy(&v, ram_.get() + (a & (kRamSize - 1)), sizeof(v));
++        return v;
++    }
+     const Target t = resolve(a, 8, false);
+     if (t.kind == Target::kBytes) {
+         std::uint64_t v;
+@@ -310,6 +329,11 @@
+     }
+ }
+ void DcMemory::write64(std::uint32_t a, std::uint64_t v) {
++    if ((a & 0xE0000000u) != 0xE0000000u && (a & 0x1C000000u) == 0x0C000000u &&
++        !journaling && !tracing_writes()) {
++        std::memcpy(ram_.get() + (a & (kRamSize - 1)), &v, sizeof(v));
++        return;
++    }
+     const Target t = resolve(a, 8, true);
+     if (t.kind == Target::kBytes) {
+         const std::uint32_t lo = static_cast<std::uint32_t>(v);

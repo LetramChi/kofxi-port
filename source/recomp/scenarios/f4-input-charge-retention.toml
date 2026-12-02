@@ -1,0 +1,317 @@
+version = 1
+seed = 1
+duration_frames = 3874
+boot_timeout_frames = 12000
+
+# F4 input de combate: ventana de retencion del cargado de Ash. Cargado fijo de 70 frames y
+# separacion creciente hasta right+a. 188 = proyectil, 184 = la retencion caduco.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+# separacion = 0
+[[actions]]
+player = 1
+at = 40
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 110
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 1
+[[actions]]
+player = 1
+at = 170
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 241
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 2
+[[actions]]
+player = 1
+at = 301
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 373
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 3
+[[actions]]
+player = 1
+at = 433
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 506
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 4
+[[actions]]
+player = 1
+at = 566
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 640
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 6
+[[actions]]
+player = 1
+at = 700
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 776
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 8
+[[actions]]
+player = 1
+at = 836
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 914
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 12
+[[actions]]
+player = 1
+at = 974
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 1056
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 16
+[[actions]]
+player = 1
+at = 1116
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 1202
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 17
+[[actions]]
+player = 1
+at = 1262
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 1349
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 18
+[[actions]]
+player = 1
+at = 1409
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 1497
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 19
+[[actions]]
+player = 1
+at = 1557
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 1646
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 20
+[[actions]]
+player = 1
+at = 1706
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 1796
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 21
+[[actions]]
+player = 1
+at = 1856
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 1947
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 22
+[[actions]]
+player = 1
+at = 2007
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 2099
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 23
+[[actions]]
+player = 1
+at = 2159
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 2252
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 24
+[[actions]]
+player = 1
+at = 2312
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 2406
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 32
+[[actions]]
+player = 1
+at = 2466
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 2568
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 48
+[[actions]]
+player = 1
+at = 2628
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 2746
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 64
+[[actions]]
+player = 1
+at = 2806
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 2940
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 96
+[[actions]]
+player = 1
+at = 3000
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 3166
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 128
+[[actions]]
+player = 1
+at = 3226
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 3424
+frames = 3
+buttons = ["right", "lp"]
+
+# separacion = 200
+[[actions]]
+player = 1
+at = 3484
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 3754
+frames = 3
+buttons = ["right", "lp"]
+
+# duracion necesaria: 3874 frames

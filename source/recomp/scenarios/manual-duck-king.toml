@@ -1,0 +1,32 @@
+version = 1
+seed = 1
+duration_frames = 1800
+boot_timeout_frames = 40000
+[p1]
+team = ["duck-king", "athena", "oswald"]
+order = "ABC"
+leader = 1
+[p2]
+team = ["kula", "athena", "oswald"]
+order = "ABC"
+leader = 1
+[[resource_controls]]
+player = 1
+at = 95
+first = 336
+second = 336
+[[captures]]
+at = 300
+label = "manual-a"
+[[captures]]
+at = 600
+label = "manual-b"
+[[captures]]
+at = 900
+label = "manual-c"
+[[captures]]
+at = 1200
+label = "manual-d"
+[[captures]]
+at = 1500
+label = "manual-e"

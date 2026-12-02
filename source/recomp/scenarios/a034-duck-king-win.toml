@@ -1,0 +1,63 @@
+version = 1
+seed = 1
+duration_frames = 900
+boot_timeout_frames = 40000
+
+# Diferencial de la A034: Duck King gana el punto por salud forzada y ejecuta
+# sus acciones de victoria (256..263), que son las que llevan el opcode.
+[p1]
+team = ["duck-king", "kula", "oswald"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["kula", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[[health]]
+player = 2
+at = 120
+value = 0
+
+[[actions]]
+player = 1
+at = 140
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 180
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 220
+frames = 4
+buttons = ["blowback"]
+
+[[captures]]
+at = 100
+label = "before"
+
+[[captures]]
+at = 150
+label = "win-a"
+
+[[captures]]
+at = 200
+label = "win-b"
+
+[[captures]]
+at = 300
+label = "win-c"
+
+[[captures]]
+at = 500
+label = "settle"
+
+[[captures]]
+at = 800
+label = "end"

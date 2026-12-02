@@ -1,0 +1,47 @@
+version = 1
+seed = 1
+duration_frames = 200
+boot_timeout_frames = 12000
+
+# Lote de equipos: Quick Shift. Mismo guion que el golpe B (P1 camina y golpea con b en el
+# frame 75, que conecta sobre Oswald) pero con el cambio (x+y) en el 88, justo despues del
+# impacto, y despues una pulsacion de a en el 150 para saber quien quedo controlado: el
+# personaje que ejecute esa accion es el que controla. La pareja de control es el mismo
+# guion con el cambio mas tarde, cuando ya no hay impacto (recomp/scenarios/f4-teams-tag-after-hit.toml).
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 10
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 75
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 88
+frames = 3
+buttons = ["lk", "hk"]
+
+[[actions]]
+player = 1
+at = 150
+frames = 3
+buttons = ["lp"]
+
+[[captures]]
+at = 90
+label = "quick-shift-impact"

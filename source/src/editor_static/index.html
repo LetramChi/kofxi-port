@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>KOF XI UNI Data Editor</title>
+<link rel="stylesheet" href="/editor_static/style.css">
+</head>
+<body>
+
+<div class="app-header">
+    <h1>KOF XI UNI Editor</h1>
+    <div class="controls">
+        <label>Character:</label>
+        <select id="charSelect"></select>
+        <label>Palette:</label>
+        <input type="number" id="palInput" value="0" min="0" max="191">
+        <label>Scale:</label>
+        <input type="number" id="scaleInput" value="3" min="1" max="8">
+        <span id="modBadge" style="display:none" class="badge-modified">MODIFIED</span>
+    </div>
+    <div class="tab-bar">
+        <button class="tab-btn active" data-tab="sprites">Sprites</button>
+        <button class="tab-btn" data-tab="animations">Animations</button>
+        <button class="tab-btn" data-tab="runtime_anims">Runtime Anims</button>
+        <button class="tab-btn" data-tab="frames">Frames</button>
+        <button class="tab-btn" data-tab="sections">Data Editor</button>
+    </div>
+</div>
+
+<div class="main-layout">
+    <div class="sidebar" id="sidebar"></div>
+    <div class="content" id="content">
+        <div class="loading">Select a character to begin</div>
+    </div>
+</div>
+<div id="status-bar">Ready</div>
+
+<script src="/editor_static/app.js"></script>
+</body>
+</html>

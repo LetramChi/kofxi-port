@@ -1,0 +1,23 @@
+version = 1
+seed = 1
+duration_frames = 60
+boot_timeout_frames = 12000
+
+# Lote de input de combate: combinacion a+b+c AISLADA. El estado que deja (87) contamina
+# cualquier prueba posterior, asi que esta combinacion no puede medirse en una secuencia y
+# necesita su propio escenario: una sola pulsacion, desde reposo.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 20
+frames = 3
+buttons = ["left", "lp", "hp", "blowback"]

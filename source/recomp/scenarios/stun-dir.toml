@@ -1,0 +1,2042 @@
+# Stun escape: mash de direcciones cada frame; la accion 296 baja a 61F.
+version = 1
+seed = 1
+duration_frames = 700
+boot_timeout_frames = 40000
+
+[p1]
+team = ["ash", "gato", "ryo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "gato"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 55
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 57
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 59
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 61
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 63
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 65
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 67
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 69
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 71
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 73
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 75
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 77
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 79
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 81
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 83
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 85
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 87
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 89
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 91
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 93
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 95
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 100
+frames = 4
+buttons = ["hp"]
+[[actions]]
+player = 2
+at = 185
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 186
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 187
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 188
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 189
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 190
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 191
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 192
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 193
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 194
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 195
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 196
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 197
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 198
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 199
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 200
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 201
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 202
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 203
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 204
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 205
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 206
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 207
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 208
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 209
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 210
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 211
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 212
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 213
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 214
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 215
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 216
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 217
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 218
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 219
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 220
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 221
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 222
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 223
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 224
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 225
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 226
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 227
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 228
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 229
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 230
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 231
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 232
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 233
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 234
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 235
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 236
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 237
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 238
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 239
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 240
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 241
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 242
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 243
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 244
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 245
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 246
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 247
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 248
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 249
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 250
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 251
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 252
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 253
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 254
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 255
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 256
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 257
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 258
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 259
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 260
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 261
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 262
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 263
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 264
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 265
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 266
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 267
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 268
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 269
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 270
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 271
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 272
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 273
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 274
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 275
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 276
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 277
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 278
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 279
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 280
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 281
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 282
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 283
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 284
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 285
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 286
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 287
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 288
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 289
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 290
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 291
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 292
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 293
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 294
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 295
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 296
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 297
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 298
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 299
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 300
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 301
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 302
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 303
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 304
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 305
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 306
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 307
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 308
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 309
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 310
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 311
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 312
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 313
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 314
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 315
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 316
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 317
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 318
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 319
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 320
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 321
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 322
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 323
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 324
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 325
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 326
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 327
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 328
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 329
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 330
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 331
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 332
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 333
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 334
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 335
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 336
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 337
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 338
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 339
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 340
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 341
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 342
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 343
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 344
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 345
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 346
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 347
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 348
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 349
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 350
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 351
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 352
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 353
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 354
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 355
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 356
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 357
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 358
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 359
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 360
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 361
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 362
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 363
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 364
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 365
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 366
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 367
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 368
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 369
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 370
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 371
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 372
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 373
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 374
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 375
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 376
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 377
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 378
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 379
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 380
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 381
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 382
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 383
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 384
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 385
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 386
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 387
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 388
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 389
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 390
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 391
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 392
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 393
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 394
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 395
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 396
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 397
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 398
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 399
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 400
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 401
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 402
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 403
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 404
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 405
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 406
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 407
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 408
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 409
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 410
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 411
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 412
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 413
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 414
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 415
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 416
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 417
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 418
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 419
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 420
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 421
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 422
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 423
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 424
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 425
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 426
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 427
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 428
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 429
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 430
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 431
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 432
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 433
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 434
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 435
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 436
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 437
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 438
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 439
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 440
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 441
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 442
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 443
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 444
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 445
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 446
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 447
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 448
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 449
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 450
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 451
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 452
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 453
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 454
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 455
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 456
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 457
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 458
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 459
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 460
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 461
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 462
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 463
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 464
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 465
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 466
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 467
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 468
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 469
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 470
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 471
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 472
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 473
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 474
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 475
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 476
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 477
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 478
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 479
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 480
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 481
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 482
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 483
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 484
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 485
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 486
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 487
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 488
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 489
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 490
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 491
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 492
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 493
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 494
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 495
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 496
+frames = 1
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 497
+frames = 1
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 498
+frames = 1
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 499
+frames = 1
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 500
+frames = 1
+buttons = ["down"]

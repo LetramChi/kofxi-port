@@ -1,0 +1,194 @@
+version = 1
+seed = 5
+duration_frames = 500
+boot_timeout_frames = 40000
+
+# El ataque aereo (acciones 100 y 91) tiene A01C en su script y su caja de
+# ataque lleva un registro propio.  Sirve para contrastar las dos fuentes:
+# el byte 0 de la caja (que es el registro que el guest aplica) y el
+# operando del A01C (que no lo es).
+#
+# El guion camina hacia el rival, salta (la accion 11, "Normal jump") y
+# golpea en el aire.  Ver docs/research/runtime/sec4-parse-and-a01c-2026-10-22.md.
+#
+#   python3 scripts/run_recomp_versus.py --headless \
+#       --scenario recomp/scenarios/ash-air-attack.toml \
+#       --uni-probe fs_extracted/0004_0000.UNI --uni-first 0 --uni-last 499 \
+#       --out /tmp/opencode/air
+#
+# Lo que se mide (en el log de la sonda):
+#   - "damage_record_write": el A01C escribiendo en object+0x442 (PC 0x8C098AC4);
+#   - "external_parameter_result": el registro que el guest aplica de verdad.
+
+[p1]
+team = ["ash", "terry", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "gato", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 55
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 57
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 59
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 61
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 63
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 65
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 67
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 69
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 71
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 73
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 75
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 77
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 79
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 81
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 83
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 85
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 87
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 89
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 91
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 93
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 95
+frames = 20
+buttons = ["up"]
+
+[[actions]]
+player = 1
+at = 117
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 125
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 133
+frames = 4
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 141
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 149
+frames = 4
+buttons = ["hk"]
+
+# El volcado de RAM en el frame en que el ataque aereo esta activo: sirve de
+# fixture para el arnes de equivalencia del Sec4 (ver
+# docs/research/runtime/sec4-interpreter-a01c-verified-2026-10-22.md).
+[[captures]]
+at = 196
+label = "a01c-air"

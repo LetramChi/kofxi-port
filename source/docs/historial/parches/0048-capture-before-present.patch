@@ -1,0 +1,195 @@
+--- a/render/include/dream/render/vk/window.h
++++ b/render/include/dream/render/vk/window.h
+@@ -121,8 +121,11 @@
+     // binding, because those mean different things to the caller.
+     bool take_capture(Binding& out, bool& cancelled) noexcept;
+ 
+-    // Copies the last presented image into `out` as 8-bit RGB rows, top to bottom. For
+-    // screenshots and for tests that want to look at what was drawn.
++    // Record a capture after ending the render pass, while image_index is still
++    // acquired and before end_frame() releases it to presentation.
++    bool capture_pixels(VkCommandBuffer cmd, std::uint32_t image_index);
++    // Wait for that capture and copy 8-bit RGB rows, top to bottom. Call after
++    // end_frame() and before the next begin_frame(). No access to a released image.
+     bool read_pixels(std::vector<std::uint8_t>& out, std::uint32_t& width, std::uint32_t& height);
+ 
+     Context& context() noexcept { return ctx_; }
+@@ -152,7 +155,10 @@
+     std::vector<VkFence> fences_;
+     std::vector<VkSemaphore> acquired_, rendered_;
+     std::uint32_t frame_ = 0;
+-    std::uint32_t last_presented_ = 0;
++    HostBuffer capture_readback_;
++    VkFence capture_fence_ = VK_NULL_HANDLE;
++    VkExtent2D capture_extent_{};
++    bool capture_ready_ = false;
+     bool suboptimal_acquire_ = false;
+     bool held_[static_cast<unsigned>(Control::Count)]{};
+     bool pressed_[static_cast<unsigned>(Control::Count)]{};
+--- a/render/src/vk/window.cpp
++++ b/render/src/vk/window.cpp
+@@ -593,6 +593,8 @@
+     if (!swapchain_)
+         return false;
+     vkWaitForFences(ctx_.device(), 1, &fences_[frame_], VK_TRUE, UINT64_MAX);
++    if (capture_fence_ == fences_[frame_]) capture_fence_ = VK_NULL_HANDLE;
++    capture_ready_ = false;
+     const VkResult r = vkAcquireNextImageKHR(ctx_.device(), swapchain_, UINT64_MAX,
+                                              acquired_[frame_], VK_NULL_HANDLE, &image_index);
+     if (r == VK_ERROR_OUT_OF_DATE_KHR)
+@@ -637,34 +639,25 @@
+     pi.pSwapchains = &swapchain_;
+     pi.pImageIndices = &image_index;
+     const VkResult r = vkQueuePresentKHR(ctx_.queue(), &pi);
+-    last_presented_ = image_index;
+     frame_ = (frame_ + 1) % kFramesInFlight;
+     return r == VK_SUCCESS && !suboptimal_acquire_;
+ }
+ 
+-bool Window::read_pixels(std::vector<std::uint8_t>& out, std::uint32_t& width,
+-                         std::uint32_t& height) {
+-    if (images_.empty())
+-        return false;
+-    vkDeviceWaitIdle(ctx_.device());
+-    width = extent_.width;
+-    height = extent_.height;
++bool Window::capture_pixels(VkCommandBuffer cmd, std::uint32_t image_index) {
++    capture_ready_ = false;
++    if (image_index >= images_.size() || !cmd) return false;
++    // A viewer can request captures on consecutive frames. Finish the previous
++    // copy before resizing/reusing its buffer; begin_frame clears a fence that
++    // it already waited on, before resetting that same handle for the new frame.
++    if (capture_fence_ != VK_NULL_HANDLE) {
++        if (vkWaitForFences(ctx_.device(), 1, &capture_fence_, VK_TRUE, 1'000'000'000ull) != VK_SUCCESS)
++            return false;
++        capture_fence_ = VK_NULL_HANDLE;
++    }
++    const auto width = extent_.width, height = extent_.height;
+     const VkDeviceSize bytes = static_cast<VkDeviceSize>(width) * height * 4;
+-
+-    HostBuffer staging;
+-    if (!staging.ensure(ctx_, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT))
+-        return false;
+-
+-    // The image last presented is the one before the frame counter's current slot.
+-    const std::uint32_t last = (frame_ + kFramesInFlight - 1) % kFramesInFlight;
+-    VkCommandBuffer cmd = cmds_[last];
+-    vkResetCommandBuffer(cmd, 0);
+-    VkCommandBufferBeginInfo bi{};
+-    bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+-    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+-    vkBeginCommandBuffer(cmd, &bi);
+-
+-    VkImage image = images_[last_presented_];
++    if (!capture_readback_.ensure(ctx_, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT)) return false;
++    const VkImage image = images_[image_index];
+     VkImageMemoryBarrier to_src{};
+     to_src.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+     to_src.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+@@ -673,14 +666,15 @@
+     to_src.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+     to_src.image = image;
+     to_src.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
++    to_src.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+     to_src.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
++    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                          0, nullptr, 0, nullptr, 1, &to_src);
+ 
+     VkBufferImageCopy copy{};
+     copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+     copy.imageExtent = {width, height, 1};
+-    vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging.handle(), 1,
++    vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, capture_readback_.handle(), 1,
+                            &copy);
+ 
+     VkBufferMemoryBarrier to_host{};
+@@ -689,7 +683,7 @@
+     to_host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+     to_host.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+     to_host.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+-    to_host.buffer = staging.handle();
++    to_host.buffer = capture_readback_.handle();
+     to_host.offset = 0;
+     to_host.size = VK_WHOLE_SIZE;
+     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0,
+@@ -701,18 +695,25 @@
+     back.dstAccessMask = 0;
+     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
+                          0, nullptr, 0, nullptr, 1, &back);
+-    vkEndCommandBuffer(cmd);
+-
+-    VkSubmitInfo si{};
+-    si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+-    si.commandBufferCount = 1;
+-    si.pCommandBuffers = &cmd;
+-    vkQueueSubmit(ctx_.queue(), 1, &si, VK_NULL_HANDLE);
+-    vkQueueWaitIdle(ctx_.queue());
+-
++    capture_extent_ = extent_;
++    capture_fence_ = fences_[frame_];
++    capture_ready_ = true;
++    return true;
++}
++
++bool Window::read_pixels(std::vector<std::uint8_t>& out, std::uint32_t& width,
++                         std::uint32_t& height) {
++    if (!capture_ready_) return false;
++    if (capture_fence_ != VK_NULL_HANDLE) {
++        if (vkWaitForFences(ctx_.device(), 1, &capture_fence_, VK_TRUE, 1'000'000'000ull) != VK_SUCCESS)
++            return false;
++        capture_fence_ = VK_NULL_HANDLE;
++    }
++    width = capture_extent_.width;
++    height = capture_extent_.height;
+     // The swapchain format is BGRA; hand back RGB.
+     out.resize(static_cast<std::size_t>(width) * height * 3);
+-    const auto* src = static_cast<const std::uint8_t*>(staging.mapped());
++    const auto* src = static_cast<const std::uint8_t*>(capture_readback_.mapped());
+     if (!src)
+         return false;
+     for (std::size_t i = 0, n = static_cast<std::size_t>(width) * height; i < n; ++i) {
+@@ -729,7 +730,7 @@
+         destroy_swapchain();
+         for (VkFence f : fences_) vkDestroyFence(ctx_.device(), f, nullptr);
+         for (VkSemaphore s : acquired_) vkDestroySemaphore(ctx_.device(), s, nullptr);
+-            fences_.clear();
++        fences_.clear();
+         acquired_.clear();
+         rendered_.clear();
+         if (pool_) {
+@@ -741,6 +742,9 @@
+         vkDestroySurfaceKHR(ctx_.instance(), surface_, nullptr);
+         surface_ = VK_NULL_HANDLE;
+     }
++    capture_readback_.destroy();
++    capture_fence_ = VK_NULL_HANDLE;
++    capture_ready_ = false;
+     ctx_.destroy();
+     for (SDL_Gamepad* g : pads_)
+         if (g)
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -348,6 +348,12 @@
+             vkCmdEndRenderPass(cmd);
+         }
+         { PresentStageTiming stage_timing{*this, 5};
++            if (shot_presented &&
++                (window.pressed(dream::render::vk::Control::Screenshot) ||
++                 window.pressed(dream::render::vk::Control::Capture) ||
++                 (screenshot_at && presented + 1 == screenshot_at) ||
++                 (capture_at && presented + 1 == capture_at)))
++                window.capture_pixels(cmd, image);
+             if (!window.end_frame(image))
+                 window.recreate_swapchain();
+         }
+--- a/render/src/view_main.cpp
++++ b/render/src/view_main.cpp
+@@ -199,6 +199,7 @@
+         vkCmdSetScissor(cmd, 0, 1, &scissor);
+         renderer.draw(cmd, frame, geometry, window.extent());
+         vkCmdEndRenderPass(cmd);
++        if (screenshot) window.capture_pixels(cmd, image);
+         if (!window.end_frame(image))
+             window.recreate_swapchain();
+         if (drawn == 0)

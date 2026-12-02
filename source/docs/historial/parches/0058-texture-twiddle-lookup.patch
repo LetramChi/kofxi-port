@@ -1,0 +1,81 @@
+--- a/render/src/texture.cpp	2026-11-05 14:03:50
++++ b/render/src/texture.cpp	2026-11-05 14:07:40
+@@ -4,6 +4,7 @@
+ #include <algorithm>
+ #include <cstdio>
+ #include <cstring>
++#include <cstdlib>
+ 
+ namespace dream::render {
+ 
+@@ -292,6 +293,25 @@
+     out.assign(static_cast<std::size_t>(w) * h, 0);
+     if (info.format == PixelFormat::Reserved)
+         return false;
++
++    // Morton addressing is separable: x and y occupy disjoint bits, including rectangular
++    // textures. Compute each axis once per decode, not the same bit walk for every texel.
++    // Use the existing function as the definition so non-square/stride dimensions retain
++    // exactly the old mapping. VQ addresses 2x2 blocks; YUV addresses horizontal pairs.
++    const u32 grid_w = (info.vq || info.format == PixelFormat::Yuv422) ? w / 2 : w;
++    const u32 grid_h = info.vq ? h / 2 : h;
++    std::vector<u32> twiddle_x, twiddle_y;
++    // Diagnostic A/B switch; keeps the previous addressing loop available for runtime parity.
++    static const bool lookup = std::getenv("KOFXI_TEXTURE_REFERENCE") == nullptr;
++    if (info.twiddled && lookup) {
++        twiddle_x.resize(grid_w);
++        twiddle_y.resize(grid_h);
++        for (u32 x = 0; x < grid_w; ++x) twiddle_x[x] = twiddle_index(x, 0, grid_w, grid_h);
++        for (u32 y = 0; y < grid_h; ++y) twiddle_y[y] = twiddle_index(0, y, grid_w, grid_h);
++    }
++    const auto twiddle = [&](u32 x, u32 y) {
++        return lookup ? (twiddle_x[x] | twiddle_y[y]) : twiddle_index(x, y, grid_w, grid_h);
++    };
+ 
+     const u32 base = info.address + mipmap_base_offset(info);
+     const auto in_range = [&](u32 offset, u32 bytes) {
+@@ -309,7 +329,7 @@
+         for (u32 by = 0; by < blocks_y; ++by) {
+             for (u32 bx = 0; bx < blocks_x; ++bx) {
+                 const u32 index_offset =
+-                    indices + (info.twiddled ? twiddle_index(bx, by, blocks_x, blocks_y)
++                    indices + (info.twiddled ? twiddle(bx, by)
+                                              : by * blocks_x + bx);
+                 if (!in_range(index_offset, 1))
+                     return false;
+@@ -334,7 +354,7 @@
+                 return false;
+             for (u32 y = 0; y < h; ++y)
+                 for (u32 x = 0; x < w; ++x) {
+-                    const u32 index = info.twiddled ? twiddle_index(x, y, w, h) : y * w + x;
++                    const u32 index = info.twiddled ? twiddle(x, y) : y * w + x;
+                     const u8 byte = vram[base + index / 2];
+                     const u32 nibble = (index & 1u) ? (byte >> 4) : (byte & 0xFu);
+                     out[static_cast<std::size_t>(y) * w + x] = palette[info.palette_base + nibble];
+@@ -346,7 +366,7 @@
+                 return false;
+             for (u32 y = 0; y < h; ++y)
+                 for (u32 x = 0; x < w; ++x) {
+-                    const u32 index = info.twiddled ? twiddle_index(x, y, w, h) : y * w + x;
++                    const u32 index = info.twiddled ? twiddle(x, y) : y * w + x;
+                     out[static_cast<std::size_t>(y) * w + x] =
+                         palette[info.palette_base + vram[base + index]];
+                 }
+@@ -360,7 +380,7 @@
+             for (u32 y = 0; y < h; ++y)
+                 for (u32 x = 0; x < w; x += 2) {
+                     const u32 pair =
+-                        info.twiddled ? twiddle_index(x / 2, y, w / 2, h) : (y * w + x) / 2;
++                        info.twiddled ? twiddle(x / 2, y) : (y * w + x) / 2;
+                     const u8* p = vram + base + static_cast<std::size_t>(pair) * 4;
+                     const s32 u = p[0], y0 = p[1], v = p[2], y1 = p[3];
+                     out[static_cast<std::size_t>(y) * w + x] = yuv_to_rgba(y0, u, v);
+@@ -377,7 +397,7 @@
+                 return false;
+             for (u32 y = 0; y < h; ++y)
+                 for (u32 x = 0; x < w; ++x) {
+-                    const u32 index = info.twiddled ? twiddle_index(x, y, w, h) : y * w + x;
++                    const u32 index = info.twiddled ? twiddle(x, y) : y * w + x;
+                     out[static_cast<std::size_t>(y) * w + x] = unpack_16(
+                         info.format, read16(vram + base + static_cast<std::size_t>(index) * 2));
+                 }

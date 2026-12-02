@@ -1,0 +1,53 @@
+version = 1
+seed = 1
+duration_frames = 160
+boot_timeout_frames = 40000
+
+# R03: backdash natural de Ash (actionID 35, anim [39,40,41]) con doble
+# pulsacion de "atras" (izquierda) como en jump-dash-neutral.toml: dos pulsos
+# de 2 frames separados por un frame neutro. Sin forzar la accion.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["kim", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 84
+frames = 2
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 87
+frames = 2
+buttons = ["left"]
+
+[[captures]]
+at = 83
+label = "before"
+
+[[captures]]
+at = 85
+label = "tap1"
+
+[[captures]]
+at = 89
+label = "tap2"
+
+[[captures]]
+at = 93
+label = "t4"
+
+[[captures]]
+at = 99
+label = "t10"
+
+[[captures]]
+at = 109
+label = "t20"

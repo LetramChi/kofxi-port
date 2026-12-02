@@ -1,0 +1,38 @@
+version = 1
+seed = 1
+duration_frames = 300
+boot_timeout_frames = 12000
+
+# Variante de f4-teams-tag-ko.toml: la salud se deja en 1 en el frame 60 para
+# que el golpe del frame 75 sea el que la cruce a 0 (el disparador medido es el
+# golpe que deja la salud a 0, no un golpe posterior con la salud ya en 0).
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[health]]
+player = 2
+at = 60
+value = 1
+
+[[actions]]
+player = 1
+at = 10
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 75
+frames = 8
+buttons = ["hp"]
+
+[[captures]]
+at = 95
+label = "p2-ko-hit"

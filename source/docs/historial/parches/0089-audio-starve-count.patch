@@ -1,0 +1,51 @@
+diff --git a/audio/include/dream/audio/sink.h b/audio/include/dream/audio/sink.h
+--- a/audio/include/dream/audio/sink.h
++++ b/audio/include/dream/audio/sink.h
+@@ -49,6 +49,10 @@
+     unsigned high_water = 8192;
+ 
+     std::uint64_t pushed = 0, dropped = 0, blocks = 0;
++    // Veces que el dispositivo se quedo sin muestras antes del siguiente bloque (corte audible),
++    // y la cola mas baja vista despues de arrancar (cuanto margen quedo).
++    std::uint64_t starved = 0;
++    unsigned min_queued = ~0u;
+     const std::string& error() const noexcept { return error_; }
+ 
+ private:
+diff --git a/audio/src/sdl_sink.cpp b/audio/src/sdl_sink.cpp
+--- a/audio/src/sdl_sink.cpp
++++ b/audio/src/sdl_sink.cpp
+@@ -66,11 +66,18 @@
+     // The guest is ahead of the device: throw this block away rather than let the delay between
+     // what is on screen and what is heard grow without limit. Dropping is audible once, whereas a
+     // queue that only grows is audible for the rest of the run.
+-    if (queued_samples() > high_water) {
++    const unsigned queued = queued_samples();
++    if (queued > high_water) {
+         dropped += kBlockFrames;
+         block_.clear();
+         return;
+     }
++    // Pasado el arranque (unos 2 s de bloques), una cola vacia significa que el dispositivo
++    // termino de tocar todo y quedo en silencio hasta este bloque.
++    if (blocks > 172) {
++        if (queued == 0) ++starved;
++        if (queued < min_queued) min_queued = queued;
++    }
+     flush();
+     // Diagnostic only: shows whether the queue drifts upwards (the guest producing faster than the
+     // device consumes) or oscillates around the watermark. Not an acceptance mechanism.
+diff --git a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -3010,6 +3010,10 @@
+                     static_cast<unsigned long long>(sink.pushed),
+                     static_cast<unsigned long long>(sink.blocks),
+                     static_cast<unsigned long long>(sink.dropped), sink.queued_samples());
++        std::printf("audio cortes: %llu veces sin muestras, cola minima %u muestras (%.1f ms)\n",
++                    static_cast<unsigned long long>(sink.starved),
++                    sink.min_queued == ~0u ? 0u : sink.min_queued,
++                    sink.min_queued == ~0u ? 0.0 : sink.min_queued * 1000.0 / 44100.0);
+     }
+ #endif
+     if (hash_file) {

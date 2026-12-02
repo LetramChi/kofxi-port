@@ -1,0 +1,32 @@
+--- a/runtime/src/holly/g2dma.cpp	2026-10-11 06:18:30.612138669 +0000
++++ b/runtime/src/holly/g2dma.cpp	2026-10-11 06:18:30.749192120 +0000
+@@ -1,6 +1,9 @@
+ // G2 bus DMA; see g2dma.h.
+ #include "dream/runtime/holly/g2dma.h"
+ 
++#include <cstdio>
++#include <cstdlib>
++
+ namespace dream::holly {
+ 
+ namespace {
+@@ -70,6 +73,19 @@
+     }
+     if (r[kDir / 4] == 1u)
+         std::swap(src, dst);
++    // Development trace: KOFXI_G2DMA_TRACE logs every transfer with the resolved source,
++    // destination and length, plus the source bytes for short ones. This is the authoritative
++    // place to see where a packet lands: the copy below *is* the transfer, so the destination is
++    // the bus address the bytes really reach (AICA RAM for the sound channel).
++    if (std::getenv("KOFXI_G2DMA_TRACE")) {
++        std::fprintf(stderr, "g2dma ch=%u src=%08x dst=%08x len=%u\n", ch, src, dst, len);
++        if (len <= 64u) {
++            std::fprintf(stderr, "g2dma ch=%u bytes=", ch);
++            for (std::uint32_t i = 0; i < len; ++i)
++                std::fprintf(stderr, "%02x", memory_.read8(src + i));
++            std::fprintf(stderr, "\n");
++        }
++    }
+     for (std::uint32_t i = 0; i < len; i += 4) memory_.write32(dst + i, memory_.read32(src + i));
+     ++transfers;
+     bytes += len;

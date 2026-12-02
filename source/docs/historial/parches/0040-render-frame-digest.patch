@@ -1,0 +1,47 @@
+--- a/render/src/vk/offscreen.cpp
++++ b/render/src/vk/offscreen.cpp
+@@ -2,8 +2,36 @@
+ #include "dream/render/vk/offscreen.h"
+ 
+ #include <chrono>
++#include <algorithm>
++#include <cstdio>
++#include <cstdlib>
+ 
+ namespace dream::render::vk {
++namespace {
++struct FrameDigestLog {
++    FILE* file = nullptr;
++    FrameDigestLog() {
++        if (const char* path = std::getenv("DREAM_RENDER_DIGEST")) {
++            file = std::fopen(path, "wb");
++            if (!file) std::fprintf(stderr, "render digest: cannot open output\n");
++        }
++    }
++    ~FrameDigestLog() { if (file) std::fclose(file); }
++};
++void record_frame_digest(const std::uint32_t* pixels, std::uint64_t frame,
++                         std::uint32_t width, std::uint32_t height) {
++    static FrameDigestLog log;
++    if (!log.file) return;
++    std::uint64_t hash = 14695981039346656037ull;
++    for (std::size_t i = 0; i < static_cast<std::size_t>(width) * height; ++i) {
++        hash ^= pixels[i];
++        hash *= 1099511628211ull;
++    }
++    std::fprintf(log.file, "%llu,%u,%u,%016llx\n",
++                 static_cast<unsigned long long>(frame), width, height,
++                 static_cast<unsigned long long>(hash));
++}
++} // namespace
+ 
+ Offscreen::~Offscreen() {
+     destroy();
+@@ -223,6 +250,7 @@
+     }
+     have_pixels_ = true;
+     ++frames;
++    record_frame_digest(pixels(), frames, extent_.width, extent_.height);
+     return true;
+ }
+ 

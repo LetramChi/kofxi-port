@@ -1,0 +1,42 @@
+version = 1
+seed = 1
+duration_frames = 3000
+boot_timeout_frames = 12000
+
+# Lote de equipos: Saving Shift. P2 camina y golpea a P1 en el 2400 (P1 quieto, conecta) y P1 pulsa
+# AC (a+b) en el 2420, durante el hitstun: es el frame medido en el que la secuencia es 305 -> 74 -> 71
+# -> 87 (Saving Shift) y el control pasa al companero. El skill bar (0x8C27CBE0) esta lleno de forma
+# natural: satura en 224 (dos stocks) en el frame 2127. La pulsacion del 2700 dice quien quedo.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 2420
+frames = 3
+buttons = ["lp", "hp"]
+
+[[actions]]
+player = 2
+at = 2340
+frames = 44
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 2400
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 2700
+frames = 3
+buttons = ["lp"]

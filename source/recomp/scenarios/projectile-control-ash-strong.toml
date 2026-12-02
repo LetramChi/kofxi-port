@@ -1,0 +1,45 @@
+# Game C is Dreamcast B (scenario button b).
+version = 1
+seed = 1
+duration_frames = 180
+boot_timeout_frames = 12000
+[p1]
+team = ["ash", "shen-woo", "oswald"]
+order = "ABC"
+leader = 1
+[p2]
+team = ["iori", "kyo", "terry"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 0
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 70
+frames = 3
+buttons = ["right", "hp"]
+
+[[captures]]
+at = 85
+label = "strong-contact-85"
+
+[[captures]]
+at = 90
+label = "strong-contact-90"
+
+[[captures]]
+at = 95
+label = "strong-contact-95"
+
+[[captures]]
+at = 100
+label = "strong-contact-100"
+
+[[captures]]
+at = 110
+label = "strong-contact-110"

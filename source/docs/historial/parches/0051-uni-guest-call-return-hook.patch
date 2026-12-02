@@ -1,0 +1,35 @@
+--- a/runtime/include/dream/runtime/sh4/abi.h
++++ b/runtime/include/dream/runtime/sh4/abi.h
+@@ -67,6 +67,9 @@
+ // una rama por llamada. Se engancha desde un dispositivo (por ejemplo la sonda UNI) para atribuir
+ // quien llama a un cuerpo concreto, con el PC llamante y los registros.
+ inline std::function<void(Ctx&, ::dream::Memory&, std::uint32_t)> guest_call_hook;
++// Observer opt-in del estado guest despues del retorno de un callee.
++inline std::function<void(Ctx&, ::dream::Memory&, std::uint32_t, std::uint32_t, std::uint32_t)>
++    guest_call_return_hook;
+ void call_guest_indirect(Ctx& c, ::dream::Memory& m, std::uint32_t target);
+
+ // Non-local returns (docs/emitter-design.md, "Non-local returns"). Emitted code calls
+--- a/runtime/src/sh4/abi_bare.cpp
++++ b/runtime/src/sh4/abi_bare.cpp
+@@ -158,16 +158,20 @@
+
+ void call_guest_direct(Ctx& c, ::dream::Memory& m, std::uint32_t target, GuestFn translated) {
+     if (guest_call_hook) guest_call_hook(c, m, target);
++    const std::uint32_t caller = c.pc, return_pc = c.pr;
+     GuestCallFrame frame(c);
+     call_direct(c, m, target, translated);
+     frame.finish(c, m);
++    if (guest_call_return_hook) guest_call_return_hook(c, m, target, caller, return_pc);
+ }
+
+ void call_guest_indirect(Ctx& c, ::dream::Memory& m, std::uint32_t target) {
+     if (guest_call_hook) guest_call_hook(c, m, target);
++    const std::uint32_t caller = c.pc, return_pc = c.pr;
+     GuestCallFrame frame(c);
+     call_indirect(c, m, target);
+     frame.finish(c, m);
++    if (guest_call_return_hook) guest_call_return_hook(c, m, target, caller, return_pc);
+ }
+
+ namespace {

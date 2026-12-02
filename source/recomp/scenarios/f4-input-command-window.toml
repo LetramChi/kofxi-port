@@ -1,0 +1,123 @@
+version = 1
+seed = 1
+duration_frames = 1100
+boot_timeout_frames = 12000
+
+# F4 input de combate: ventana de retencion de un movimiento de comando. El proyectil de Ash
+# es cargado: `down+left` (atras) durante H frames y despues `right`+`a`. Aqui H = 70 (el valor
+# con el que el escenario de control del proyectil si conecta) y se barre la separacion G entre
+# soltar el cargado y pulsar `right`+`a`: G = 0,1,2,3,4,6,8,12. El intento que entra en una accion
+# distinta de la pulsacion normal (accion 89) cae dentro de la ventana de retencion del cargado.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+# intento con separacion de 0 frames tras soltar el cargado
+[[actions]]
+player = 1
+at = 40
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 110
+frames = 3
+buttons = ["right", "lp"]
+
+# intento con separacion de 1 frames tras soltar el cargado
+[[actions]]
+player = 1
+at = 170
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 241
+frames = 3
+buttons = ["right", "lp"]
+
+# intento con separacion de 2 frames tras soltar el cargado
+[[actions]]
+player = 1
+at = 300
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 372
+frames = 3
+buttons = ["right", "lp"]
+
+# intento con separacion de 3 frames tras soltar el cargado
+[[actions]]
+player = 1
+at = 430
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 503
+frames = 3
+buttons = ["right", "lp"]
+
+# intento con separacion de 4 frames tras soltar el cargado
+[[actions]]
+player = 1
+at = 560
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 634
+frames = 3
+buttons = ["right", "lp"]
+
+# intento con separacion de 6 frames tras soltar el cargado
+[[actions]]
+player = 1
+at = 690
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 766
+frames = 3
+buttons = ["right", "lp"]
+
+# intento con separacion de 8 frames tras soltar el cargado
+[[actions]]
+player = 1
+at = 820
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 898
+frames = 3
+buttons = ["right", "lp"]
+
+# intento con separacion de 12 frames tras soltar el cargado
+[[actions]]
+player = 1
+at = 950
+frames = 70
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 1032
+frames = 3
+buttons = ["right", "lp"]

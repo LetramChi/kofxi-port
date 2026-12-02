@@ -1,0 +1,25 @@
+Read-only opt-in observer after SQ translation and before delivery. No observer by default.
+
+--- a/runtime/include/dream/runtime/mem/dc_memory.h
++++ b/runtime/include/dream/runtime/mem/dc_memory.h
+@@ -112,6 +112,9 @@
+     // Opt-in observer for device (MMIO) writes, called before the device sees them: guest address,
+     // value and size. Used to find which code uploads the PVR palette (0xA05F9000).
+     std::function<void(std::uint32_t addr, std::uint32_t value, unsigned size)> on_mmio_write;
++    // Diagnostic only: translated SQ destination and the eight words about to be delivered.
++    std::function<void(std::uint32_t addr, std::uint32_t dest,
++                       const std::uint32_t* words)> on_sq_flush;
+     // Development write watch: stores that touch [watch_lo, watch_hi) call on_watch_write with
+     // the guest address and value (the launcher's DREAM_WATCH_WRITE).
+     std::uint32_t watch_lo = 1, watch_hi = 0;
+--- a/runtime/src/mem/dc_memory.cpp
++++ b/runtime/src/mem/dc_memory.cpp
+@@ -462,6 +462,8 @@
+         }
+     }
+     const std::uint32_t* words = sq_[n];
++    if (on_sq_flush)
++        on_sq_flush(a, dest, words);
+     const Target t = resolve(dest, 4, true);
+     if (t.kind == Target::kBytes) {
+         if (journaling)

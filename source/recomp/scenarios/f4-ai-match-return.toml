@@ -1,0 +1,58 @@
+version = 1
+seed = 1
+duration_frames = 2400
+boot_timeout_frames = 12000
+
+# F5: la vuelta al arranque tras cerrarse el combate por tiempo.
+#
+# Medido (19 oct 2026): con el reloj real agotado, el combate se cierra (pelea 433)
+# y en la pelea 724 la escena pasa a 328193 = (5<<16)|0x0201. La captura visual
+# (`docs/research/images/obs01-2026-10-19/0201-atract-logo-vs.png`) muestra que
+# 0x0201 es la cabecera de atractivo (logo KOF XI + (c) SNK PLAYMORE), NO Player
+# Select: con las pulsaciones tras la pelea la cadena sigue 0x0201 -> 0x0300
+# (`INSERT COIN(S)`) -> 0x0301 (seleccion), el mismo arranque que el boot. La
+# etiqueta previa "Player Select" era erronea. Detalle:
+# docs/research/runtime/obs01-pantallas-pendientes-2026-10-19.md
+#
+# Observables: `scene` y `clock_real` por frame, y el `point` de cada lado.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[clock]]
+at = 60
+value = 0
+
+[[actions]]
+player = 1
+at = 730
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 820
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 910
+frames = 4
+buttons = ["start"]
+
+[[actions]]
+player = 1
+at = 1200
+frames = 4
+buttons = ["lp"]
+
+[[captures]]
+at = 900
+label = "atractivo-tras-combate"

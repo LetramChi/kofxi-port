@@ -1,0 +1,46 @@
+version = 1
+seed = 1
+duration_frames = 220
+boot_timeout_frames = 12000
+
+# Pareja de control del Quick Shift: guion identico (P1 camina y golpea con b en el 75, que
+# conecta) pero el cambio (x+y) llega en el 130, ya sin impacto, y la pulsacion de a que revela
+# quien controla va en el 190. Comparar las dos corridas separa "el cambio durante el propio
+# golpe" (Quick Shift) de "el cambio en neutro".
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 10
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 75
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 130
+frames = 3
+buttons = ["lk", "hk"]
+
+[[actions]]
+player = 1
+at = 190
+frames = 3
+buttons = ["lp"]
+
+[[captures]]
+at = 90
+label = "tag-after-hit-impact"

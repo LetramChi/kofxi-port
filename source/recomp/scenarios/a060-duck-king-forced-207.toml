@@ -1,0 +1,45 @@
+version = 1
+seed = 1
+duration_frames = 500
+boot_timeout_frames = 40000
+
+# Diferencial sintetico de la A060. La accion 207 de Duck King no se alcanza
+# con los comandos probados (QCF/QCB/DP, supers, tag), asi que se fuerza la
+# peticion de accion (+0xF4) del P1. La direccion del objeto es la de P1 en
+# versus (0x8C19711C + 0xF4); el harness la mantiene fija para este equipo.
+[p1]
+team = ["duck-king", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["kula", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[[resource_controls]]
+player = 1
+at = 150
+first = 207
+second = 0
+address = 0x8C197210
+
+[[captures]]
+at = 140
+label = "before"
+
+[[captures]]
+at = 160
+label = "after-a"
+
+[[captures]]
+at = 200
+label = "after-b"
+
+[[captures]]
+at = 300
+label = "after-c"
+
+[[captures]]
+at = 450
+label = "end"

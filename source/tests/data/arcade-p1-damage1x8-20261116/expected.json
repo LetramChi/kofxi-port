@@ -1,0 +1,261 @@
+{
+  "schema_version": 1,
+  "scope": {
+    "session": "win-p1-full-20261116T220300-78adfc",
+    "capture_frames": 3276,
+    "coverage": "Arcade boot through P2 KO, result scene and start of the next bout; not a full Arcade run.",
+    "source": "Manual Windows windowed recording with KOFXI_CHEATS=damage1x8,cpustop; capture is a host-assisted training run, not retail gameplay equivalence.",
+    "hash_sampling": "Original capture hashes sampled every frame; expected checkpoints retained every 600 frames plus final captured frame.",
+    "not_acceptance": "Bounded Windows regression evidence only; host damage boost is opt-in and P1 cross-platform acceptance remains open."
+  },
+  "provenance": {
+    "recorded_environment": {
+      "KOFXI_CHEATS": "damage1x8,cpustop"
+    },
+    "host_damage_boost": {
+      "enabled": true,
+      "token": "damage1x8",
+      "multiplier": 8,
+      "target": "P2 active fighter health",
+      "timing": "after each guest frame",
+      "retail_damage_formula_changed": false
+    },
+    "other_enabled_flag": "cpustop"
+  },
+  "scene_chain": [
+    {
+      "frame": 0,
+      "scene": "0x00000000"
+    },
+    {
+      "frame": 43,
+      "scene": "0x00000007"
+    },
+    {
+      "frame": 48,
+      "scene": "0x00070201"
+    },
+    {
+      "frame": 166,
+      "scene": "0x02010300"
+    },
+    {
+      "frame": 238,
+      "scene": "0x03000301"
+    },
+    {
+      "frame": 507,
+      "scene": "0x03010302"
+    },
+    {
+      "frame": 1057,
+      "scene": "0x03020303"
+    },
+    {
+      "frame": 2809,
+      "scene": "0x03030308"
+    },
+    {
+      "frame": 3064,
+      "scene": "0x03080302"
+    }
+  ],
+  "anchors": [
+    {
+      "name": "credit_accepted",
+      "status": "observed",
+      "frame": 5,
+      "checks": [
+        {
+          "path": "credits.source.0",
+          "equals": 1,
+          "previous_equals": 0
+        }
+      ]
+    },
+    {
+      "name": "selection_roster_visible",
+      "status": "observed",
+      "frame": 507,
+      "checks": [
+        {
+          "path": "scene",
+          "equals": 50397954
+        },
+        {
+          "path": "teams.0.chars.0.char_id",
+          "equals": 25
+        },
+        {
+          "path": "teams.1.chars.0.char_id",
+          "equals": 3
+        }
+      ]
+    },
+    {
+      "name": "order_complete",
+      "status": "observed",
+      "frame": 1057,
+      "checks": [
+        {
+          "path": "scene",
+          "equals": 50463491
+        },
+        {
+          "path": "teams.0.order",
+          "equals": [
+            2,
+            0,
+            1
+          ]
+        },
+        {
+          "path": "teams.1.order",
+          "equals": [
+            1,
+            0,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "name": "actors_created",
+      "status": "observed",
+      "frame": 1659,
+      "checks": [
+        {
+          "path": "scene",
+          "equals": 50463491
+        },
+        {
+          "path": "actors",
+          "length_equals": 6
+        },
+        {
+          "path": "fighters.0.char_id",
+          "equals": 1
+        }
+      ]
+    },
+    {
+      "name": "control_enabled",
+      "status": "observed",
+      "frame": 1770,
+      "checks": [
+        {
+          "path": "input_p1",
+          "equals": 128
+        },
+        {
+          "path": "fighters.0.action",
+          "equals": 30
+        },
+        {
+          "path": "fighters.0.x",
+          "equals": 660,
+          "previous_equals": 647
+        }
+      ]
+    },
+    {
+      "name": "ko_events",
+      "status": "observed",
+      "frame": 1840,
+      "checks": [
+        {
+          "path": "scene",
+          "equals": 50463491
+        },
+        {
+          "path": "teams.1.point",
+          "equals": 1
+        },
+        {
+          "path": "teams.1.chars.1.health",
+          "equals": 0
+        }
+      ]
+    },
+    {
+      "name": "result",
+      "status": "observed",
+      "frame": 2809,
+      "checks": [
+        {
+          "path": "scene",
+          "equals": 50529032
+        },
+        {
+          "path": "teams.1.chars.1.health",
+          "equals": 65535
+        }
+      ]
+    }
+  ],
+  "state_hashes": [
+    {
+      "frame": 0,
+      "hashes": {
+        "ram": "5fa5159af9c7ca1f",
+        "vram": "637a2df54e222325",
+        "cpu": "9a8566b774e2d987",
+        "aram": "7ab6a128b6a22325"
+      }
+    },
+    {
+      "frame": 600,
+      "hashes": {
+        "ram": "8c9dcaf5b30bba7d",
+        "vram": "70cfb31dd5ec5bf7",
+        "cpu": "cd14da356588f0e1",
+        "aram": "33a7292025ca2b6a"
+      }
+    },
+    {
+      "frame": 1200,
+      "hashes": {
+        "ram": "182f708e7256105c",
+        "vram": "42b3af498c37a8cc",
+        "cpu": "d5549e4c47130b6b",
+        "aram": "293a2fe36c72bd01"
+      }
+    },
+    {
+      "frame": 1800,
+      "hashes": {
+        "ram": "f164ff6c93149424",
+        "vram": "c8abe871cab55af0",
+        "cpu": "95df7bb60975c9b4",
+        "aram": "4244a68b7920ea1a"
+      }
+    },
+    {
+      "frame": 2400,
+      "hashes": {
+        "ram": "93cda466611864aa",
+        "vram": "721c3c4566191f91",
+        "cpu": "84e67ecc72b0523f",
+        "aram": "68be01e51fea77ca"
+      }
+    },
+    {
+      "frame": 3000,
+      "hashes": {
+        "ram": "9841367205e555ce",
+        "vram": "84adc07ad08e84b8",
+        "cpu": "841e550416923803",
+        "aram": "51bda288c10fce69"
+      }
+    },
+    {
+      "frame": 3275,
+      "hashes": {
+        "ram": "68e7b9bb93c919c9",
+        "vram": "2c15c71bc5cc4e7d",
+        "cpu": "62162871120ee095",
+        "aram": "ce95f2d199c1ccdc"
+      }
+    }
+  ]
+}

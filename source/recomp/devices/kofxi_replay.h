@@ -1,0 +1,122 @@
+#pragma once
+// Repeticiones de peleas (fase 11), sin red y en red.
+//
+// Cada pelea se graba sola en replays/: el estado del juego al empezar la pelea (estado portatil,
+// comprimido), los botones de los dos jugadores y una huella de la memoria por cuadro para comprobar
+// al reproducir que todo va igual.
+//   - Sin red los botones se graban en cada vblank, donde el host los entrega al juego.
+//   - En red se usan las entradas confirmadas de GekkoNet por cuadro del juego (las mismas que
+//     aplico la sesion) y sus huellas, que ya quedaron corregidas por los rollbacks.
+// Al reproducir se guarda la partida en curso, se carga la pelea y al terminar se vuelve al mismo
+// punto. Mientras tanto no se escribe nada en la memoria de la placa del jugador.
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace dream { class System; }
+
+struct KofxiReplayEntry {
+    std::string path;
+    std::string when;   // "30/11 11:20"
+    std::string kind;   // "NET", "VS" o "CPU"
+    std::string p1, p2;
+    std::string team1, team2;
+    std::string version;
+    std::uint32_t frames = 0;
+};
+
+struct KofxiReplayStatus {
+    bool playing = false;  // tambien mientras espera empezar o volver
+    bool paused = false;
+    bool skipping = false;
+    bool desync = false;
+    unsigned speed = 1;
+    std::uint32_t frame = 0, frames = 0;  // cuadros del juego (60 por segundo)
+    std::uint32_t desync_frame = 0;
+    std::string kind, p1, p2;
+    // Ultimos cambios de botones de cada lado (bits activos en 1) y cuantos cuadros duro cada uno.
+    std::vector<std::pair<std::uint16_t, std::uint32_t>> history[2];
+    // Mensaje para mostrar unos segundos (error al empezar, grabacion descartada...), con su numero.
+    std::string message;
+    std::uint32_t message_id = 0;
+    // Verificacion (--verificar-replays): cuantas hay, cual va y cuantas se separaron.
+    std::uint32_t verify_total = 0, verify_index = 0, verify_bad = 0;
+};
+
+// Configuracion (boot_main): carpeta, version y si se graba.
+void kofxi_replay_configure(const std::string& dir, const std::string& version, bool record);
+// SAVE REPLAYS del menu: apagado no graba nada (sin red ni en red). Se puede llamar desde la ventana.
+void kofxi_replay_set_record(bool on);
+// Espera a que terminen de escribirse las repeticiones pendientes (al salir), hasta `ms`.
+void kofxi_replay_shutdown(int ms);
+
+// Verificacion (9.9b): reproduce todas las .kxr de `dir` (vacio: la carpeta configurada) a toda
+// velocidad, sin grabar, y escribe logs/verificacion-replays.txt. Empieza en el proximo punto de cuadro.
+bool kofxi_replay_verify_start(const std::string& dir);
+void kofxi_replay_verify_abort();  // termina ya (las que faltan quedan sin verificar)
+bool kofxi_replay_verifying();
+// true cuando termino; exit_code 0 si todas son iguales, 1 si alguna se separa o no se pudo verificar.
+bool kofxi_replay_verify_finished(int& exit_code);
+
+// Punto de cuadro real sin red (kofxi_idle): graba, o empieza/sigue/termina una reproduccion.
+// Puede no volver (carga un estado y salta al punto de cuadro).
+void kofxi_replay_frame_point(dream::System& sys);
+
+// Vblank sin red (boot_main), en los mismos lugares donde el host entrega los botones al juego:
+// primero P2 (antes del maple) y despues P1. Graba, o los reemplaza por los de la repeticion.
+void kofxi_replay_vblank_p2(std::uint64_t vblank, std::uint16_t& buttons);
+void kofxi_replay_vblank_p1(std::uint64_t vblank, std::uint16_t& buttons);
+
+// Red (kofxi_net, solo en cuadros reales, nunca al re-simular).
+void kofxi_replay_net_begin(dream::System& sys, int frame, std::uint32_t trace_at_start, unsigned my_side,
+                            const std::string& name_p1, const std::string& name_p2);
+void kofxi_replay_net_end(int frame);
+// Pelea terminada (o sesion cortada) esperando a que se confirmen sus cuadros: [from, to].
+bool kofxi_replay_net_pending(int& from, int& to);
+// Entradas confirmadas (p1 | p2 << 16) y huellas desde `from` hasta `to`.
+// start_trace: rastro confirmado del cuadro anterior al inicio (= el estado guardado al empezar).
+void kofxi_replay_net_finish(const std::vector<std::uint32_t>& inputs, const std::vector<std::uint32_t>& traces,
+                             std::uint32_t start_trace = 0);
+// Fin de la sesion: la pelea en curso termina en `last_frame`.
+void kofxi_replay_net_session_end(int last_frame);
+
+// Lista para el menu (mas nuevas primero).
+std::vector<KofxiReplayEntry> kofxi_replay_list();
+// Pide reproducir un archivo; empieza en el proximo cuadro del juego. false + motivo si no se puede.
+bool kofxi_replay_play(const std::string& path, std::string& error);
+void kofxi_replay_stop();
+void kofxi_replay_toggle_pause();
+void kofxi_replay_step();
+void kofxi_replay_change_speed(int delta);
+void kofxi_replay_skip_round();
+
+bool kofxi_replay_playing();
+// En el vblank: true mientras este en pausa (sin un paso pendiente).
+bool kofxi_replay_hold_vblank();
+// 0 = sin freno (saltando al round siguiente), si no x1, x2 o x4.
+unsigned kofxi_replay_speed_now();
+// Presentar este vblank (a x2/x4 se presenta uno de cada 2/4; saltando, ninguno).
+bool kofxi_replay_should_present(std::uint64_t vblank);
+bool kofxi_replay_quiet();
+KofxiReplayStatus kofxi_replay_status();
+
+// La memoria de la placa se escribe al disco con la del jugador, nunca con la de una repeticion.
+bool kofxi_replay_flash_suspended();
+// Copia de la memoria del sistema (console.bin) tomada al empezar a reproducir; vacia si no hay.
+const std::vector<std::uint8_t>& kofxi_replay_flash_backup();
+
+// Huella de 1/16 de la memoria principal: la misma de la red (kofxi_net, trace_put).
+std::uint32_t kofxi_replay_ram_hash(const unsigned char* ram, std::int64_t frame, unsigned set);
+
+// Formato (expuesto para las pruebas).
+struct KofxiReplayFile {
+    std::uint8_t kind = 0;  // 0 sin red, 1 en red
+    std::vector<std::pair<std::string, std::string>> meta;
+    std::vector<std::uint8_t> state;
+    std::vector<std::uint8_t> snap, cheats;  // estructuras crudas (KofxiInputSnap, CheatRuntime)
+    std::uint64_t vbase = 0;
+    std::int64_t f0 = 0;
+    std::vector<std::uint32_t> inputs, hashes;
+};
+bool kofxi_replay_write_file(const std::string& path, const KofxiReplayFile& f, std::string& error);
+bool kofxi_replay_read_file(const std::string& path, KofxiReplayFile& f, bool header_only, std::string& error);

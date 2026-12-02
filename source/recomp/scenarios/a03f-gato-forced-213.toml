@@ -1,0 +1,41 @@
+version = 1
+seed = 1
+duration_frames = 500
+boot_timeout_frames = 40000
+
+[p1]
+team = ["gato", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["kula", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[[resource_controls]]
+player = 1
+at = 150
+first = 213
+second = 0
+address = 0x8C197210
+
+[[captures]]
+at = 140
+label = "before"
+
+[[captures]]
+at = 160
+label = "after-a"
+
+[[captures]]
+at = 200
+label = "after-b"
+
+[[captures]]
+at = 300
+label = "after-c"
+
+[[captures]]
+at = 450
+label = "end"

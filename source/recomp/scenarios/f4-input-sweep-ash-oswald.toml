@@ -1,0 +1,265 @@
+version = 1
+seed = 1
+duration_frames = 300
+boot_timeout_frames = 12000
+
+# Lote de input de combate: barrido de botones y de combinaciones direccion+boton, en los dos
+# jugadores y desfasados, para recorrer la cadena de comparaciones por boton de 0x8C080034 y
+# los bloques de decodificacion de 0x8C080842. Muestreo, no la matriz completa de prioridades.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 8
+frames = 6
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 12
+frames = 6
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 20
+frames = 6
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 24
+frames = 6
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 32
+frames = 6
+buttons = ["blowback"]
+
+[[actions]]
+player = 2
+at = 36
+frames = 6
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 44
+frames = 6
+buttons = ["lk"]
+
+[[actions]]
+player = 2
+at = 48
+frames = 6
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 56
+frames = 6
+buttons = ["hk"]
+
+[[actions]]
+player = 2
+at = 60
+frames = 6
+buttons = ["hk"]
+
+[[actions]]
+player = 1
+at = 68
+frames = 6
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 72
+frames = 6
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 80
+frames = 6
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 84
+frames = 6
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 92
+frames = 6
+buttons = ["up"]
+
+[[actions]]
+player = 2
+at = 96
+frames = 6
+buttons = ["up"]
+
+[[actions]]
+player = 1
+at = 104
+frames = 6
+buttons = ["down"]
+
+[[actions]]
+player = 2
+at = 108
+frames = 6
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 116
+frames = 6
+buttons = ["start"]
+
+[[actions]]
+player = 2
+at = 120
+frames = 6
+buttons = ["start"]
+
+[[actions]]
+player = 1
+at = 128
+frames = 6
+buttons = ["left", "lp"]
+
+[[actions]]
+player = 2
+at = 132
+frames = 6
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 1
+at = 140
+frames = 6
+buttons = ["left", "hp"]
+
+[[actions]]
+player = 2
+at = 144
+frames = 6
+buttons = ["right", "hp"]
+
+[[actions]]
+player = 1
+at = 152
+frames = 6
+buttons = ["left", "blowback"]
+
+[[actions]]
+player = 2
+at = 156
+frames = 6
+buttons = ["right", "blowback"]
+
+[[actions]]
+player = 1
+at = 164
+frames = 6
+buttons = ["left", "lk"]
+
+[[actions]]
+player = 2
+at = 168
+frames = 6
+buttons = ["right", "lk"]
+
+[[actions]]
+player = 1
+at = 176
+frames = 6
+buttons = ["left", "hk"]
+
+[[actions]]
+player = 2
+at = 180
+frames = 6
+buttons = ["right", "hk"]
+
+[[actions]]
+player = 1
+at = 188
+frames = 6
+buttons = ["right", "lp"]
+
+[[actions]]
+player = 2
+at = 192
+frames = 6
+buttons = ["left", "lp"]
+
+[[actions]]
+player = 1
+at = 200
+frames = 6
+buttons = ["right", "hp"]
+
+[[actions]]
+player = 2
+at = 204
+frames = 6
+buttons = ["left", "hp"]
+
+[[actions]]
+player = 1
+at = 212
+frames = 6
+buttons = ["right", "blowback"]
+
+[[actions]]
+player = 2
+at = 216
+frames = 6
+buttons = ["left", "blowback"]
+
+[[actions]]
+player = 1
+at = 224
+frames = 6
+buttons = ["right", "lk"]
+
+[[actions]]
+player = 2
+at = 228
+frames = 6
+buttons = ["left", "lk"]
+
+[[actions]]
+player = 1
+at = 236
+frames = 6
+buttons = ["right", "hk"]
+
+[[actions]]
+player = 2
+at = 240
+frames = 6
+buttons = ["left", "hk"]
+
+[[captures]]
+at = 60
+label = "input-sweep-a"
+
+[[captures]]
+at = 240
+label = "input-sweep-b"

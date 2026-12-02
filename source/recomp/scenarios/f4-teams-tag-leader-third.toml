@@ -1,0 +1,37 @@
+version = 1
+seed = 1
+duration_frames = 200
+boot_timeout_frames = 12000
+
+# Lote de equipos: la regla del lider. Mismo guion que f4-teams-tag-order-abc (cambio en el
+# frame 20 y pulsaciones que revelan quien controla en el 100 y el 160) pero con el lider en el
+# TERCER puesto del equipo. Si la regla del cambio es "entra el tercer miembro", esta corrida
+# debe meter al mismo tercero que la corrida con el lider primero; si el lider cambia el destino
+# del cambio, aqui se ve.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 3
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 20
+frames = 3
+buttons = ["lk", "hk"]
+
+[[actions]]
+player = 1
+at = 100
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 160
+frames = 3
+buttons = ["hp"]

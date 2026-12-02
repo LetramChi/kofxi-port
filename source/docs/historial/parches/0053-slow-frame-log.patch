@@ -1,0 +1,171 @@
+diff -ruN a/render/include/dream/render/vk/texture_cache.h b/render/include/dream/render/vk/texture_cache.h
+--- a/render/include/dream/render/vk/texture_cache.h	2026-11-05 13:42:41
++++ b/render/include/dream/render/vk/texture_cache.h	2026-11-05 13:42:41
+@@ -11,6 +11,7 @@
+ #include <cstdint>
+ #include <string>
+ #include <unordered_map>
++#include <unordered_set>
+ #include <vector>
+ 
+ #include "dream/render/texture.h"
+@@ -70,6 +71,9 @@
+ 
+     std::size_t size() const noexcept { return entries_.size(); }
+     std::uint32_t decoded = 0, failed = 0, hits = 0;
++    // Diagnostic key history: repeated decoding can follow valid source writes or eviction.
++    // Counts alone do not establish a cache bug, source identity or the cost of decoding.
++    std::uint32_t new_decodes = 0, redecodes = 0;
+     std::uint32_t resource_allocations = 0, reused_uploads = 0;
+     std::uint32_t recycled_keys = 0, budget_evictions = 0;
+     // Soft device-image budget: required clean/current-frame entries are never
+@@ -109,6 +113,7 @@
+     VkDescriptorSetLayout layout_ = VK_NULL_HANDLE;
+     VkDescriptorPool pool_ = VK_NULL_HANDLE;
+     std::unordered_map<std::uint64_t, Entry> entries_;
++    std::unordered_set<std::uint64_t> seen_;
+     std::unordered_map<std::uint32_t, VkSampler> samplers_;
+     Entry fallback_{};
+     const std::uint8_t* vram_ = nullptr;
+diff -ruN a/render/src/vk/texture_cache.cpp b/render/src/vk/texture_cache.cpp
+--- a/render/src/vk/texture_cache.cpp	2026-11-05 13:42:41
++++ b/render/src/vk/texture_cache.cpp	2026-11-05 13:42:41
+@@ -396,6 +396,7 @@
+             }
+             e.dirty = false;
+             ++decoded;
++            ++redecodes;
+             ++reused_uploads;
+         } else {
+             ++hits;
+@@ -421,6 +422,7 @@
+         entries_.emplace(key, std::move(e));  // remember the failure so it is not retried per frame
+         return VK_NULL_HANDLE;
+     }
++    const bool seen_before = !seen_.insert(key).second;
+     std::vector<std::uint32_t> pixels;
+     if (!decode_texture(e.info, vram_, vram_size_, palette_, pixels)) {
+         ++failed;
+@@ -458,6 +460,7 @@
+     vkUpdateDescriptorSets(ctx_->device(), 1, &write, 0, nullptr);
+ 
+     ++decoded;
++    if (seen_before) ++redecodes; else ++new_decodes;
+     VkDescriptorSet set = e.set;
+     entries_.emplace(key, std::move(e));
+     return set;
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-05 13:26:11
++++ b/runtime/boot/boot_main.cpp	2026-11-05 13:44:13
+@@ -218,13 +218,18 @@
+         unsigned stage;
+         std::chrono::steady_clock::time_point started{};
+         PresentStageTiming(Live& live, unsigned index) : owner(live), stage(index) {
+-            if (owner.profile_present) started = std::chrono::steady_clock::now();
++            if (owner.profile_present || owner.slow_log)
++                started = std::chrono::steady_clock::now();
+         }
+         ~PresentStageTiming() {
++            const auto ended = std::chrono::steady_clock::now();
+             if (owner.profile_present) {
+-                owner.present_stage_elapsed[stage] += std::chrono::steady_clock::now() - started;
++                owner.present_stage_elapsed[stage] += ended - started;
+                 ++owner.present_stage_samples[stage];
+             }
++            if (owner.slow_log)
++                owner.frame_stage_ms[stage] +=
++                    std::chrono::duration<double, std::milli>(ended - started).count();
+         }
+     };
+ 
+@@ -265,6 +270,42 @@
+     // hardware would have put it.
+     void render(const std::vector<std::uint32_t>& stream) {
+         Measurement measurement{render_elapsed, render_samples};
++        struct SlowRenderLog {
++            Live& owner;
++            std::uint64_t frame;
++            std::size_t words;
++            std::uint64_t decoded_before;
++            std::uint32_t new_before, redec_before, hits_before, over_before, evict_before, guest_before;
++            std::chrono::steady_clock::time_point started;
++            ~SlowRenderLog() {
++                if (!owner.slow_log)
++                    return;
++                const double ms = std::chrono::duration<double, std::milli>(
++                    std::chrono::steady_clock::now() - started).count();
++                if (ms < owner.slow_limit_ms)
++                    return;
++                const auto& tex = owner.renderer.textures();
++                std::printf(
++                    "slow render frame %llu: %.1f ms, stream %zu words, textures +%llu "
++                    "(new %u, redec %u, hits %u, overwritten %u, evicted %u)\n",
++                    static_cast<unsigned long long>(frame), ms, words,
++                    static_cast<unsigned long long>(tex.decoded - decoded_before),
++                    tex.new_decodes - new_before, tex.redecodes - redec_before,
++                    tex.hits - hits_before, tex.overwritten - over_before,
++                    tex.budget_evictions - evict_before);
++                std::printf("  guest_updates +%u\n", tex.guest_updates - guest_before);
++                std::fflush(stdout);
++            }
++        };
++        SlowRenderLog slow_render_log{*this, guest_frame, stream.size(),
++                                      renderer.textures().decoded,
++                                      renderer.textures().new_decodes,
++                                      renderer.textures().redecodes,
++                                      renderer.textures().hits,
++                                      renderer.textures().overwritten,
++                                      renderer.textures().budget_evictions,
++                                      renderer.textures().guest_updates,
++                                      std::chrono::steady_clock::now()};
+         last_stream = stream;  // kept so F11 can write the list that drew what is on screen
+         decoder.reset();
+         decoder.feed_stream(stream.data(), stream.size());
+@@ -344,6 +385,32 @@
+     bool present(std::uint64_t frame, std::uint64_t guest_cycles) {
+         Measurement measurement{present_elapsed, present_samples};
+         guest_frame = frame;
++        struct SlowFrameLog {
++            Live& owner;
++            std::uint64_t frame;
++            std::chrono::steady_clock::time_point started;
++            ~SlowFrameLog() {
++                const auto decoded = owner.renderer.textures().decoded;
++                const auto delta = decoded - owner.last_decoded;
++                owner.last_decoded = decoded;
++                if (!owner.slow_log)
++                    return;
++                const double ms = std::chrono::duration<double, std::milli>(
++                    std::chrono::steady_clock::now() - started).count();
++                if (ms < owner.slow_limit_ms)
++                    return;
++                std::printf(
++                    "slow frame %llu: total %.1f ms (poll %.1f decode %.1f begin %.1f "
++                    "upload %.1f present %.1f) textures +%llu\n",
++                    static_cast<unsigned long long>(frame), ms, owner.frame_stage_ms[0],
++                    owner.frame_stage_ms[1], owner.frame_stage_ms[2], owner.frame_stage_ms[3],
++                    owner.frame_stage_ms[4], static_cast<unsigned long long>(delta));
++                std::fflush(stdout);
++            }
++        };
++        if (slow_log)
++            std::fill(frame_stage_ms, frame_stage_ms + 6, 0.0);
++        SlowFrameLog slow_frame_log{*this, frame, std::chrono::steady_clock::now()};
+         { PresentStageTiming stage_timing{*this, 0};
+             if (!window.poll())
+                 return false;
+@@ -884,6 +951,14 @@
+     double fps_guest_at_mark = 0;
+     double fps_shown = 0, speed_shown = 0;
+     bool profile_present = std::getenv("DREAM_PRESENT_PROFILE") != nullptr;
++    // KOFXI_SLOW_FRAME_MS=N: imprime cada frame que tarde N ms o mas con el desglose de
++    // etapas y las texturas decodificadas en ese frame. Sirve para separar CPU de GPU y
++    // para saber si un tiron es una carga de recursos o una espera de presentacion.
++    bool slow_log = std::getenv("KOFXI_SLOW_FRAME_MS") != nullptr;
++    double slow_limit_ms =
++        slow_log ? std::atof(std::getenv("KOFXI_SLOW_FRAME_MS")) : 0.0;
++    double frame_stage_ms[6]{};
++    std::uint64_t last_decoded = 0;
+     std::chrono::duration<double> present_stage_elapsed[6]{};
+     std::uint64_t present_stage_samples[6]{};
+     std::chrono::duration<double> render_elapsed{}, present_elapsed{};

@@ -1,0 +1,319 @@
+diff -ruN a/render/include/dream/render/input_menu.h b/render/include/dream/render/input_menu.h
+--- a/render/include/dream/render/input_menu.h	2026-11-28 21:33:38.987629925 -0300
++++ b/render/include/dream/render/input_menu.h	2026-11-28 21:34:02.911738619 -0300
+@@ -136,6 +136,11 @@
+     // Nombre del jugador en red (fase 9.4): hasta 24 caracteres A-Z 0-9 espacio - . | (boot_main pone
+     // el del PC si esta vacio).
+     std::string net_name;
++    // Overlay de la partida en red (fase 9.4b), como las opciones de Fightcade: nombres, marcador y el
++    // detalle de la linea de FPS y red (que se enciende con show_fps / F10).
++    bool net_show_names = true;   // F7
++    bool net_show_score = true;
++    bool net_full_stats = false;  // segunda linea: variacion del ping y rollback
+ };
+ 
+ // Partida encontrada en la red local (boot_main la busca mientras NETPLAY esta abierto en JOIN).
+@@ -212,7 +217,7 @@
+     void draw(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height) const;
+ 
+ private:
+-    enum Page : int { kHomePage, kSystemPage, kCheatsPage, kNetplayPage, kPadTestPage };
++    enum Page : int { kHomePage, kSystemPage, kCheatsPage, kNetplayPage, kPadTestPage, kOverlayPage };
+     enum Row : int {
+         kStartRow = 0,
+         kControllersRow, kSystemRow, kCheatsRow,
+@@ -254,7 +259,12 @@
+         kNetRecentRow,
+         kNetFound0, kNetFound1, kNetFound2, kNetFound3,
+         kNetPadTestRow,
+-        kNetNameRow
++        kNetNameRow,
++        kNetOverlayRow,
++        kOvlNamesRow,
++        kOvlScoreRow,
++        kOvlStatsRow,
++        kOvlFullRow
+     };
+ 
+     // Las filas visibles dependen de la página; row_ es el índice dentro de esa lista.
+diff -ruN a/render/include/dream/render/vk/window.h b/render/include/dream/render/vk/window.h
+--- a/render/include/dream/render/vk/window.h	2026-11-28 21:33:38.990364176 -0300
++++ b/render/include/dream/render/vk/window.h	2026-11-28 21:34:02.911882443 -0300
+@@ -57,6 +57,7 @@
+     ToggleOverlay,
+     ToggleFullscreen,
+ #endif
++    ToggleNames,  // F7: nombres de los jugadores en red (fase 9.4b)
+     Count
+ };
+ 
+diff -ruN a/render/src/input_menu.cpp b/render/src/input_menu.cpp
+--- a/render/src/input_menu.cpp	2026-11-28 21:33:38.983323350 -0300
++++ b/render/src/input_menu.cpp	2026-11-28 21:34:20.654857817 -0300
+@@ -245,10 +245,12 @@
+         return {kResumeRow, kSystemRow, kControllersRow, kCheatsRow, kNetplayRow, kResetRow, kExitRow};
+     }
+     if (page_ == kPadTestPage) return {};
++    if (page_ == kOverlayPage) return {kOvlNamesRow, kOvlScoreRow, kOvlStatsRow, kOvlFullRow, kCloseRow};
+     if (page_ == kNetplayPage) {
+-        // TEST CONTROLLER tambien mientras se espera al rival y durante la partida (fase 9.4).
+-        if (net_.state == 1) return {kNetPadTestRow, kNetStartRow, kCloseRow};
+-        if (net_.state == 2) return {kNetPadTestRow, kNetLeaveRow, kCloseRow};
++        // TEST CONTROLLER tambien mientras se espera al rival y durante la partida (fase 9.4). OVERLAY
++        // en todo momento (fase 9.4b).
++        if (net_.state == 1) return {kNetOverlayRow, kNetPadTestRow, kNetStartRow, kCloseRow};
++        if (net_.state == 2) return {kNetOverlayRow, kNetPadTestRow, kNetLeaveRow, kCloseRow};
+         std::vector<int> rows{kNetNameRow, kNetModeRow};
+         if (settings_.net_host) {
+             rows.push_back(kNetDelayRow);
+@@ -260,6 +262,7 @@
+             rows.push_back(kNetAddressRow);
+             if (!settings_.net_recent.empty()) rows.push_back(kNetRecentRow);
+         }
++        rows.push_back(kNetOverlayRow);
+         rows.push_back(kNetPadTestRow);
+         rows.push_back(kNetStartRow);
+         rows.push_back(kCloseRow);
+@@ -427,6 +430,10 @@
+                                      static_cast<int>(count));
+     };
+     switch (id) {
++        case kOvlNamesRow: settings_.net_show_names = !settings_.net_show_names; dirty_ = true; return Action::Changed;
++        case kOvlScoreRow: settings_.net_show_score = !settings_.net_show_score; dirty_ = true; return Action::Changed;
++        case kOvlStatsRow: settings_.show_fps = !settings_.show_fps; dirty_ = true; return Action::Changed;
++        case kOvlFullRow: settings_.net_full_stats = !settings_.net_full_stats; dirty_ = true; return Action::Changed;
+         case kNetModeRow:
+             settings_.net_host = !settings_.net_host;
+             row_ = 0;
+@@ -567,6 +574,12 @@
+         if (!settings_.net_host && settings_.net_address.empty()) return Action::None;
+         return Action::NetStart;
+     }
++    if (id == kNetOverlayRow) {
++        page_ = kOverlayPage;
++        row_ = 0;
++        return Action::None;
++    }
++    if (id == kOvlNamesRow || id == kOvlScoreRow || id == kOvlStatsRow || id == kOvlFullRow) return adjust(1);
+     if (id == kNetPadTestRow) {
+         page_ = kPadTestPage;
+         pad_test_ = 0xFFFFu;
+@@ -664,12 +677,13 @@
+         return Action::Changed;
+     }
+     if (page_ == kHomePage) return Action::Close;
+-    if (page_ == kPadTestPage) {
++    if (page_ == kPadTestPage || page_ == kOverlayPage) {
++        const int from = page_ == kPadTestPage ? kNetPadTestRow : kNetOverlayRow;
+         page_ = kNetplayPage;
+         const auto rows = visible_rows();
+         row_ = 0;
+         for (std::size_t i = 0; i < rows.size(); ++i)
+-            if (rows[i] == kNetPadTestRow) row_ = static_cast<int>(i);
++            if (rows[i] == from) row_ = static_cast<int>(i);
+         return Action::None;
+     }
+     // Vuelve a la fila de la seccion de la que salio.
+@@ -745,6 +759,7 @@
+     const char* title = page_ == kHomePage     ? "KOF XI"
+                         : page_ == kSystemPage ? "SYSTEM"
+                         : page_ == kCheatsPage ? "CHEATS"
++                        : page_ == kOverlayPage ? "NETPLAY OVERLAY"
+                                                : "NETPLAY";
+     draw_text(rgba, pitch, width, height, cx + pad + mark + pad, cy + pad / 2, title, banner);
+ 
+@@ -849,12 +864,15 @@
+                                                          : "< " + std::to_string(settings_.net_delay) + " >");
+                 row(kNetWindowRow, "MAX ROLLBACK", "< " + std::to_string(settings_.net_window) + " >");
+             }
++            row(kNetOverlayRow, "OVERLAY", ">");
+             row(kNetPadTestRow, "TEST CONTROLLER", ">");
+             row(kNetStartRow, settings_.net_host ? "WAIT FOR PLAYER 2" : "CONNECT", "ENTER");
+         } else if (net_.state == 1) {
++            row(kNetOverlayRow, "OVERLAY", ">");
+             row(kNetPadTestRow, "TEST CONTROLLER", ">");
+             row(kNetStartRow, "CANCEL", "ENTER");
+         } else {
++            row(kNetOverlayRow, "OVERLAY", ">");
+             row(kNetPadTestRow, "TEST CONTROLLER", ">");
+             row(kNetLeaveRow, "LEAVE NETPLAY", armed_ == kNetLeaveRow ? "PRESS AGAIN TO CONFIRM" : "RESTARTS OFFLINE");
+         }
+@@ -889,6 +907,15 @@
+             }
+             flush();
+         }
++    } else if (page_ == kOverlayPage) {
++        row(kOvlNamesRow, "PLAYER NAMES  (F7)", settings_.net_show_names ? "< ON >" : "< OFF >");
++        row(kOvlScoreRow, "SCORE", settings_.net_show_score ? "< ON >" : "< OFF >");
++        row(kOvlStatsRow, "FPS + STATS  (F10)", settings_.show_fps ? "< ON >" : "< OFF >");
++        row(kOvlFullRow, "STATS DETAIL", settings_.net_full_stats ? "< FULL >" : "< SIMPLE >");
++        y += static_cast<int>(s) * 2;
++        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
++        y += static_cast<int>(s) * 3;
++        row(kCloseRow, "BACK", "");
+     } else if (page_ == kCheatsPage) {
+         row(kUnlockBossesRow, "ALL BOSSES", settings_.unlock_bosses ? "< ON >" : "< OFF >");
+         row(kSameCharsRow, "SAME CHARS", settings_.same_chars ? "< ON >" : "< OFF >");
+@@ -957,6 +984,7 @@
+     const TextStyle hint{kUiGrey, 0, s};
+     draw_text(rgba, pitch, width, height, left, cy + card_h - line,
+               page_ == kHomePage ? "ENTER SELECTS, ESC RESUMES"
++              : page_ == kOverlayPage ? "IN GAME: F7 NAMES, F10 FPS + STATS"
+               : ip_edit_ ? "UP DOWN DIGIT, LEFT RIGHT MOVE"
+               : name_edit_ ? "UP DOWN LETTER, LEFT RIGHT MOVE, ENTER DONE"
+               : on_text_row() && row_ == 0 ? "NAME: TYPE IT, OR ENTER TO EDIT WITH THE PAD"
+diff -ruN a/render/src/vk/window.cpp b/render/src/vk/window.cpp
+--- a/render/src/vk/window.cpp	2026-11-28 21:33:38.985540592 -0300
++++ b/render/src/vk/window.cpp	2026-11-28 21:34:02.912052017 -0300
+@@ -32,6 +32,7 @@
+ #ifdef KOFXI_WINDOWS_UI
+     SDL_SCANCODE_F8, SDL_SCANCODE_UNKNOWN,
+ #endif
++    SDL_SCANCODE_F7,
+ };
+ 
+ // The same controls on a pad, so somebody rebinding a pad does not have to reach for the keyboard
+@@ -49,6 +50,7 @@
+ #ifdef KOFXI_WINDOWS_UI
+     SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID,
+ #endif
++    SDL_GAMEPAD_BUTTON_INVALID,
+ };
+ }  // namespace
+ 
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-28 21:33:38.992438058 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-28 23:03:57.573994421 -0300
+@@ -377,6 +377,12 @@
+                 }
+                 at = comma + 1;
+             }
++        } else if (key == "net_names") {
++            s.net_show_names = value == "on";
++        } else if (key == "net_score") {
++            s.net_show_score = value == "on";
++        } else if (key == "net_full_stats") {
++            s.net_full_stats = value == "on";
+         } else if (key == "net_name") {
+             std::string v = value;
+             if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
+@@ -431,6 +437,9 @@
+         out << '\n';
+     }
+     if (!s.net_name.empty()) out << "net_name=" << s.net_name << '\n';
++    out << "net_names=" << (s.net_show_names ? "on" : "off") << '\n';
++    out << "net_score=" << (s.net_show_score ? "on" : "off") << '\n';
++    out << "net_full_stats=" << (s.net_full_stats ? "on" : "off") << '\n';
+     out << "net_window=" << s.net_window << '\n';
+ #ifdef KOFXI_WINDOWS_UI
+     if (std::filesystem::path(path).extension() == ".toml")
+@@ -988,6 +997,31 @@
+         if (window.pressed(dream::render::vk::Control::ToggleFps)) {
+             show_fps = !show_fps;
+             fps_mark = {};  // start the next average fresh rather than from whenever it last ran
++            // Se guarda como la opcion FPS + STATS del menu (fase 9.4b).
++            settings.show_fps = show_fps;
++            settings_dirty = true;
++        }
++        // Diagnostico (pruebas 4f): cola de audio por segundo en los primeros 8 s de la partida en red, para
++        // el sonido que se corta al llegar a la seleccion en el primer arranque.
++        {
++            static int audio_sec = 0;
++            static std::chrono::steady_clock::time_point audio_t0{};
++            KofxiNetStatus ans;
++            if (g_live_sink && audio_sec < 8 && kofxi_net_status(ans) && ans.started && !ans.prefix) {
++                const auto now = std::chrono::steady_clock::now();
++                if (audio_t0 == std::chrono::steady_clock::time_point{}) audio_t0 = now;
++                if (now - audio_t0 >= std::chrono::seconds(audio_sec + 1)) {
++                    ++audio_sec;
++                    std::printf("audio red: segundo %d: cola %u muestras, cortes %llu, descartadas %llu\n", audio_sec,
++                                g_live_sink->queued_samples(), static_cast<unsigned long long>(g_live_sink->starved),
++                                static_cast<unsigned long long>(g_live_sink->dropped));
++                }
++            }
++        }
++        if (window.pressed(dream::render::vk::Control::ToggleNames)) {
++            settings.net_show_names = !settings.net_show_names;
++            settings_dirty = true;
++            std::printf("nombres en pantalla: %s (F7)\n", settings.net_show_names ? "si" : "no");
+         }
+         if (window.pressed(dream::render::vk::Control::Mute)) {
+             g_host_muted = !g_host_muted;
+@@ -1692,7 +1726,7 @@
+     // poder de P2, sin tapar nada del juego. F10 la oculta; los avisos de red se ven siempre.
+     void draw_info_line(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const std::string& status,
+                         const std::string& short_status, bool status_is_stats = false, bool on_left = false,
+-                        bool raised = false) {
++                        bool raised = false, const std::string& detail = std::string()) {
+         const unsigned s = hud_scale(w);
+         const std::string fps = show_fps ? [&] {
+             char b[32];
+@@ -1718,6 +1752,12 @@
+         const int y = static_cast<int>(h) - static_cast<int>((raised ? 21 : 10) * s);
+         const int x = on_left ? left : std::max(static_cast<int>(2 * s), right - hud_width(line, s));
+         draw_pieces(px, w, h, x, y, line, s);
++        // STATS DETAIL = FULL: una segunda linea encima, alineada igual (fase 9.4b).
++        if (!detail.empty()) {
++            const std::vector<HudPiece> d{{detail, kHudGrey}};
++            const int dx = on_left ? left : std::max(static_cast<int>(2 * s), right - hud_width(d, s));
++            draw_pieces(px, w, h, dx, y - static_cast<int>(11 * s), d, s);
++        }
+     }
+ 
+     // Partida en red: avisos grandes, nombres bajo CHALLENGER durante la pelea y la linea de abajo.
+@@ -1732,17 +1772,18 @@
+         // baja a la fila de CREDIT(S), de su lado. El otro nombre se queda arriba (el jugador sigue en la sala).
+         // Fuera de la pelea (seleccion, orden, victoria, continuar...) los nombres van en la fila de
+         // CREDIT(S): P1 a la izquierda, P2 a la derecha; la linea de FPS y red sube una fila.
+-        bool p2_low = false, info_raised = false;
+-        if (ns.started && !ns.prefix && !ns.remote_gone) {
++        bool p1_low = false, p2_low = false, info_raised = false;
++        if (settings.net_show_names && ns.started && !ns.prefix && !ns.remote_gone) {
+             const char* n1 = ns.player == 1 ? ns.name : ns.peer_name;
+             const char* n2 = ns.player == 1 ? ns.peer_name : ns.name;
+             const int top = gy(h, 23), low = static_cast<int>(h) - static_cast<int>(10 * s);
+             // Victorias en peleas versus de esta sesion, en amarillo junto al nombre (como Flycast Dojo).
+-            const std::string w1 = "  " + std::to_string(ns.wins[0]), w2 = std::to_string(ns.wins[1]) + "  ";
++            const bool sc = settings.net_show_score;
++            const std::string w1 = sc ? "  " + std::to_string(ns.wins[0]) : "", w2 = sc ? std::to_string(ns.wins[1]) + "  " : "";
+             const std::vector<HudPiece> p1{{"P1 ", kHudRed}, {n1[0] ? n1 : "-", kHudWhite}, {w1, kHudYellow}};
+             const std::vector<HudPiece> p2{{w2, kHudYellow}, {std::string(n2[0] ? n2 : "-") + " ", kHudWhite}, {"P2", kHudBlue}};
+             if (ns.fighting) {
+-                const bool p1_low = ns.side_mode[0] == 1 && ns.side_mode[1] != 1;
++                p1_low = ns.side_mode[0] == 1 && ns.side_mode[1] != 1;
+                 p2_low = ns.side_mode[1] == 1 && ns.side_mode[0] != 1;
+                 draw_pieces(px, w, h, gx(w, p1_low ? 54 : 65), p1_low ? low : top, p1, s);
+                 draw_pieces(px, w, h, gx(w, p2_low ? 590 : 572) - hud_width(p2, s), p2_low ? low : top, p2, s);
+@@ -1771,7 +1812,19 @@
+             status = short_status = line;
+             stats = true;
+         }
+-        draw_info_line(px, w, h, status, short_status, stats, p2_low, info_raised);
++        // STATS DETAIL = FULL. En la pelea va abajo a la izquierda, entre el anillo de P1 y CREDIT(S), para
++        // no tapar la barra de poder de P2; si ahi hay un nombre (contra la CPU) no se muestra. Fuera de la
++        // pelea va encima de la linea de FPS y red.
++        std::string detail;
++        if (stats && settings.net_full_stats) {
++            char d[96];
++            std::snprintf(d, sizeof d, "JITTER %uMS  RB AVG %.1f MAX %u", ns.jitter, ns.rb_avg, ns.rb_max);
++            detail = d;
++        }
++        const bool fight_hud = ns.fighting && ns.started && !ns.prefix && !ns.remote_gone;
++        draw_info_line(px, w, h, status, short_status, stats, p2_low, info_raised, fight_hud ? std::string() : detail);
++        if (fight_hud && !detail.empty() && !p1_low && !p2_low)
++            draw_pieces(px, w, h, gx(w, 54), static_cast<int>(h) - static_cast<int>(10 * s), {{detail, kHudGrey}}, s);
+     }
+ 
+     // Reinicia el juego desde cero dentro de esta misma ventana (RestartRequested sube hasta main, que
+@@ -3468,6 +3521,11 @@
+         aica.on_sample = [&](std::int16_t l, std::int16_t r) {
+             if (kofxi_rollback_resimulating())
+                 return;  // el audio de los cuadros re-simulados ya sono la primera vez
++            // Red: el arranque hasta la seleccion va a toda velocidad y solo dibuja 1 de cada 20 cuadros;
++            // el audio de esos cuadros sueltos llegaba a pedazos (unos 25 cortes al llegar a la
++            // seleccion en el primer arranque, pruebas 4h). Mudo hasta que empieza la partida.
++            if (kofxi_net_fast_forward())
++                return;
+             if (aica_profile)
+                 ++arm_pcs[aica.arm.next_pc()];
+ #ifdef DREAM_WITH_AUDIO

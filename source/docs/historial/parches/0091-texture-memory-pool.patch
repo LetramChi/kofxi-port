@@ -1,0 +1,253 @@
+diff --git a/render/include/dream/render/vk/texture_cache.h b/render/include/dream/render/vk/texture_cache.h
+--- a/render/include/dream/render/vk/texture_cache.h
++++ b/render/include/dream/render/vk/texture_cache.h
+@@ -87,6 +87,8 @@
+     std::uint32_t new_decodes = 0, redecodes = 0;
+     std::uint32_t resource_allocations = 0, reused_uploads = 0;
+     std::uint32_t recycled_keys = 0, budget_evictions = 0;
++    // Imagenes ubicadas en bloques compartidos y subidas que pasaron por el anillo (o no cupieron).
++    std::uint32_t pooled_images = 0, ring_uploads = 0, ring_fallbacks = 0;
+     // Soft device-image budget: required clean/current-frame entries are never
+     // rejected or freed. Staging buffers and driver-private storage are excluded.
+     std::uint64_t retained_image_budget_bytes = 64ull * 1024 * 1024;
+@@ -110,12 +112,26 @@
+         VkImageView view = VK_NULL_HANDLE;
+         VkSampler sampler = VK_NULL_HANDLE;
+         VkDescriptorSet set = VK_NULL_HANDLE;
+-        HostBuffer staging;
++        HostBuffer staging;  // solo si el anillo compartido no alcanzo (o sin bloques)
+         TextureInfo info;
+         bool dirty = false;
+         std::uint64_t image_bytes = 0;
++        int block = -1;  // bloque de memoria compartido; -1 = memoria propia (`memory`)
++        VkDeviceSize block_offset = 0, block_size = 0;
+     };
+ 
++    // Memoria de GPU por bloques: en vez de una vkAllocateMemory por textura (una llamada al
++    // kernel del driver, lenta, y cientos de ellas cuando una escena carga texturas de golpe), se
++    // reservan bloques grandes una sola vez y cada imagen ocupa un tramo.
++    struct MemoryBlock {
++        VkDeviceMemory memory = VK_NULL_HANDLE;
++        std::uint32_t type = 0;
++        VkDeviceSize size = 0;
++        std::vector<std::pair<VkDeviceSize, VkDeviceSize>> free;  // (inicio, tamano), ordenado
++    };
++    bool bind_pooled(Entry& e, const VkMemoryRequirements& req, std::uint32_t type);
++    void release_image_memory(Entry& e);
++
+     void free_entry(Entry& e);
+     void track_source_pages(const TextureInfo& info, bool adding);
+     VkSampler sampler_for(std::uint32_t tsp, bool tiled);
+@@ -136,6 +152,13 @@
+     std::vector<std::uint32_t> page_users_;
+     std::vector<std::uint8_t> vram_snapshot_;
+     std::uint32_t palette_[1024]{};
++    std::vector<MemoryBlock> blocks_;
++    bool pool_enabled_ = true;
++    // Anillo de subida compartido: se reinicia cada cuadro (render_serial), porque el cuadro
++    // anterior ya termino en la GPU (Offscreen::render espera su fence antes de seguir).
++    HostBuffer ring_;
++    VkDeviceSize ring_offset_ = 0;
++    std::uint64_t ring_serial_ = ~0ull;
+     std::string error_;
+ };
+ 
+diff --git a/render/src/vk/texture_cache.cpp b/render/src/vk/texture_cache.cpp
+--- a/render/src/vk/texture_cache.cpp
++++ b/render/src/vk/texture_cache.cpp
+@@ -114,6 +114,9 @@
+ }
+ 
+ bool TextureCache::create(Context& ctx, VkDescriptorSetLayout layout) {
++    // KOFXI_TEXTURE_POOL=0 vuelve a una reserva de memoria por textura (para comparar).
++    if (const char* v = std::getenv("KOFXI_TEXTURE_POOL"); v && std::strcmp(v, "0") == 0)
++        pool_enabled_ = false;
+     texture_stats_init();
+     ctx_ = &ctx;
+     layout_ = layout;
+@@ -248,6 +251,74 @@
+     guest_updates += static_cast<std::uint32_t>(doomed.size());
+ }
+ 
++bool TextureCache::bind_pooled(Entry& e, const VkMemoryRequirements& req, std::uint32_t type) {
++    const VkDeviceSize align = std::max<VkDeviceSize>(req.alignment, 1);
++    auto try_block = [&](int bi) -> bool {
++        MemoryBlock& b = blocks_[static_cast<std::size_t>(bi)];
++        if (b.type != type) return false;
++        for (std::size_t i = 0; i < b.free.size(); ++i) {
++            const VkDeviceSize start = b.free[i].first, len = b.free[i].second;
++            const VkDeviceSize at = (start + align - 1) / align * align;
++            if (at + req.size > start + len) continue;
++            if (vkBindImageMemory(ctx_->device(), e.image, b.memory, at) != VK_SUCCESS) return false;
++            // Lo que sobra despues de la imagen sigue libre; el relleno de alineacion va con ella.
++            const VkDeviceSize tail_start = at + req.size, tail_len = start + len - tail_start;
++            if (tail_len > 0) {
++                b.free[i] = {tail_start, tail_len};
++            } else {
++                b.free.erase(b.free.begin() + static_cast<std::ptrdiff_t>(i));
++            }
++            e.block = bi;
++            e.block_offset = start;
++            e.block_size = tail_start - start;
++            return true;
++        }
++        return false;
++    };
++    for (int bi = 0; bi < static_cast<int>(blocks_.size()); ++bi)
++        if (try_block(bi)) return true;
++    constexpr VkDeviceSize kBlockBytes = 32ull << 20;
++    MemoryBlock nb;
++    nb.type = type;
++    nb.size = std::max(kBlockBytes, (req.size + align - 1) / align * align);
++    VkMemoryAllocateInfo mai{};
++    mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
++    mai.allocationSize = nb.size;
++    mai.memoryTypeIndex = type;
++    if (vkAllocateMemory(ctx_->device(), &mai, nullptr, &nb.memory) != VK_SUCCESS) return false;
++    ++resource_allocations;
++    nb.free.emplace_back(0, nb.size);
++    blocks_.push_back(std::move(nb));
++    return try_block(static_cast<int>(blocks_.size()) - 1);
++}
++
++void TextureCache::release_image_memory(Entry& e) {
++    if (e.block >= 0) {
++        auto& fl = blocks_[static_cast<std::size_t>(e.block)].free;
++        auto it = std::lower_bound(fl.begin(), fl.end(), std::make_pair(e.block_offset, VkDeviceSize{0}));
++        it = fl.insert(it, {e.block_offset, e.block_size});
++        // Une con los tramos libres vecinos para que el bloque no se fragmente.
++        if (it + 1 != fl.end() && it->first + it->second == (it + 1)->first) {
++            it->second += (it + 1)->second;
++            fl.erase(it + 1);
++        }
++        if (it != fl.begin() && (it - 1)->first + (it - 1)->second == it->first) {
++            (it - 1)->second += it->second;
++            fl.erase(it);
++        }
++        live_image_bytes -= e.image_bytes;
++        e.image_bytes = 0;
++        e.block = -1;
++        return;
++    }
++    if (e.memory) {
++        vkFreeMemory(ctx_->device(), e.memory, nullptr);
++        e.memory = VK_NULL_HANDLE;
++        live_image_bytes -= e.image_bytes;
++        e.image_bytes = 0;
++    }
++}
++
+ void TextureCache::free_entry(Entry& e) {
+     track_source_pages(e.info, false);
+     if (e.set)
+@@ -256,11 +327,7 @@
+         vkDestroyImageView(ctx_->device(), e.view, nullptr);
+     if (e.image)
+         vkDestroyImage(ctx_->device(), e.image, nullptr);
+-    if (e.memory) {
+-        vkFreeMemory(ctx_->device(), e.memory, nullptr);
+-        live_image_bytes -= e.image_bytes;
+-        e.image_bytes = 0;
+-    }
++    release_image_memory(e);
+     e.staging.destroy();
+ }
+ 
+@@ -368,9 +435,32 @@
+ bool TextureCache::upload(VkCommandBuffer cmd, Entry& e, const std::vector<std::uint32_t>& pixels) {
+     AccumulateMillis timing{upload_ms};
+     const VkDeviceSize bytes = pixels.size() * 4;
+-    if (!e.staging.ensure(*ctx_, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT))
+-        return false;
+-    e.staging.write(pixels.data(), static_cast<std::size_t>(bytes));
++    // Subida por el anillo compartido cuando cabe; si no, el bufer propio de la entrada.
++    VkBuffer src = VK_NULL_HANDLE;
++    VkDeviceSize src_offset = 0;
++    if (pool_enabled_) {
++        constexpr VkDeviceSize kRingBytes = 32ull << 20;
++        if (!ring_.handle()) ring_.ensure(*ctx_, kRingBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
++        if (ring_serial_ != render_serial) {
++            ring_serial_ = render_serial;
++            ring_offset_ = 0;
++        }
++        if (ring_.handle() && ring_offset_ + bytes <= ring_.capacity()) {
++            ring_.write(pixels.data(), static_cast<std::size_t>(bytes), ring_offset_);
++            src = ring_.handle();
++            src_offset = ring_offset_;
++            ring_offset_ = (ring_offset_ + bytes + 15) & ~VkDeviceSize{15};
++            ++ring_uploads;
++        } else {
++            ++ring_fallbacks;
++        }
++    }
++    if (!src) {
++        if (!e.staging.ensure(*ctx_, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT))
++            return false;
++        e.staging.write(pixels.data(), static_cast<std::size_t>(bytes));
++        src = e.staging.handle();
++    }
+ 
+     const bool reuse = e.set != VK_NULL_HANDLE;
+     if (!reuse) {
+@@ -406,17 +496,21 @@
+                 ++it;
+             }
+         }
+-        VkMemoryAllocateInfo mai{};
+-        mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+-        mai.allocationSize = req.size;
+-        mai.memoryTypeIndex = type;
+-        if (vkAllocateMemory(ctx_->device(), &mai, nullptr, &e.memory) != VK_SUCCESS)
+-            return false;
++        if (pool_enabled_ && bind_pooled(e, req, type)) {
++            ++pooled_images;
++        } else {
++            VkMemoryAllocateInfo mai{};
++            mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
++            mai.allocationSize = req.size;
++            mai.memoryTypeIndex = type;
++            if (vkAllocateMemory(ctx_->device(), &mai, nullptr, &e.memory) != VK_SUCCESS)
++                return false;
++            vkBindImageMemory(ctx_->device(), e.image, e.memory, 0);
++            ++resource_allocations;
++        }
+         e.image_bytes = req.size;
+         live_image_bytes += req.size;
+         peak_image_bytes = std::max(peak_image_bytes, live_image_bytes);
+-        vkBindImageMemory(ctx_->device(), e.image, e.memory, 0);
+-        ++resource_allocations;
+     }
+ 
+     VkImageMemoryBarrier to_dst{};
+@@ -438,7 +532,8 @@
+     VkBufferImageCopy copy{};
+     copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+     copy.imageExtent = {e.info.width, e.info.height, 1};
+-    vkCmdCopyBufferToImage(cmd, e.staging.handle(), e.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
++    copy.bufferOffset = src_offset;
++    vkCmdCopyBufferToImage(cmd, src, e.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                            1, &copy);
+ 
+     VkImageMemoryBarrier to_read = to_dst;
+@@ -676,12 +771,16 @@
+         vkDestroyImageView(ctx_->device(), fallback_.view, nullptr);
+     if (fallback_.image)
+         vkDestroyImage(ctx_->device(), fallback_.image, nullptr);
+-    if (fallback_.memory) {
+-        vkFreeMemory(ctx_->device(), fallback_.memory, nullptr);
+-        live_image_bytes -= fallback_.image_bytes;
+-        fallback_.image_bytes = 0;
+-    }
++    release_image_memory(fallback_);
+     fallback_.staging.destroy();
++    if (resource_allocations || pooled_images)
++        std::fprintf(stderr,
++                     "texture memory: %u reservas de memoria al driver, %u imagenes en %zu bloques, "
++                     "%u subidas por el anillo, %u fuera del anillo\n",
++                     resource_allocations, pooled_images, blocks_.size(), ring_uploads, ring_fallbacks);
++    for (auto& b : blocks_) vkFreeMemory(ctx_->device(), b.memory, nullptr);
++    blocks_.clear();
++    ring_.destroy();
+     fallback_.set = VK_NULL_HANDLE;
+     fallback_.sampler = VK_NULL_HANDLE;
+     for (auto& [key, sampler] : samplers_) vkDestroySampler(ctx_->device(), sampler, nullptr);

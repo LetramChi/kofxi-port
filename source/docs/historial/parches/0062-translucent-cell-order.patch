@@ -1,0 +1,208 @@
+diff -ruN a/render/src/vk/renderer.cpp b/render/src/vk/renderer.cpp
+--- a/render/src/vk/renderer.cpp	2026-11-05 17:39:58
++++ b/render/src/vk/renderer.cpp	2026-11-05 17:47:14
+@@ -354,48 +354,23 @@
+     if (frame.vertices.empty())
+         return;
+ 
+-    // Pack the vertices into the shader's layout.
+-    staging_.resize(frame.vertices.size() * kFloatsPerVertex);
+-    float* out = staging_.data();
+-    for (const Vertex& v : frame.vertices) {
+-        out[0] = v.x;
+-        out[1] = v.y;
+-        out[2] = v.z;
+-        out[3] = v.u;
+-        out[4] = v.v;
+-        unpack_colour(v.base, out + 5);
+-        unpack_colour(v.offset, out + 9);
+-        out += kFloatsPerVertex;
++    // Opt-in interim ordering: split each translucent quad into a grid of cells and sort the cells
++    // instead of the whole quad. A per-pixel order needs depth peeling or OIT; this reduces the
++    // error where a single depth cannot represent a sloped surface, at the cost of more triangles.
++    const int split = [] {
++        const char* value = std::getenv("KOFXI_TRANSLUCENT_SPLIT");
++        const int parsed = value ? std::atoi(value) : 0;
++        return std::clamp(parsed, 0, 16);
++    }();
++    std::vector<Vertex> split_vertices;
++    std::vector<Polygon> split_polygons;
++    if (split > 1) {
++        std::size_t translucent = 0;
++        for (const Polygon& p : frame.lists[static_cast<unsigned>(ListType::Translucent)])
++            translucent += p.count == 4 ? static_cast<std::size_t>(split) * split : 1;
++        split_vertices.reserve(translucent * 4);
++        split_polygons.reserve(translucent);
+     }
+-    const VkDeviceSize bytes = staging_.size() * sizeof(float);
+-    if (!vertices_.ensure(*ctx_, bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT))
+-        return;
+-    vertices_.write(staging_.data(), static_cast<std::size_t>(bytes));
+-
+-    // The guest draws to its own framebuffer size; the window may be any size, and the viewport
+-    // the caller set already stretches one to the other.
+-    PushConstants push{};
+-    push.scale[0] = 2.0f / geometry.width;
+-    push.scale[1] = 2.0f / geometry.height;
+-    push.offset[0] = -1.0f - 2.0f * geometry.left / geometry.width;
+-    push.offset[1] = -1.0f - 2.0f * geometry.top / geometry.height;
+-    (void)target;
+-
+-    const VkDeviceSize zero = 0;
+-    VkBuffer buffer = vertices_.handle();
+-    vkCmdBindVertexBuffers(cmd, 0, 1, &buffer, &zero);
+-
+-    // Opaque geometry only in this step. Punch-through and translucent lists need the alpha test
+-    // and the sorted pass, which are steps 4 and 5.
+-    // The hardware draws the lists in a fixed order and the game relies on it: opaque geometry
+-    // first, then punch-through (opaque with holes, so it can also write depth), then translucent
+-    // blended over the result.
+-    //
+-    // Translucent polygons are sorted back to front per strip. That is the fallback the hardware
+-    // does not need: a real PowerVR sorts per pixel, so two translucent surfaces that intersect
+-    // come out right and a per-strip sort cannot. Per-pixel sorting is a later refinement
+-    // (docs/runtime-render.md); a per-strip sort is what most Dreamcast rendering used for years
+-    // and is right for all but intersecting transparency.
+     struct Item {
+         const Polygon* poly;
+         float depth;  // 1/w: larger is nearer
+@@ -406,6 +381,81 @@
+     std::vector<Item> items;
+     const auto add_list = [&](ListType list, bool blended, bool alpha_test) {
+         for (const Polygon& p : frame.lists[static_cast<unsigned>(list)]) {
++            if (list == ListType::Translucent && split > 1 && p.count == 4) {
++                // The decoder emits quads as TL, BL, TR, BR. Interpolating them in screen space
++                // keeps the display list's attributes: the shader applies the perspective divide.
++                const Vertex& tl = frame.vertices[p.first + 0];
++                const Vertex& bl = frame.vertices[p.first + 1];
++                const Vertex& tr = frame.vertices[p.first + 2];
++                const Vertex& br = frame.vertices[p.first + 3];
++                // Position and 1/w are linear in screen space; UV and colours are not. The shader
++                // multiplies them by 1/w and divides afterwards, so the split corners must carry the
++                // perspective-correct value, not a plain screen-space interpolation.
++                const auto corner = [](const Vertex& tl, const Vertex& bl, const Vertex& tr,
++                                       const Vertex& br, float s, float t) {
++                    const float w0 = (1.0f - s) * (1.0f - t), w1 = (1.0f - s) * t;
++                    const float w2 = s * (1.0f - t), w3 = s * t;
++                    const float z = w0 * tl.z + w1 * bl.z + w2 * tr.z + w3 * br.z;
++                    const float denom = w0 * tl.z + w1 * bl.z + w2 * tr.z + w3 * br.z;
++                    const auto blend = [&](float a, float b, float c, float d) {
++                        return denom != 0.0f
++                                   ? (w0 * a * tl.z + w1 * b * bl.z + w2 * c * tr.z + w3 * d * br.z) /
++                                         denom
++                                   : a;
++                    };
++                    const auto blend_colour = [&](std::uint32_t a, std::uint32_t b,
++                                                  std::uint32_t c, std::uint32_t d) {
++                        std::uint32_t value = 0;
++                        for (unsigned shift = 0; shift < 32; shift += 8) {
++                            const float channel =
++                                blend(static_cast<float>((a >> shift) & 0xFFu),
++                                      static_cast<float>((b >> shift) & 0xFFu),
++                                      static_cast<float>((c >> shift) & 0xFFu),
++                                      static_cast<float>((d >> shift) & 0xFFu));
++                            value |= static_cast<std::uint32_t>(std::clamp(channel, 0.0f, 255.0f) +
++                                                                0.5f)
++                                     << shift;
++                        }
++                        return value;
++                    };
++                    Vertex vertex;
++                    vertex.x = w0 * tl.x + w1 * bl.x + w2 * tr.x + w3 * br.x;
++                    vertex.y = w0 * tl.y + w1 * bl.y + w2 * tr.y + w3 * br.y;
++                    vertex.z = z;
++                    vertex.u = blend(tl.u, bl.u, tr.u, br.u);
++                    vertex.v = blend(tl.v, bl.v, tr.v, br.v);
++                    vertex.base = blend_colour(tl.base, bl.base, tr.base, br.base);
++                    vertex.offset = blend_colour(tl.offset, bl.offset, tr.offset, br.offset);
++                    return vertex;
++                };
++                for (int row = 0; row < split; ++row) {
++                    const float t0 = static_cast<float>(row) / split;
++                    const float t1 = static_cast<float>(row + 1) / split;
++                    for (int column = 0; column < split; ++column) {
++                        const float s0 = static_cast<float>(column) / split;
++                        const float s1 = static_cast<float>(column + 1) / split;
++                        const Vertex top_left = corner(tl, bl, tr, br, s0, t0);
++                        const Vertex bottom_left = corner(tl, bl, tr, br, s0, t1);
++                        const Vertex top_right = corner(tl, bl, tr, br, s1, t0);
++                        const Vertex bottom_right = corner(tl, bl, tr, br, s1, t1);
++                        Polygon cell = p;
++                        // Split vertices are appended after the frame's own, so offsets into the
++                        // packed buffer include that prefix.
++                        cell.first = static_cast<std::uint32_t>(frame.vertices.size() +
++                                                                split_vertices.size());
++                        cell.count = 4;
++                        split_vertices.push_back(top_left);
++                        split_vertices.push_back(bottom_left);
++                        split_vertices.push_back(top_right);
++                        split_vertices.push_back(bottom_right);
++                        split_polygons.push_back(cell);
++                        const float centre = 0.25f * (top_left.z + bottom_left.z +
++                                                      top_right.z + bottom_right.z);
++                        items.push_back({&split_polygons.back(), centre, centre, blended, alpha_test});
++                    }
++                }
++                continue;
++            }
+             float nearest = 0.0f, farthest = 1.0f;
+             for (std::uint32_t i = 0; i < p.count; ++i) {
+                 nearest = std::max(nearest, frame.vertices[p.first + i].z);
+@@ -476,6 +526,57 @@
+         }
+     }
+ 
++    // Pack the vertices into the shader's layout. Split cells are appended after the frame's own
++    // vertices, so the original polygon offsets stay valid.
++    const std::vector<Vertex>* source_vertices = &frame.vertices;
++    std::vector<Vertex> combined_vertices;
++    if (!split_vertices.empty()) {
++        combined_vertices = frame.vertices;
++        combined_vertices.insert(combined_vertices.end(), split_vertices.begin(),
++                                 split_vertices.end());
++        source_vertices = &combined_vertices;
++    }
++    staging_.resize(source_vertices->size() * kFloatsPerVertex);
++    float* out = staging_.data();
++    for (const Vertex& v : *source_vertices) {
++        out[0] = v.x;
++        out[1] = v.y;
++        out[2] = v.z;
++        out[3] = v.u;
++        out[4] = v.v;
++        unpack_colour(v.base, out + 5);
++        unpack_colour(v.offset, out + 9);
++        out += kFloatsPerVertex;
++    }
++    const VkDeviceSize bytes = staging_.size() * sizeof(float);
++    if (!vertices_.ensure(*ctx_, bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT))
++        return;
++    vertices_.write(staging_.data(), static_cast<std::size_t>(bytes));
++
++    // The guest draws to its own framebuffer size; the window may be any size, and the viewport
++    // the caller set already stretches one to the other.
++    PushConstants push{};
++    push.scale[0] = 2.0f / geometry.width;
++    push.scale[1] = 2.0f / geometry.height;
++    push.offset[0] = -1.0f - 2.0f * geometry.left / geometry.width;
++    push.offset[1] = -1.0f - 2.0f * geometry.top / geometry.height;
++    (void)target;
++
++    const VkDeviceSize zero = 0;
++    VkBuffer buffer = vertices_.handle();
++    vkCmdBindVertexBuffers(cmd, 0, 1, &buffer, &zero);
++
++    // Opaque geometry only in this step. Punch-through and translucent lists need the alpha test
++    // and the sorted pass, which are steps 4 and 5.
++    // The hardware draws the lists in a fixed order and the game relies on it: opaque geometry
++    // first, then punch-through (opaque with holes, so it can also write depth), then translucent
++    // blended over the result.
++    //
++    // Translucent polygons are sorted back to front per strip. That is the fallback the hardware
++    // does not need: a real PowerVR sorts per pixel, so two translucent surfaces that intersect
++    // come out right and a per-strip sort cannot. Per-pixel sorting is a later refinement
++    // (docs/runtime-render.md); a per-strip sort is what most Dreamcast rendering used for years
++    // and is right for all but intersecting transparency.
+     VkPipeline bound = VK_NULL_HANDLE;
+     for (const Item& item : items) {
+         const Polygon& p = *item.poly;

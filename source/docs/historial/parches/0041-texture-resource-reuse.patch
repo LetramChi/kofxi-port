@@ -1,0 +1,210 @@
+--- a/render/include/dream/render/vk/texture_cache.h
++++ b/render/include/dream/render/vk/texture_cache.h
+@@ -70,6 +70,7 @@
+ 
+     std::size_t size() const noexcept { return entries_.size(); }
+     std::uint32_t decoded = 0, failed = 0, hits = 0;
++    std::uint32_t resource_allocations = 0, reused_uploads = 0;
+     // Textures dropped because the renderer wrote over them: a non-zero count means the title
+     // really is rendering to a texture rather than merely double buffering.
+     std::uint32_t overwritten = 0;
+@@ -91,6 +92,7 @@
+         VkDescriptorSet set = VK_NULL_HANDLE;
+         HostBuffer staging;
+         TextureInfo info;
++        bool dirty = false;
+     };
+ 
+     void free_entry(Entry& e);
+--- a/render/src/vk/texture_cache.cpp
++++ b/render/src/vk/texture_cache.cpp
+@@ -132,8 +132,12 @@
+     // device-wide idle here serialized every frame that rewrote texture memory.
+     for (auto key : doomed) {
+         auto it = entries_.find(key);
+-        free_entry(it->second);
+-        entries_.erase(it);
++        if (it->second.set) {
++            it->second.dirty = true;
++        } else {
++            free_entry(it->second);
++            entries_.erase(it);
++        }
+     }
+     guest_updates += static_cast<std::uint32_t>(doomed.size());
+ }
+@@ -166,8 +170,13 @@
+             ++it;
+             continue;
+         }
+-        free_entry(it->second);
+-        it = entries_.erase(it);
++        if (it->second.set) {
++            it->second.dirty = true;
++            ++it;
++        } else {
++            free_entry(it->second);
++            it = entries_.erase(it);
++        }
+     }
+     return true;
+ }
+@@ -192,8 +201,12 @@
+         auto it = entries_.find(key);
+         if (it == entries_.end())
+             continue;
+-        free_entry(it->second);
+-        entries_.erase(it);
++        if (it->second.set) {
++            it->second.dirty = true;
++        } else {
++            free_entry(it->second);
++            entries_.erase(it);
++        }
+     }
+     overwritten += static_cast<std::uint32_t>(doomed.size());
+     return doomed.size();
+@@ -229,44 +242,52 @@
+         return false;
+     e.staging.write(pixels.data(), static_cast<std::size_t>(bytes));
+ 
+-    VkImageCreateInfo ici{};
+-    ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+-    ici.imageType = VK_IMAGE_TYPE_2D;
+-    ici.format = VK_FORMAT_R8G8B8A8_UNORM;
+-    ici.extent = {e.info.width, e.info.height, 1};
+-    ici.mipLevels = 1;
+-    ici.arrayLayers = 1;
+-    ici.samples = VK_SAMPLE_COUNT_1_BIT;
+-    ici.tiling = VK_IMAGE_TILING_OPTIMAL;
+-    ici.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+-    ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+-    if (vkCreateImage(ctx_->device(), &ici, nullptr, &e.image) != VK_SUCCESS)
+-        return false;
+-
+-    VkMemoryRequirements req{};
+-    vkGetImageMemoryRequirements(ctx_->device(), e.image, &req);
+-    const std::uint32_t type = find_memory_type(ctx_->physical_device(), req.memoryTypeBits,
+-                                                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+-    if (type == UINT32_MAX)
+-        return false;
+-    VkMemoryAllocateInfo mai{};
+-    mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+-    mai.allocationSize = req.size;
+-    mai.memoryTypeIndex = type;
+-    if (vkAllocateMemory(ctx_->device(), &mai, nullptr, &e.memory) != VK_SUCCESS)
+-        return false;
+-    vkBindImageMemory(ctx_->device(), e.image, e.memory, 0);
++    const bool reuse = e.set != VK_NULL_HANDLE;
++    if (!reuse) {
++        VkImageCreateInfo ici{};
++        ici.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
++        ici.imageType = VK_IMAGE_TYPE_2D;
++        ici.format = VK_FORMAT_R8G8B8A8_UNORM;
++        ici.extent = {e.info.width, e.info.height, 1};
++        ici.mipLevels = 1;
++        ici.arrayLayers = 1;
++        ici.samples = VK_SAMPLE_COUNT_1_BIT;
++        ici.tiling = VK_IMAGE_TILING_OPTIMAL;
++        ici.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
++        ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
++        if (vkCreateImage(ctx_->device(), &ici, nullptr, &e.image) != VK_SUCCESS)
++            return false;
++    
++        VkMemoryRequirements req{};
++        vkGetImageMemoryRequirements(ctx_->device(), e.image, &req);
++        const std::uint32_t type = find_memory_type(ctx_->physical_device(), req.memoryTypeBits,
++                                                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
++        if (type == UINT32_MAX)
++            return false;
++        VkMemoryAllocateInfo mai{};
++        mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
++        mai.allocationSize = req.size;
++        mai.memoryTypeIndex = type;
++        if (vkAllocateMemory(ctx_->device(), &mai, nullptr, &e.memory) != VK_SUCCESS)
++            return false;
++        vkBindImageMemory(ctx_->device(), e.image, e.memory, 0);
++        ++resource_allocations;
++    }
+ 
+     VkImageMemoryBarrier to_dst{};
+     to_dst.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+-    to_dst.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
++    to_dst.oldLayout = reuse ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
++                             : VK_IMAGE_LAYOUT_UNDEFINED;
+     to_dst.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+     to_dst.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+     to_dst.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+     to_dst.image = e.image;
+     to_dst.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
++    to_dst.srcAccessMask = reuse ? VK_ACCESS_SHADER_READ_BIT : 0;
+     to_dst.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+-    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
++    vkCmdPipelineBarrier(cmd, reuse ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
++                                    : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
++                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                          0, nullptr, 0, nullptr, 1, &to_dst);
+ 
+     VkBufferImageCopy copy{};
+@@ -283,6 +304,7 @@
+     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                          0, 0, nullptr, 0, nullptr, 1, &to_read);
+ 
++    if (reuse) return true;
+     VkImageViewCreateInfo vci{};
+     vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+     vci.image = e.image;
+@@ -304,10 +326,37 @@
+     const std::uint64_t key =
+         (static_cast<std::uint64_t>(tcw) << 32) | (tsp & 0x3Fu) | (tiled ? 0x40u : 0u);
+     if (auto it = entries_.find(key); it != entries_.end()) {
+-        ++hits;
+-        return it->second.set;
+-    }
+-
++        auto& e = it->second;
++        if (e.dirty) {
++            std::vector<std::uint32_t> pixels;
++            // Only successful entries are retained when invalidated. Dimensions,
++            // image/view/descriptor and sampler still belong to this exact key.
++            if (!decode_texture(e.info, vram_, vram_size_, palette_, pixels) ||
++                !upload(cmd, e, pixels)) {
++                ++failed;
++                return VK_NULL_HANDLE;
++            }
++            e.dirty = false;
++            ++decoded;
++            ++reused_uploads;
++        } else {
++            ++hits;
++        }
++        return e.set;
++    }
++
++    // A retained dirty entry may never be sampled again. Reclaim one before
++    // allocating a new key so those entries cannot exhaust the descriptor pool.
++    // Clean entries requested in this command buffer must never be evicted.
++    if (entries_.size() >= kMaxTextures - 1) {
++        for (auto it = entries_.begin(); it != entries_.end(); ++it) {
++            if (it->second.dirty) {
++                free_entry(it->second);
++                entries_.erase(it);
++                break;
++            }
++        }
++    }
+     Entry e;
+     if (!describe_texture(tcw, tsp, 0, e.info)) {
+         ++failed;
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -2125,6 +2125,9 @@
+                     "per frame; %u refreshes\n",
+                     cache_get_ms, vram_track_ms,
+                     live->renderer.textures().guest_updates);
++        std::printf("texture resources: %u allocations, %u reused uploads\n",
++                    live->renderer.textures().resource_allocations,
++                    live->renderer.textures().reused_uploads);
+         if (live->have_frame)
+             std::printf("window: last shown %s\n", live->shown.describe().c_str());
+         // Vulkan objects are destroyed now rather than at scope exit, while everything they were

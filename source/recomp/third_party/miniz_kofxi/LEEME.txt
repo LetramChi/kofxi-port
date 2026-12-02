@@ -1,0 +1,3 @@
+Copia de miniz 3.1.2 (MIT, ver LICENSE en la cabecera de kminiz.c) con los nombres publicos prefijados
+(kmz_, ktdefl_, ktinfl_, kminiz_) para usar el compresor sin chocar con la copia de libchdr.
+Generada con: sed -E 's/\bmz_/kmz_/g; s/\btdefl_/ktdefl_/g; s/\btinfl_/ktinfl_/g; s/\bminiz_/kminiz_/g'

@@ -1,0 +1,31 @@
+Env-gated, read-only trace of the frame the window is handed (DREAM_PRESENT_TRACE).
+present() chooses the pixel source from the current frame's from_renderer but only
+refreshes shown.width/height inside the branches that succeeded, so a frame where the
+describe/decode both fail keeps an older size next to a freshly chosen source. This prints
+described, the guest framebuffer, from_renderer, shown, the source pointer, the offscreen
+size and the decoded vector size, so which buffer the copy reads and how big it really is
+can be told apart without a debugger. Nothing is printed and no state changes unless the
+variable is set.
+
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -451,6 +451,19 @@
+             }
+             if (!have_frame)
+                 return true;  // nothing displayable yet: the window keeps its cleared background
++            // Env-gated, read-only trace of what decides the frame that goes to the window. It
++            // exists to catch a source that is chosen from this frame while the size still comes
++            // from an earlier one, which is a wild read waiting to happen.
++            static const bool present_trace = std::getenv("DREAM_PRESENT_TRACE") != nullptr;
++            if (present_trace) {
++                const void* src = from_renderer ? offscreen.pixels() : pixels.data();
++                std::fprintf(stderr,
++                             "present: frame=%llu described=%d fb=%ux%u from_renderer=%d "
++                             "shown=%ux%u source=%p offscreen=%ux%u pixels=%zu\n",
++                             static_cast<unsigned long long>(frame), described ? 1 : 0, fb.width,
++                             fb.height, from_renderer ? 1 : 0, shown.width, shown.height, src,
++                             offscreen.width(), offscreen.height(), pixels.size());
++            }
+         }
+         std::uint32_t image = 0;
+         VkCommandBuffer cmd = VK_NULL_HANDLE;

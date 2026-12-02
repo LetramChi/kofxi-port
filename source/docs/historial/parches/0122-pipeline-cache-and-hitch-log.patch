@@ -1,0 +1,281 @@
+diff -ruN a/render/include/dream/render/vk/renderer.h b/render/include/dream/render/vk/renderer.h
+--- a/render/include/dream/render/vk/renderer.h	2026-11-30 00:03:21.798209984 -0300
++++ b/render/include/dream/render/vk/renderer.h	2026-11-30 00:03:21.881533582 -0300
+@@ -63,6 +63,22 @@
+     bool draw_all_lists = false;
+ 
+     const std::string& error() const noexcept { return error_; }
++
++    // Tirones al crear pipelines (KOF XI, fase 10.4). La primera vez que el juego usa una
++    // combinacion de profundidad y mezcla, el driver compila sus shaders y ese cuadro puede tardar
++    // decenas o cientos de ms. Una cache de pipelines en disco (datos del driver) mas la lista de
++    // combinaciones ya vistas permiten crearlas todas al arrancar, antes de jugar.
++    // set_pipeline_cache_data: antes de create(). warm(): crea ahora (y despues de cada cambio de
++    // pasadas) las combinaciones de una sesion anterior.
++    void set_pipeline_cache_data(std::vector<std::uint8_t> data) { cache_seed_ = std::move(data); }
++    std::vector<std::uint8_t> pipeline_cache_data() const;
++    std::vector<std::uint16_t> pipeline_keys() const;
++    void warm(const std::vector<std::uint16_t>& keys);
++    double pipeline_ms = 0.0;               // tiempo total creando pipelines
++    std::uint32_t pipelines_created = 0;    // pipelines creadas (incluye las del arranque)
++    std::uint32_t pipelines_in_play = 0;    // creadas mientras se jugaba (fuera de warm)
++    double pipeline_worst_ms = 0.0;
++
+     // Diagnostics from the last draw.
+     std::uint32_t drawn_polygons = 0, drawn_vertices = 0, pipelines = 0, textured_polygons = 0,
+                   blended_polygons = 0, punch_through_polygons = 0;
+@@ -90,6 +106,11 @@
+     };
+ 
+     VkPipeline pipeline_for(const PipelineKey& key);
++    VkPipelineCache cache_ = VK_NULL_HANDLE;
++    std::vector<std::uint8_t> cache_seed_;
++    std::vector<std::uint16_t> seen_keys_, warm_keys_;
++    bool warming_ = false;
++    void warm_now();
+ 
+     Context* ctx_ = nullptr;
+     VkRenderPass render_pass_ = VK_NULL_HANDLE;
+diff -ruN a/render/src/vk/renderer.cpp b/render/src/vk/renderer.cpp
+--- a/render/src/vk/renderer.cpp	2026-11-30 00:03:21.806484290 -0300
++++ b/render/src/vk/renderer.cpp	2026-11-30 00:04:11.538311059 -0300
+@@ -1,5 +1,6 @@
+ // See renderer.h.
+ #include "dream/render/vk/renderer.h"
++#include <chrono>
+ 
+ #include <algorithm>
+ #include <cstdio>
+@@ -161,6 +162,20 @@
+ bool Renderer::create(Context& ctx, VkRenderPass render_pass) {
+     ctx_ = &ctx;
+     render_pass_ = render_pass;
++    {
++        // Cache de pipelines (fase 10.4). Datos de otro driver o de otra GPU: el driver los ignora.
++        VkPipelineCacheCreateInfo pcci{};
++        pcci.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
++        pcci.initialDataSize = cache_seed_.size();
++        pcci.pInitialData = cache_seed_.empty() ? nullptr : cache_seed_.data();
++        if (vkCreatePipelineCache(ctx.device(), &pcci, nullptr, &cache_) != VK_SUCCESS) {
++            pcci.initialDataSize = 0;
++            pcci.pInitialData = nullptr;
++            if (vkCreatePipelineCache(ctx.device(), &pcci, nullptr, &cache_) != VK_SUCCESS) cache_ = VK_NULL_HANDLE;
++        }
++        cache_seed_.clear();
++        cache_seed_.shrink_to_fit();
++    }
+     vs_ = make_module(ctx.device(), geometry_vert, sizeof geometry_vert);
+     fs_ = make_module(ctx.device(), geometry_frag, sizeof geometry_frag);
+     if (!vs_ || !fs_) {
+@@ -270,6 +285,44 @@
+         vkDestroyPipeline(ctx_->device(), pipeline, nullptr);
+     pipelines_.clear();
+     pipelines = 0;
++    warm_now();  // las mismas combinaciones, para las pasadas nuevas
++}
++
++std::vector<std::uint8_t> Renderer::pipeline_cache_data() const {
++    std::vector<std::uint8_t> out;
++    if (!ctx_ || !cache_) return out;
++    std::size_t size = 0;
++    if (vkGetPipelineCacheData(ctx_->device(), cache_, &size, nullptr) != VK_SUCCESS || size == 0) return out;
++    out.resize(size);
++    if (vkGetPipelineCacheData(ctx_->device(), cache_, &size, out.data()) != VK_SUCCESS) out.clear();
++    else out.resize(size);
++    return out;
++}
++
++std::vector<std::uint16_t> Renderer::pipeline_keys() const { return seen_keys_; }
++
++void Renderer::warm(const std::vector<std::uint16_t>& keys) {
++    for (auto k : keys)
++        if (std::find(warm_keys_.begin(), warm_keys_.end(), k) == warm_keys_.end()) warm_keys_.push_back(k);
++    warm_now();
++}
++
++void Renderer::warm_now() {
++    if (!ctx_ || !render_pass_ || warm_keys_.empty()) return;
++    warming_ = true;
++    for (auto bits : warm_keys_) {
++        PipelineKey key{};
++        key.depth_mode = bits & 7u;
++        key.depth_write = (bits >> 3) & 1u;
++        key.cull_mode = (bits >> 4) & 3u;
++        key.src_blend = (bits >> 6) & 7u;
++        key.dst_blend = (bits >> 9) & 7u;
++        key.blend = (bits >> 12) & 1u;
++        key.peel = (bits >> 13) & 1u;
++        key.no_colour = (bits >> 14) & 1u;
++        pipeline_for(key);
++    }
++    warming_ = false;
+ }
+ 
+ void Renderer::set_peel_depth_views(VkImageView opaque, VkImageView previous) {
+@@ -401,11 +454,19 @@
+     }
+ 
+     VkPipeline pipeline = VK_NULL_HANDLE;
+-    if (vkCreateGraphicsPipelines(ctx_->device(), VK_NULL_HANDLE, 1, &gpci, nullptr, &pipeline) !=
++    const auto t0 = std::chrono::steady_clock::now();
++    if (vkCreateGraphicsPipelines(ctx_->device(), cache_, 1, &gpci, nullptr, &pipeline) !=
+         VK_SUCCESS) {
+         error_ = "vkCreateGraphicsPipelines failed";
+         return VK_NULL_HANDLE;
+     }
++    const double took_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
++    pipeline_ms += took_ms;
++    pipeline_worst_ms = std::max(pipeline_worst_ms, took_ms);
++    ++pipelines_created;
++    if (!warming_) ++pipelines_in_play;
++    const auto bits = static_cast<std::uint16_t>(key.bits());
++    if (std::find(seen_keys_.begin(), seen_keys_.end(), bits) == seen_keys_.end()) seen_keys_.push_back(bits);
+     pipelines_.emplace(key, pipeline);
+     pipelines = static_cast<std::uint32_t>(pipelines_.size());
+     return pipeline;
+@@ -779,6 +840,10 @@
+     vkDeviceWaitIdle(ctx_->device());
+     for (auto& [key, pipeline] : pipelines_) vkDestroyPipeline(ctx_->device(), pipeline, nullptr);
+     pipelines_.clear();
++    if (cache_) {
++        vkDestroyPipelineCache(ctx_->device(), cache_, nullptr);
++        cache_ = VK_NULL_HANDLE;
++    }
+     textures_.destroy();
+     if (set_layout_) {
+         vkDestroyDescriptorSetLayout(ctx_->device(), set_layout_, nullptr);
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-30 00:03:21.815434271 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-30 00:04:37.127975289 -0300
+@@ -702,10 +702,34 @@
+         }
+         // The renderer's pipelines are built against the offscreen render pass, not the window's:
+         // that is where the geometry is drawn.
++        // Fase 10.4: cache de pipelines del driver (una por GPU) y combinaciones ya vistas, para
++        // crearlas al arrancar y no en plena pelea.
++        {
++            VkPhysicalDeviceProperties props{};
++            vkGetPhysicalDeviceProperties(window.context().physical_device(), &props);
++            char name[96];
++            std::snprintf(name, sizeof name, "cache/pipelines-%04x-%04x.bin", props.vendorID, props.deviceID);
++            pipeline_cache_path = name;
++            std::ifstream in(pipeline_cache_path, std::ios::binary);
++            std::vector<std::uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
++            renderer.set_pipeline_cache_data(std::move(data));
++        }
+         if (!renderer.create(window.context(), offscreen.render_pass())) {
+             error = renderer.error();
+             return false;
+         }
++        {
++            std::ifstream in("cache/pipelines.keys", std::ios::binary);
++            std::vector<std::uint16_t> keys;
++            std::uint16_t k = 0;
++            while (in.read(reinterpret_cast<char*>(&k), sizeof k)) keys.push_back(k);
++            if (!keys.empty()) {
++                const auto t0 = std::chrono::steady_clock::now();
++                renderer.warm(keys);
++                std::printf("pipelines: %zu preparadas al arrancar en %.0f ms\n", keys.size(),
++                            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
++            }
++        }
+         presenter.smooth = smooth_present;
+         if (!presenter.create(window.context(), window.render_pass())) {
+             error = presenter.error();
+@@ -902,6 +926,47 @@
+     // Dibujar y presentar lo que muestra el juego (y las teclas que actuan sobre la imagen).
+     void present_draw(std::uint64_t frame) {
+         Measurement measurement{present_elapsed, present_samples};
++        {
++            // Fase 10.4: tiempo desde la presentacion anterior y lo que se hizo entre medio.
++            const auto now = std::chrono::steady_clock::now();
++            const double pipe_ms = renderer.pipeline_ms - hitch_pipe_ms;
++            const std::uint32_t pipes = renderer.pipelines_in_play - hitch_pipes;
++            const double tex_ms = renderer.textures().texture_get_ms - hitch_tex_ms;
++            const std::uint32_t tex_n = renderer.textures().decoded - hitch_tex_n;
++            if (hitch_last != std::chrono::steady_clock::time_point{}) {
++                const double dt = std::chrono::duration<double, std::milli>(now - hitch_last).count();
++                if (dt > 50.0 && dt < 5000.0) {
++                    ++hitches;
++                    hitch_worst = std::max(hitch_worst, dt);
++                    const char* cause = "otra (emulacion o Windows)";
++                    if (pipe_ms > 0.4 * (dt - 16.7)) { ++hitch_by_pipe; cause = "pipelines nuevas"; }
++                    else if (tex_ms > 0.4 * (dt - 16.7)) { ++hitch_by_tex; cause = "texturas"; }
++                    if (pipe_ms <= 0.4 * (dt - 16.7) && tex_ms <= 0.4 * (dt - 16.7) &&
++                        hitch_present_ms > 0.4 * (dt - 16.7))
++                        cause = "presentacion (ventana o driver)";
++                    if (hitch_logged < 40) {
++                        ++hitch_logged;
++                        std::printf("tiron: %.0f ms antes del cuadro %llu: presentacion anterior %.0f ms, %u pipelines "
++                                    "nuevas (%.0f ms), %u texturas (%.0f ms); causa probable: %s\n",
++                                    dt, static_cast<unsigned long long>(frame), hitch_present_ms, pipes, pipe_ms, tex_n,
++                                    tex_ms, cause);
++                    }
++                }
++            }
++            hitch_last = now;
++            hitch_present_ms = 0;
++            hitch_pipe_ms = renderer.pipeline_ms;
++            hitch_pipes = renderer.pipelines_in_play;
++            hitch_tex_ms = renderer.textures().texture_get_ms;
++            hitch_tex_n = renderer.textures().decoded;
++        }
++        struct PresentEnd {
++            Live& o;
++            ~PresentEnd() {
++                o.hitch_present_ms =
++                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - o.hitch_last).count();
++            }
++        } present_end{*this};
+         guest_frame = frame;
+         struct SlowFrameLog {
+             Live& owner;
+@@ -2266,6 +2331,13 @@
+     dream::render::vk::Renderer renderer;
+     dream::render::vk::Offscreen offscreen;
+     dream::render::vk::Presenter presenter;
++    // Tirones (fase 10.4): pausas de mas de 50 ms entre dos cuadros presentados y su causa probable.
++    std::string pipeline_cache_path;
++    std::chrono::steady_clock::time_point hitch_last{};
++    double hitch_pipe_ms = 0, hitch_tex_ms = 0, hitch_present_ms = 0;
++    std::uint32_t hitch_pipes = 0, hitch_tex_n = 0;
++    unsigned hitches = 0, hitch_by_pipe = 0, hitch_by_tex = 0, hitch_logged = 0;
++    double hitch_worst = 0;
+     // Capa de texto nitido (fase 10.3): menus, contador, red y dano del combo a la resolucion de la
+     // ventana, encima del cuadro. Solo se vuelve a dibujar y a subir cuando cambia lo que muestra.
+     dream::render::vk::Presenter ui_layer;
+@@ -4147,6 +4219,34 @@
+         std::printf("capa de texto: %llu cuadros con texto, %llu subidas a la GPU\n",
+                     static_cast<unsigned long long>(live->ui_frames),
+                     static_cast<unsigned long long>(live->ui_uploads));
++        std::printf("tirones de mas de 50 ms: %u (peor %.0f ms; por pipelines nuevas %u, por texturas %u, otros %u)\n",
++                    live->hitches, live->hitch_worst, live->hitch_by_pipe, live->hitch_by_tex,
++                    live->hitches - live->hitch_by_pipe - live->hitch_by_tex);
++        std::printf("pipelines: %u creadas jugando (peor %.0f ms, total %.0f ms)\n", live->renderer.pipelines_in_play,
++                    live->renderer.pipeline_worst_ms, live->renderer.pipeline_ms);
++        {
++            // Fase 10.4: se guardan para la proxima vez (cache del driver y combinaciones vistas).
++            std::error_code ec;
++            std::filesystem::create_directories("cache", ec);
++            const auto data = live->renderer.pipeline_cache_data();
++            if (!data.empty() && !live->pipeline_cache_path.empty()) {
++                std::ofstream out(live->pipeline_cache_path, std::ios::binary | std::ios::trunc);
++                out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
++            }
++            const auto keys = live->renderer.pipeline_keys();
++            if (!keys.empty()) {
++                // Las de sesiones anteriores tambien (se suman, no se reemplazan).
++                std::vector<std::uint16_t> all;
++                std::ifstream in("cache/pipelines.keys", std::ios::binary);
++                std::uint16_t k = 0;
++                while (in.read(reinterpret_cast<char*>(&k), sizeof k)) all.push_back(k);
++                in.close();
++                for (auto x : keys)
++                    if (std::find(all.begin(), all.end(), x) == all.end()) all.push_back(x);
++                std::ofstream out("cache/pipelines.keys", std::ios::binary | std::ios::trunc);
++                out.write(reinterpret_cast<const char*>(all.data()), static_cast<std::streamsize>(all.size() * 2));
++            }
++        }
+         const double cache_get_ms = live->offscreen.frames
+                                         ? live->renderer.textures().texture_get_ms /
+                                               static_cast<double>(live->offscreen.frames)

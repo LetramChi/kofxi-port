@@ -1,0 +1,2792 @@
+version = 1
+seed = 1
+duration_frames = 9500
+boot_timeout_frames = 40000
+
+[p1]
+team = ["duck-king", "kula", "oswald"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["kula", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 0
+frames = 9000
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 0
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 16
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 32
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 48
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 64
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 80
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 96
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 112
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 128
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 144
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 160
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 176
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 192
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 208
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 224
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 240
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 256
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 272
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 288
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 304
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 320
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 336
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 352
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 368
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 384
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 400
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 416
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 432
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 448
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 464
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 480
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 496
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 512
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 528
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 544
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 560
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 576
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 592
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 608
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 624
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 640
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 656
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 672
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 688
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 704
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 720
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 736
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 752
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 768
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 784
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 800
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 816
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 832
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 848
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 864
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 880
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 896
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 912
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 928
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 944
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 960
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 976
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 992
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1008
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1024
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1040
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1056
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1072
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1088
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1104
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1120
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1136
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1152
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1168
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1184
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1200
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1216
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1232
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1248
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1264
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1280
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1296
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1312
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1328
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1344
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1360
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1376
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1392
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1408
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1424
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1440
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1456
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1472
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1488
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1504
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1520
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1536
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1552
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1568
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1584
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1600
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1616
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1632
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1648
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1664
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1680
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1696
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1712
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1728
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1744
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1760
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1776
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1792
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1808
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1824
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1840
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1856
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1872
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1888
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1904
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1920
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1936
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1952
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1968
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 1984
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2000
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2016
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2032
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2048
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2064
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2080
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2096
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2112
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2128
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2144
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2160
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2176
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2192
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2208
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2224
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2240
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2256
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2272
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2288
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2304
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2320
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2336
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2352
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2368
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2384
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2400
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2416
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2432
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2448
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2464
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2480
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2496
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2512
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2528
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2544
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2560
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2576
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2592
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2608
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2624
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2640
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2656
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2672
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2688
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2704
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2720
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2736
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2752
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2768
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2784
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2800
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2816
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2832
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2848
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2864
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2880
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2896
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2912
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2928
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2944
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2960
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2976
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 2992
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3008
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3024
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3040
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3056
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3072
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3088
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3104
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3120
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3136
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3152
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3168
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3184
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3200
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3216
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3232
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3248
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3264
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3280
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3296
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3312
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3328
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3344
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3360
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3376
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3392
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3408
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3424
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3440
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3456
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3472
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3488
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3504
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3520
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3536
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3552
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3568
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3584
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3600
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3616
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3632
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3648
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3664
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3680
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3696
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3712
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3728
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3744
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3760
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3776
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3792
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3808
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3824
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3840
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3856
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3872
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3888
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3904
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3920
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3936
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3952
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3968
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 3984
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4000
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4016
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4032
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4048
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4064
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4080
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4096
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4112
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4128
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4144
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4160
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4176
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4192
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4208
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4224
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4240
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4256
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4272
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4288
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4304
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4320
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4336
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4352
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4368
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4384
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4400
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4416
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4432
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4448
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4464
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4480
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4496
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4512
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4528
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4544
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4560
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4576
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4592
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4608
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4624
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4640
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4656
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4672
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4688
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4704
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4720
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4736
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4752
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4768
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4784
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4800
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4816
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4832
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4848
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4864
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4880
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4896
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4912
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4928
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4944
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4960
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4976
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 4992
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5008
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5024
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5040
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5056
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5072
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5088
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5104
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5120
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5136
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5152
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5168
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5184
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5200
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5216
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5232
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5248
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5264
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5280
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5296
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5312
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5328
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5344
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5360
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5376
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5392
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5408
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5424
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5440
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5456
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5472
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5488
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5504
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5520
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5536
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5552
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5568
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5584
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5600
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5616
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5632
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5648
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5664
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5680
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5696
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5712
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5728
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5744
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5760
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5776
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5792
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5808
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5824
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5840
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5856
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5872
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5888
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5904
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5920
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5936
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5952
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5968
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 5984
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6000
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6016
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6032
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6048
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6064
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6080
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6096
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6112
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6128
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6144
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6160
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6176
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6192
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6208
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6224
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6240
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6256
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6272
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6288
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6304
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6320
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6336
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6352
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6368
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6384
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6400
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6416
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6432
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6448
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6464
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6480
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6496
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6512
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6528
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6544
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6560
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6576
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6592
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6608
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6624
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6640
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6656
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6672
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6688
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6704
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6720
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6736
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6752
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6768
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6784
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6800
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6816
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6832
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6848
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6864
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6880
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6896
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6912
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6928
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6944
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6960
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6976
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 6992
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 7008
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 7024
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 7040
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 7056
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 7072
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 7088
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 7104
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 7120
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 7136
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 7152
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 7168
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 7184
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 7200
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 7216
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 7232
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 7248
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 7264
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 7280
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 7296
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 7300
+frames = 2100
+buttons = ["lp", "start"]
+
+[[captures]]
+at = 0
+label = "before"
+
+[[captures]]
+at = 7000
+label = "pre-ko"
+
+[[captures]]
+at = 7400
+label = "post-ko"
+
+[[captures]]
+at = 7700
+label = "after-astart"
+
+[[captures]]
+at = 8200
+label = "resume-check"
+
+[[captures]]
+at = 9000
+label = "end"

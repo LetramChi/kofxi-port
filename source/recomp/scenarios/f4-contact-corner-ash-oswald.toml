@@ -1,0 +1,205 @@
+version = 1
+seed = 1
+duration_frames = 840
+boot_timeout_frames = 12000
+
+# F4 - esquina/pared con observable world_x (players[].x del muestreo de versus,
+# no coordenada de camara).  Ash (P1) persigue y golpea con el normal cercano
+# `b`; Oswald (P2) mantiene su espalda (`right` para el jugador de la derecha)
+# durante una ventana de 16 frames que cubre el contacto, de modo que entre en
+# guardia (acciones 47/48/49) en vez de recibir el golpe.
+#
+# Cada ciclo dura 80 frames: Ash camina 44 frames, Oswald arma la guardia 5
+# frames antes del ataque y Ash pulsa `b` durante 4 frames.  El empuje de la
+# guardia bloqueada desplaza a Oswald hacia la derecha; con Ash persiguiendo, la
+# camara acompana y Oswald alcanza el limite derecho del escenario.  A partir de
+# ahi los golpes bloqueados ya no lo desplazan: eso es el clamp que se mide.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 55
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 95
+frames = 16
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 100
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 135
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 175
+frames = 16
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 180
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 215
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 255
+frames = 16
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 260
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 295
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 335
+frames = 16
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 340
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 375
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 415
+frames = 16
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 420
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 455
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 495
+frames = 16
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 500
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 535
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 575
+frames = 16
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 580
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 615
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 655
+frames = 16
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 660
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 695
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 735
+frames = 16
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 740
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 775
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 2
+at = 815
+frames = 16
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 820
+frames = 4
+buttons = ["hp"]

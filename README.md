@@ -1,24 +1,35 @@
-# KOF XI Atomiswave for Windows x64
+# KOF XI Atomiswave — PC port
 
-Open **kofxi_boot.exe** in the root of the game folder, next to **SDL3.dll**, **libc++.dll**, and **libunwind.dll**. The game uses Vulkan and boots into the original arcade flow. Player 2 can join by inserting a coin and pressing Start.
+Native port of The King of Fighters XI (Atomiswave), recompiled with DreamRecomp, with rollback netplay (GekkoNet).
+
+| Platform | Status |
+|---|---|
+| Windows x64 | Available |
+| macOS | In development |
+
+**Download:** the ready-to-play ZIP of each version is on the [Releases](https://github.com/LetramChi/kofxi-port/releases/latest) page. Unzip it, then follow **Preparation** below with your own `kofxi.zip`. To update an existing installation, replacing **kofxi_boot.exe** is enough.
+
+On Windows, open **kofxi_boot.exe** in the root of the game folder, next to **SDL3.dll**, **libc++.dll**, and **libunwind.dll**. The game uses Vulkan and boots into the original arcade flow. Player 2 can join by inserting a coin and pressing Start.
 
 ## Game Menu
 
-**F2** or **Select + RB** opens the main menu and pauses the game. The main screen lists:
+**F2** or **Select + RB** opens the main menu and pauses the game. The version appears at the top right (for example **V9.9.1**). The game checks GitHub once at startup; when a newer version is published, the main menu shows **UPDATE GAME** (see **Updating** below). Set `KOFXI_UPDATE_CHECK=0` to skip the check. The main screen lists:
 
 | Entry | Functions |
 |---|---|
 | Resume Game | Closes the menu and returns to the game. The cursor starts here, so **F2** then **Enter** resumes at once. |
-| System | Display mode, scale, filter, textures, presentation (vsync), **Input Lag** (low / classic), **Run-Ahead** (off / 1 / 2 frames, offline only), **GPU** (auto / integrated / dedicated), **overlay** on/off, FPS counter, and master volume. |
-| Controllers | Choose P1 or P2 and keyboard or gamepad. Remap buttons (listed as Start, Coin, A–E, directions, Service, Test), adjust the deadzone, and reset bindings. The KEYBOARD page only accepts keys and the GAMEPAD page only accepts buttons and sticks. |
+| System | Display mode, scale, filter (**SHARP**, **SHARP+** or **SMOOTH**), textures, presentation (vsync), **Input Lag** (low / classic), **Run-Ahead** (off / 1 frame, offline only), **GPU** (auto / integrated / dedicated), **overlay** on/off, FPS counter, master volume, and **Board Test** (the Atomiswave TEST menu; second press to confirm; leaving it restarts the game; offline only). |
+| Controllers | Choose P1 or P2. **Device** starts on that player's gamepad when one is connected (P1 uses the first gamepad, P2 the second) and on the keyboard otherwise; the keyboard is always the last option. Below Trigger Ramp are **Test Controller** and **Quick Remap** (the cursor starts on Quick Remap, so **Enter** maps A–E, Start and Coin one by one). Then the buttons (Start, Coin, A–E, directions, Service, Test), deadzone and reset. The KEYBOARD page only accepts keys and the GAMEPAD page only accepts buttons and sticks. If P2 takes a key P1 was using, it is removed from P1. |
 | Cheats | Game rules at the top (all bosses, duplicate characters, stage, win limit), then life, super and TAG per player, LDM with any character, CPU STOP, round time, TIME STOP, and JUDGEMENT. |
 | Netplay | Play against another PC over the local network (beta). See **Netplay** below. |
+| Replays | Every fight you play is saved by itself (**Save Replays** turns it off). Pick one to watch it. See **Replays** below. |
+| Update to V9.x | Only when a newer version is published. Downloads and installs it, then restarts. See **Updating** below. |
 | Reset Game | Restarts the ROM. Requires a second press to confirm. |
 | Exit Game | Closes the game. Requires a second press to confirm. |
 
-Navigate with the arrow keys or D-pad. **Enter** or the bottom gamepad button opens a section. **Esc** or the right button returns to the main menu, with the cursor on the section you left. From the main screen, **Esc** resumes the game. **F2** also closes the menu. While binding a button, **Esc** cancels the capture (on the KEYBOARD page the gamepad's right button also cancels) and **Del** leaves the row unbound ("--"), for example to disable Service or Test. Del cannot be bound to a control. You can reserve **Start + Select** to exit from RetroFE or CoinOPS. **Select** on its own still inserts a coin upon release.
+Navigate with the arrow keys or D-pad. **Enter** or the bottom gamepad button opens a section. **Esc** or the right button returns to the main menu, with the cursor on the section you left. From the main screen, **Esc** resumes the game. **F2** also closes the menu. While binding a button, **Esc** cancels the capture (on the KEYBOARD page the gamepad's right button also cancels) and **Del** leaves the row unbound ("--"), for example to disable Service or Test. Del cannot be bound to a control. **Select** inserts a coin when released.
 
-Changes in Controllers and options in System and Cheats are saved to **config/kofxi.toml**. Scale and GPU take effect on the next launch.
+Changes in Controllers and options in System and Cheats are saved to **config/kofxi.toml**. Scale and GPU take effect on the next launch. If **config/kofxi.toml** is missing, the game creates it again with the factory settings (all cheats off). Buttons still held when a menu closes do not reach the game until you release them.
 
 ### Keys
 
@@ -28,9 +39,7 @@ All function keys, F1 to F12:
 |---|---|
 | F1 | Not used. |
 | F2 | Main menu (**Select + RB** on a gamepad). In netplay the game keeps running while the menu is open. |
-| F3 | Board TEST (P1): opens the Atomiswave system menu. Leaving it restarts the game, as on the real board. Disabled in netplay. |
-| F4 | Board SERVICE for P2. Disabled in netplay. |
-| F5 | Board TEST for P2. Disabled in netplay. |
+| F3, F4, F5 | Not used. Board TEST and SERVICE have no key by default (see below). |
 | F6 | Not used. |
 | F7 | Netplay: show or hide the player names and score (same as **F2 → Netplay → Overlay → Player names**). |
 | F8 | Show or hide the overlay artwork (fullscreen only). |
@@ -39,13 +48,19 @@ All function keys, F1 to F12:
 | F11 | Fullscreen or windowed (also **Alt + Enter**). **Ctrl + F11** captures the presented frame. |
 | F12 | Screenshot. |
 
-Other keys: **9** is P1 SERVICE, **Esc** goes back in menus, **Enter** confirms. Board keys (F3, F4, F5 and 9) are defaults and can be remapped in Controllers; the other function keys are fixed.
+Other keys: **Esc** goes back in menus, **Enter** confirms. While playing, **Esc** twice within 2 seconds closes the game (the first press only shows PRESS ESC AGAIN TO EXIT). The function keys are fixed.
 
-## Netplay (LAN, beta)
+**Board TEST and SERVICE.** Since 9.9.1 they have no key or button by default: a stray press in the middle of a fight opened the board menu and restarted the game. Use **F2 → System → Board Test**, or bind them in **Controllers** (rows SERVICE and TEST). Installations from 9.9 or older keep their old keys (F3, F4, F5, 9 and the stick clicks); clear them in Controllers with **Del** if you want.
 
-Two PCs on the same home network can play a versus match with rollback netcode ([GekkoNet](https://github.com/HeatXD/GekkoNet)). Both PCs need **the same version**: the same `kofxi_boot.exe` and the same game data prepared from the same ROM. If either differs, the connection is refused with a message. So far netplay has been tested on a home LAN only, not over the internet.
+## Updating
 
-**Before you play.** Map your controls on each PC in **F2 → Controllers** as **player 1** and close the screen to save them, or use the quick remap in **Test Controller** (below). In netplay every player uses the player 1 controls of their own PC, even the one who appears as player 2. Controls are not sent to the other PC.
+When a newer version is published, **F2** shows **UPDATE GAME** (TO V9.x) on the main screen. Press it twice (the second press confirms): the game downloads the new kit from this repository's release, checks it against the `SHA256.txt` published with it, replaces the program files and restarts by itself. The progress shows at the bottom of the menu; you can close the menu and keep playing meanwhile. Your settings (`config`), saves, replays, logs, game data and overlay are never touched. The previous files stay as `*.old` until the next start, and if anything fails half way the update is undone and the game stays as it was. If it cannot update (no internet, an antivirus blocks it, or a release without the Windows zip), the entry becomes **DOWNLOAD PAGE** and opens the release page in your browser. Updating is not available during netplay. Versions older than 9.9.1 do not have it: update those by hand once.
+
+## Netplay (LAN and internet, beta)
+
+Two PCs can play a versus match with rollback netcode ([GekkoNet](https://github.com/HeatXD/GekkoNet)), on the same home network or over the internet with a match code, without a VPN and without opening ports. Both PCs need **the same version**: the same `kofxi_boot.exe` and the same game data prepared from the same ROM. If either differs, the connection is refused with a message. Internet play has been tested between a home connection and a phone hotspot.
+
+**Before you play.** Map your controls on each PC in **F2 → Controllers** as **player 1** (**Quick Remap** is the fastest way) and close the screen to save them, or use the quick remap in **Test Controller** (below). In netplay every player uses the player 1 controls of their own PC, even the one who appears as player 2. Controls are not sent to the other PC.
 
 **Your name.** The first row of **F2 → Netplay** is **NAME**, up to 24 characters (letters, digits, space, `-`, `.` and `|`, for example `SDX | LETRAM`). It starts as the computer name. Type it on the keyboard or paste it with **Ctrl+V**; with a gamepad press the bottom button on the row, change each letter with Up/Down, move with Left/Right and press the button again to finish. Letters are shown in capitals because the game font has no lowercase.
 
@@ -53,51 +68,69 @@ Two PCs on the same home network can play a versus match with rollback netcode (
 
 1. On the host PC: **F2 → Netplay**, set **Mode** to **HOST (PLAYER 1)** and choose **WAIT FOR PLAYER 2**.
 2. On the other PC: **F2 → Netplay**, set **Mode** to **JOIN (PLAYER 2)**. The page searches the local network and lists the games waiting there with the host's name and IP: choose one and press Enter. The IP is always shown because two players may use the same name. A game marked **OTHER VERSION** has a different EXE or game data and cannot be joined.
-3. If no game is listed, type the host's IP in **Host IP** and choose **CONNECT**. To find it, run `ipconfig` in PowerShell on the host and look for the IPv4 address (for example `192.168.1.20`). On the keyboard, type the digits and dots, or press **Ctrl+V** to paste a copied IP. On a gamepad, press the bottom button on Host IP, change each character with Up/Down, move with Left/Right and press the bottom button again to finish. The last hosts you connected to appear under **RECENT**, with their name and IP.
+3. If no game is listed, type the host's IP in **Host IP / Code** and choose **CONNECT**. To find it, run `ipconfig` in PowerShell on the host and look for the IPv4 address (for example `192.168.1.20`). On the keyboard, type the digits and dots, or press **Ctrl+V** to paste a copied IP. On a gamepad, press the bottom button on Host IP / Code, change each character with Up/Down, move with Left/Right and press the bottom button again to finish. The last hosts you connected to appear under **RECENT**, with their name and IP.
 4. The host sends its save memories to the guest and both games restart in netplay mode at the versus character select. The host is player 1 and the guest is player 2.
 
-The first time, Windows Firewall may ask for permission: allow **private networks**. Netplay uses UDP port **7000** on both PCs. If they cannot see each other, both PCs must be on the same network (the first three numbers of the IP must match, for example `192.168.1.x`).
+**Playing over the internet.**
+
+1. The host chooses **WAIT FOR PLAYER 2** as usual. A moment later the page shows **INTERNET CODE: ABC-D23**, six letters and digits. Send it to the other player by chat. The local network list keeps working at the same time.
+2. The guest sets **Mode** to **JOIN (PLAYER 2)**, types the code in **Host IP / Code** (with or without the dash) and chooses **CONNECT**. The code never contains 0, O, 1 or I.
+3. Both games send packets to every address of the other one at the same time (home network, internet IPv4 and IPv6) and keep the first that answers, usually in 1 to 3 seconds. Then the session starts exactly as on a LAN.
+
+The code is copied to the host's clipboard (**(COPIED)** appears next to it), ready to paste into a chat; the guest pastes it with **Ctrl+V** in HOST IP / CODE, or enters it with the D-pad (every letter of the code is reachable). The code only works while the host is waiting. The match server is a small free service on Cloudflare (`server/kofxi-match` in the source): it only exchanges the two PCs' addresses, and the match itself goes directly between both PCs. Over the internet the menu shows **INTERNET** instead of the other player's IP, so nobody's public IP appears on a stream; the session log still records it. If the guest cannot connect within 25 seconds, the routers on both sides block direct connections (strict NAT, common on some mobile networks); a relay for those cases is planned. Ping depends on both connections: a wired connection gives the lowest, and a phone hotspot adds 30 to 50 ms. **Input Delay AUTO** adapts to it. To use another match server, or none, set `net_server = 'https://...'` or `net_server = 'off'` in the `[jugador]` section of config/kofxi.toml.
+
+On Windows, the first time, Windows Firewall may ask for permission: allow **private networks**, and **public networks** too for internet play (a phone hotspot is usually a public network). Netplay uses UDP port **7000** on both PCs. If they cannot see each other, both PCs must be on the same network (the first three numbers of the IP must match, for example `192.168.1.x`).
 
 | Option | Meaning |
 |---|---|
 | Input Delay | Frames of input delay, 0–6 or **AUTO** (default). Only the host chooses it. AUTO measures the ping before starting: on a home network (ping under 20 ms) it picks **1**, and rollback corrects the few inputs that arrive late; over longer distances it adds one frame for every 16 ms of one-way delay. |
+| Your Input Delay | During a session: your own input delay, 0–6. It changes only your side (the other player keeps theirs) and is applied at once; the line at the bottom right shows **DELAY YOU x / RIVAL y**. Best changed between rounds. |
 | Max Rollback | Most frames the game may rewind to correct a late input, 4–8 (default 6). Only the host chooses it. |
-| Overlay | Player names **(F7)**, score, FPS + stats **(F10)** and stats detail (simple or full). Saved to config/kofxi.toml. Available before, while waiting and during a session. |
+| Overlay | Player names **(F7)**, score, FPS + stats **(F10)**, stats detail (simple or full) and **Combo Damage** (on by default, offline too: from the second hit, the damage of the current combo appears in a box above HIT COMBO, for example **45 DMG**, in the game's own units: 112 is one character's full life). Saved to config/kofxi.toml. Available before, while waiting and during a session. |
 | Test Controller | Shows the stick and the A–D, E, Start and Coin buttons exactly as netplay sends them. Available before connecting, while the host waits and during a session. **Hold Start for 2 seconds** for a quick remap: press, one by one, A LP, B LK, C HP, D HK, E, Start and Coin. A key goes to your keyboard and a button or stick to your gamepad; if it was on another control it is removed there. **Esc** skips one, **Del** clears the key. It is saved when you finish. Hold Esc to go back. |
 | Leave Netplay | Ends the session and restarts the game offline with your own save memories. Requires a second press. |
 
 **Starting a session.** The first session between two PCs boots the game by itself to the character select (about 7 seconds) and saves that point to **saves/netplay.state** on both PCs. Later sessions load it in a fraction of a second. The file is checked with a fingerprint on both PCs and rebuilt automatically when it does not match, for example after updating the EXE. Every session starts with exactly **2 credits**, which both players use to enter, so the character select opens with 0 credits and nobody's team picked, whatever credits each PC had left from offline play.
 
+**All characters.** In netplay every hidden character is available on both PCs, even if the host's save does not have them yet: the five the game unlocks with play time (Gai, Hayate, Adelheid, Silber, Jyazu) and the bosses Shion and Magaki. Offline the same is the **All Bosses** cheat. Your own save is not changed.
+
 **Arcade rules.** As in an arcade or Fightcade, the winner keeps playing against the CPU. The loser rejoins with **Coin** and **Start**. There is no automatic rematch and no free play.
 
-**During a session.** In a fight, each player's name and score appear under their **CHALLENGER**: P1 on the left in red, P2 on the right in blue (for example `P1 SDX | LETRAM  1`). On the other screens (character select, order select, winner, continue) they move to the **CREDIT(S)** row, P1 on the left and P2 on the right. Against the CPU, the side still playing shows its score under CHALLENGER, so its name moves to the CREDIT(S) row on its side; the other player's name stays at the top. The score counts **versus fights only** (both sides human), one per full match, and starts at 0 on every connection; wins against the CPU do not count. **F7** shows or hides the names and score.
+**During a session.** Each player's name and score stay at the top, under their **CHALLENGER**, on every screen (character select, fight, winner, continue) and against the CPU too: P1 on the left in red, P2 on the right in blue (for example `P1 SDX | LETRAM  1`). The score counts **versus fights only** (both sides human), one per full match, and starts at 0 on every connection; wins against the CPU do not count. **F7** shows or hides the names and score.
 
 A grey line at the bottom right, between CREDIT(S) and the P2 power gauge, shows the FPS, the ping, the input delay and the last rollback (for example `60 FPS 1.00X   32MS D2 RB0`). **F10** shows or hides it. With **Stats detail: full** (F2 → Netplay → Overlay) a second line shows the jitter and the average and maximum rollback; in a fight it sits at the bottom left so it does not cover the power gauges. **F2 does not pause in netplay**: the game keeps running for both players and your controls are released while the menu is open. Cheats, board TEST and SERVICE are disabled. Use **F2 → Netplay → Leave Netplay** to go back to offline play.
 
 **Disconnections.** A large notice appears when the connection becomes unstable (**CONNECTION UNSTABLE, RECONNECTING**), when it recovers (**CONNECTION RESTORED**) and when the session ends (**<NAME> LEFT THE MATCH**, **<NAME> CLOSED THE GAME** or **CONNECTION LOST**). After the session ends, **Enter** or **A** continues offline and **F2** opens the menu. **DESYNC DETECTED** appears if the two games ever drift apart. A short pause on your own PC (for example loading a window) is not reported as a network problem.
 
-**Windows Defender.** Some versions of Defender report `kofxi_boot.exe` as `Trojan:Win32/Bearfoos.B!ml` and delete it. The `!ml` suffix means a machine-learning guess, not a known virus: the EXE is not signed and opens network sockets. If it happens, restore the file from **Protection history** and add the game folder as an exclusion in **Virus & threat protection → Manage settings → Exclusions**.
+**Windows Defender (Windows only).** Some versions of Defender report `kofxi_boot.exe` as `Trojan:Win32/Bearfoos.B!ml` and delete it. The `!ml` suffix means a machine-learning guess, not a known virus: the EXE is not signed and opens network sockets. If it happens, restore the file from **Protection history** and add the game folder as an exclusion in **Virus & threat protection → Manage settings → Exclusions**.
 
 **Save memories.** The guest plays with a copy of the host's save memories in **saves_red**. Your own **saves** folder is never changed by netplay, and nothing played online is saved.
 
-**Script alternative.** **jugar_red.ps1** starts the same session from PowerShell and prints the connection messages:
+**Reports.** Each session writes a log, the confirmed inputs and a per-frame memory trace to **logs/red** with the date and time in the name (about 1 MB every 10 minutes); the newest 20 sessions are kept. The log records both players' names and IPs, each fight's teams, every versus win and the final score. If you get a desync, send the `.log`, `.inputs` and `.trace` files from both PCs.
 
-~~~powershell
-powershell -ExecutionPolicy Bypass -File .\jugar_red.ps1 -Anfitrion              # host, player 1
-powershell -ExecutionPolicy Bypass -File .\jugar_red.ps1 -Invitado 192.168.1.20  # guest, player 2
-~~~
+## Replays
 
-**Reports.** Each session writes a log, the confirmed inputs and a per-frame memory trace to **logs/red** with the date and time in the name (about 1 MB every 10 minutes). The log records both players' names and IPs, each fight's teams, every versus win and the final score. If you get a desync, send the `.log`, `.inputs` and `.trace` files from both PCs. **diagnostics/repetir_sesion.ps1** replays a recorded session offline to check it.
+Every fight is saved by itself to the **replays** folder, offline (versus or against the CPU) and in netplay, on both PCs. A replay keeps the game as it was when the fight started and the buttons of both players, so it is small: about 4–8 MB each. The newest 50 are kept; older ones are deleted.
+
+**F2 → Replays** lists them, newest first, with the date, the type (**NET**, **VS** or **CPU**) and the two names; the teams of the selected one appear at the bottom. **Left/Right** change the page. **Enter** plays it. When the replay ends, or when you leave it, you are back on the list with the same replay selected, so you can pick another; the game you were playing waits behind the menu exactly where it was. The first row, **SAVE REPLAYS**, turns recording on or off (on by default; off saves nothing, offline or in netplay).
+
+| While watching | Key or button |
+|---|---|
+| Pause / continue | **Enter** or **Start** |
+| One frame forward (paused) | **Right**, **Z** or **A** |
+| Speed x1, x2, x4 | **Up** / **Down** |
+| Next round | **W**, **S**, **RT** or **Y** |
+| Back to the list | **Esc**, **X** or **B** |
+
+The buttons of each side appear at the sides of the screen, below the combo counter: the direction as on a number pad (**5** neutral, **6** forward to the right, **2** down, **3** down-right...), then **A** to **E**, and in grey how many frames each change lasted. Your save memories are never written while a replay plays. The replay checks itself frame by frame; if it ever drifts from what was recorded (for example a replay made with an older version), **OUT OF SYNC** appears with the time. A fight is not saved if a cheat changes during it. Setting `KOFXI_NO_REPLAYS=1` also turns recording off.
+
+**Checking replays.** `Verificar_Repeticiones.cmd` (in the game folder) plays every replay in the **replays** folder at full speed and writes the result to `logs/verificacion-replays.txt`: **IGUAL** (same) when the replay matches what was recorded frame by frame, or **PROBLEMA** with where it drifts. It takes a few seconds per fight; **Esc** stops it. The same check runs with `kofxi_boot.exe --verificar-replays [folder]`.
 
 ## Preparation
 
-With Python **3.11 or later**, place **kofxi.zip** in **roms** or next to the EXE and run **Prepare_KOF_XI.cmd**. You can also drag and drop the ZIP onto the CMD or select it in the file dialog. Once the installation is prepared, simply open the EXE.
+No Python needed. Open **kofxi_boot.exe**: the first time it asks for your **kofxi.zip** (the Atomiswave set, the same one Flycast and MAME use), checks it and prepares the game in a few seconds, then starts. If **kofxi.zip** is already in **roms** or next to the EXE, or you drag it onto the EXE, it does not ask. This happens only once.
 
-If you are importing Flycast unlocks, place the **kofxi.zip.nvmem** and **kofxi.zip.nvmem2** memory files in **nvram** before preparing the game. They are also searched for next to the cartridge and in an `nvram` folder alongside an external `roms` folder. To import `nvmem2`, the preparer requires the corresponding BIOS in **awbios.zip** or **bios0.ic23**, or included in the set. You can specify exact paths from the root of the kit:
-
-~~~powershell
-py -3 tools/prepare.py --roms "D:/Arcade/roms/kofxi.zip" --guardados "D:/Arcade/nvram" --bios "D:/Arcade/roms/awbios.zip"
-~~~
+To bring your Flycast unlocks, put **kofxi.zip.nvmem** and **kofxi.zip.nvmem2** next to your kofxi.zip or in **nvram** before the first start. For `nvmem2` the BIOS **awbios.zip** (or **bios0.ic23**) must be in that same folder. An existing profile in **saves** is never overwritten.
 
 ## macOS and Linux
 
@@ -151,15 +184,18 @@ powershell -ExecutionPolicy Bypass -File .\jugar_red.ps1 -Invitado 100.64.0.10 -
 | Location | Purpose |
 |---|---|
 | `config/kofxi.toml` | Desktop, controls, game, and cheat configuration. The small `game` and `binary` blocks tell the executable which program to load and where to boot. |
-| `config/extracted/kofxi_payload.bin` and `data/` | Prepared program and cartridge used by the EXE. |
+| `config/extracted/kofxi_payload.bin` and `data/` | Prepared program and cartridge used by the EXE. If they are missing, the EXE asks for kofxi.zip again. |
+| `cache/` | Shader pipelines saved by the game. It can be deleted; it is rebuilt while playing. |
+| `replays/` | Saved fights (**.kxr**). They can be copied to another PC with the same version, or deleted. |
 | `saves/` | Active port save memories, including `console.bin` and `aw_bios_flash.bin`. Keep this folder to preserve your profile. |
 | `saves_red/` | Copy of the host's save memories for the last netplay session. Created by netplay; it can be deleted. |
 | `overlays/` | PNG bezels/frames. The configuration selects one by its path. |
-| `logs/` | Last session report and startup messages. Netplay sessions are kept in `logs/red`. |
-| `sources/` | Buildable source code, recompiler data, and instructions in `BUILD.md`. |
-| `diagnostics/` and `tests/` | Combat test using a copy of the profile, results for this release, and menu screenshots. |
+| `logs/` | Last session report and startup messages (`startup.log`, and `startup-anterior.log` from the time before). Netplay sessions are kept in `logs/red`. |
+| `Verificar_Repeticiones.cmd` | Checks every saved replay against this version (see **Replays**). |
+| `sources/` | Build instructions in `BUILD.md`. The source code is in the repository's `source/` folder, and each release also attaches it as `kofxi-port-source.zip`. |
+| `tests/RESULTS.md` | Results for this release (the repository also has the menu screenshots). |
 
-After the preparer displays **Preparacion completada** (Preparation complete), launch the game and verify your unlocks. You can archive **roms/kofxi.zip**, the BIOS, and the original **nvram** copies outside the kit. If you use Flycast or other games with those files, keep the copy they use.
+Once the game has started, verify your unlocks. You can archive **roms/kofxi.zip**, the BIOS, and the original **nvram** copies outside the kit. If you use Flycast or other games with those files, keep the copy they use.
 
 ## Console, fullscreen, and overlay
 
@@ -179,10 +215,10 @@ The long **[functions]** list and **symbols.tsv** are located in the sources und
 
 ## Performance with Vulkan
 
-In **F2 → System → Scale**, **1x** uses the internal 640 x 480 resolution even when playing in fullscreen. The port scales the image to fit the monitor. You can check the FPS and relative game speed with **F10**.
+In **F2 → System → Scale**, **1x** uses the internal 640 x 480 resolution even when playing in fullscreen. The port scales the image to fit the monitor. **Filter → SHARP+** keeps pixels square and only softens the edge between them when the scale is not a whole number (at whole-number scales it looks exactly like SHARP); **SMOOTH** blurs the whole image. Menus, the FPS line and the combo damage are drawn at the window's resolution, so they stay crisp with any filter. Shader pipelines are kept in **cache/** after the first run, so new effects do not stutter the next time. You can check the FPS and relative game speed with **F10**.
 
 **System → Input Lag.** **LOW** (default) shows each frame as soon as the game finishes it and reads the controls just before the next one. In tests the time the program adds between reading the controls and handing the picture to the screen dropped from about 17 ms (**CLASSIC**, the previous order) to 5–7 ms, on both test PCs and in netplay. CLASSIC is kept for comparison. Every 30 s **startup.log** writes a `latencia:` line with the average and the peak.
 
-**System → Run-Ahead** (offline only; it switches itself off in netplay). KOF XI draws the result of a button press two frames after it reads it; this port already shows each drawing at once, without the extra frame the board's double buffering adds. Run-ahead removes those two frames too: every frame the game is saved, run 1 or 2 frames further with the same input (silently), the last one is shown and the game goes back. **1 FRAME** removes 16 ms, **2 FRAMES** 33 ms; a few moves that respond one frame earlier skip their first animation frame with 2. It costs emulating 1 or 2 extra frames per frame (no extra drawing). Off by default. If the PC cannot keep up (more than 20% of frames over 16.7 ms in 2 s), it lowers itself one step and goes back up after 30 s without trouble; startup.log records each change. Measured work per frame (limit 16.7 ms): 4.6–5.7 ms without run-ahead, 6–10 ms with 1 and 7–12 ms with 2 on the two test PCs.
+**System → Run-Ahead** (offline only; it switches itself off in netplay). KOF XI draws the result of a button press two frames after it reads it; this port already shows each drawing at once, without the extra frame the board's double buffering adds. **1 FRAME** removes one more frame (16 ms): every frame the game is saved, run one frame further with the same input (silently), that frame is shown and the game goes back. It costs emulating one extra frame per frame (no extra drawing). Off by default. In scenes where the game itself skips frames (transitions, loading between rounds) the normal frames are shown, so the picture never freezes. If the PC cannot keep up (more than 20% of frames over 16.7 ms in 2 s), it switches itself off and comes back after 30 s without trouble; startup.log records each change. **2 FRAMES** is disabled since 9.8: it caused stutters between rounds and will return when that is fixed; a saved value of 2 becomes 1. Measured work per frame (limit 16.7 ms): 4.6–5.7 ms without run-ahead and 5–10 ms with 1 on the two test PCs.
 
 On laptops with two GPUs, **System → GPU** chooses the integrated or dedicated one (the `KOFXI_GPU` environment variable, `integrada` or `dedicada`, overrides it for one session). At 640 x 480 the game is limited by the CPU, not the GPU: an integrated Radeon 680M runs it as fast as an RTX 3070 Ti. Results for this release are in **tests/RESULTS.md**.

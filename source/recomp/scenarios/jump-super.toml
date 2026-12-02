@@ -1,0 +1,27 @@
+# Super jump: tap down 2F, luego up sostenido. Estado 4->8->20->23; altura 181, 35F.
+version = 1
+seed = 1
+duration_frames = 260
+boot_timeout_frames = 40000
+
+[p1]
+team = ["ash", "gato", "ryo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["terry", "kim", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 88
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 90
+frames = 50
+buttons = ["up"]

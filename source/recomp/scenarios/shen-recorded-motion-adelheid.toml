@@ -1,0 +1,79 @@
+# Copy Arcade pad transitions 2296..2318, translated by -2196 frames.
+version = 1
+seed = 1
+duration_frames = 300
+boot_timeout_frames = 12000
+[p1]
+team = ["shen-woo", "ash", "oswald"]
+order = "ABC"
+leader = 1
+[p2]
+team = ["adelheid", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 10
+frames = 70
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 100
+frames = 5
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 105
+frames = 2
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 107
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 109
+frames = 2
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 111
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 114
+frames = 4
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 118
+frames = 1
+buttons = ["left", "hp"]
+
+[[actions]]
+player = 1
+at = 119
+frames = 4
+buttons = ["hp"]
+
+[[captures]]
+at = 125
+label = "shen-motion-125"
+
+[[captures]]
+at = 150
+label = "shen-motion-150"
+
+[[captures]]
+at = 180
+label = "shen-motion-180"

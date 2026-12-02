@@ -1,0 +1,284 @@
+--- a/render/include/dream/render/input_menu.h
++++ b/render/include/dream/render/input_menu.h
+@@ -123,7 +123,7 @@
+ 
+ class SystemMenu {
+ public:
+-    enum class Action { None, Changed, Exit, Close, Launch, Reset, Controllers };
++    enum class Action { None, Changed, Exit, Close, Launch, Reset, Controllers, ToggleFullscreen };
+ 
+     void open(const SystemSettings& settings, bool launcher = false);
+     void close() { open_ = false; }
+@@ -137,6 +137,7 @@
+     Action adjust(int delta);
+     Action activate();
+     Action back();
++    void set_fullscreen(bool enabled) noexcept { fullscreen_ = enabled; }
+ 
+     void draw(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height) const;
+ 
+@@ -149,6 +150,7 @@
+         kSameCharsRow,
+         kStageRow,
+         kVsLimitRow,
++        kDisplayModeRow,
+         kScaleRow,
+         kFilterRow,
+         kTspFilterRow,
+@@ -184,6 +186,7 @@
+     bool open_ = false;
+     bool dirty_ = false;
+     bool launcher_ = false;
++    bool fullscreen_ = false;
+     int row_ = 0;
+     bool reset_armed_ = false;  // RESET GAME pide una segunda pulsacion para confirmar
+ };
+--- a/render/src/input_menu.cpp
++++ b/render/src/input_menu.cpp
+@@ -217,7 +217,11 @@
+         return {kCheatP1Life, kCheatP2Life, kCheatP1Super, kCheatP2Super, kCheatP1Tag,
+                 kCheatP2Tag, kCheatLdmAny, kCheatCpuStop, kCheatRoundTime, kCheatTimeStop,
+                 kCheatJudge, kCloseRow};
+-    std::vector<int> rows{kUnlockBossesRow, kSameCharsRow, kStageRow, kVsLimitRow, kScaleRow,
++    std::vector<int> rows{kUnlockBossesRow, kSameCharsRow, kStageRow, kVsLimitRow,
++#ifdef KOFXI_WINDOWS_UI
++                          kDisplayModeRow,
++#endif
++                          kScaleRow,
+                           kFilterRow, kTspFilterRow, kPresentRow, kFpsRow, kVolumeRow,
+                           kResetRow, kExitRow, kCloseRow};
+     if (launcher_) rows.insert(rows.begin(), kStartRow);
+@@ -283,6 +287,7 @@
+                                      static_cast<int>(count));
+     };
+     switch (id) {
++        case kDisplayModeRow: return Action::ToggleFullscreen;
+         case kScaleRow:
+             settings_.scale = static_cast<unsigned>(
+                 std::clamp(static_cast<int>(settings_.scale) + step, 1, 3));
+@@ -376,6 +381,7 @@
+         return Action::Exit;
+     if (id == kCloseRow)
+         return back();
++    if (id == kDisplayModeRow) return Action::ToggleFullscreen;
+     if (id == kControllersRow)
+         return Action::Controllers;
+     if (id == kSystemRow || id == kCheatsRow) {
+@@ -520,6 +526,9 @@
+             static const char* const kLimits[] = {"< AUTO >", "< NONE >", "< 10 WINS >", "< 20 WINS >", "< 30 WINS >", "< EVENT (1) >"};
+             row(kVsLimitRow, "VS LIMIT", kLimits[std::min(settings_.cheat_vs_limit, 5u)]);
+         }
++#ifdef KOFXI_WINDOWS_UI
++        row(kDisplayModeRow, "DISPLAY MODE", fullscreen_ ? "< FULLSCREEN >" : "< WINDOWED >");
++#endif
+         row(kScaleRow, "SCALE *", "< " + std::to_string(settings_.scale) + "X >");
+         row(kFilterRow, "FILTER", settings_.smooth ? "< SMOOTH >" : "< SHARP >");
+         row(kTspFilterRow, "TEXTURES", settings_.bilinear ? "< BILINEAR >" : "< POINT >");
+--- a/render/include/dream/render/vk/window.h
++++ b/render/include/dream/render/vk/window.h
+@@ -29,7 +29,7 @@
+ //   arrow keys   d-pad          Z X A S   the A, B, X and Y buttons
+ //   return       start          Q W       the left and right analogue triggers
+ //   F12          screenshot     F11       capture everything about this frame
+-//   F1           the binding screen
++//   F2           the desktop system menu
+ //   escape       quit, or back while the binding screen is up
+ //
+ // These are the launcher's own keys and are deliberately not bindable. Menu and Back in particular
+@@ -55,6 +55,7 @@
+     Mute,
+ #ifdef KOFXI_WINDOWS_UI
+     ToggleOverlay,
++    ToggleFullscreen,
+ #endif
+     Count
+ };
+@@ -82,6 +83,7 @@
+ #ifdef KOFXI_WINDOWS_UI
+     void start_fullscreen(bool enabled) noexcept { initial_fullscreen_ = enabled; }
+     bool fullscreen() const noexcept;
++    bool set_fullscreen(bool enabled);
+ #endif
+ 
+     // Acquires the next image. Returns false when the swapchain needs rebuilding (a resize), in
+--- a/render/src/vk/window.cpp
++++ b/render/src/vk/window.cpp
+@@ -15,14 +15,21 @@
+ 
+ // The keyboard layout, in Control order. Scancodes rather than key codes, so the physical key is
+ // the same wherever the layout puts the letter on it.
++#ifdef KOFXI_WINDOWS_UI
++constexpr auto kBindingsKey = SDL_SCANCODE_UNKNOWN;
++constexpr auto kBindingsButton = SDL_GAMEPAD_BUTTON_INVALID;
++#else
++constexpr auto kBindingsKey = SDL_SCANCODE_F1;
++constexpr auto kBindingsButton = SDL_GAMEPAD_BUTTON_BACK;
++#endif
+ constexpr SDL_Scancode kScancodes[static_cast<unsigned>(Control::Count)] = {
+     SDL_SCANCODE_UP,     SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
+     SDL_SCANCODE_Z,      SDL_SCANCODE_X,    SDL_SCANCODE_A,    SDL_SCANCODE_S,
+     SDL_SCANCODE_RETURN, SDL_SCANCODE_Q,    SDL_SCANCODE_W,    SDL_SCANCODE_F12,
+-    SDL_SCANCODE_F11,    SDL_SCANCODE_F10,  SDL_SCANCODE_F1,   SDL_SCANCODE_ESCAPE,
++    SDL_SCANCODE_F11,    SDL_SCANCODE_F10,  kBindingsKey,   SDL_SCANCODE_ESCAPE,
+     SDL_SCANCODE_F2,     SDL_SCANCODE_F9,
+ #ifdef KOFXI_WINDOWS_UI
+-    SDL_SCANCODE_F8,
++    SDL_SCANCODE_F8, SDL_SCANCODE_UNKNOWN,
+ #endif
+ };
+ 
+@@ -36,10 +43,10 @@
+     SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_SOUTH,     SDL_GAMEPAD_BUTTON_EAST,
+     SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID,   SDL_GAMEPAD_BUTTON_START,
+     SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID,   SDL_GAMEPAD_BUTTON_INVALID,
+-    SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID,   SDL_GAMEPAD_BUTTON_BACK,
++    SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID,   kBindingsButton,
+     SDL_GAMEPAD_BUTTON_EAST,       SDL_GAMEPAD_BUTTON_INVALID,   SDL_GAMEPAD_BUTTON_INVALID,
+ #ifdef KOFXI_WINDOWS_UI
+-    SDL_GAMEPAD_BUTTON_INVALID,
++    SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID,
+ #endif
+ };
+ }  // namespace
+@@ -323,6 +330,13 @@
+     return window_ && (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN);
+ }
+ 
++bool Window::set_fullscreen(bool enabled) {
++    if (window_ && SDL_SetWindowFullscreen(window_, enabled) && SDL_SyncWindow(window_))
++        return fullscreen() == enabled;
++    std::fprintf(stderr, "display mode: %s\n", SDL_GetError());
++    return false;
++}
++
+ bool Window::desktop_button(SDL_Gamepad* g, int code) const {
+     if (code == SDL_GAMEPAD_BUTTON_BACK) return false;
+     for (std::size_t i = 0; i < arcade_buttons_.size() && i < pads_.size(); ++i) {
+@@ -429,7 +443,7 @@
+     bool captured_this_poll = false;
+ #ifdef KOFXI_WINDOWS_UI
+     using Pad = kofxi::desktop::ArcadeButtons;
+-    bool open_bindings = false, open_system = false, capture_frame = false, toggle_art = false;
++    bool open_system = false, capture_frame = false, toggle_art = false, toggle_fullscreen = false;
+ #endif
+     SDL_Event ev;
+     while (SDL_PollEvent(&ev)) {
+@@ -447,8 +461,7 @@
+                     capture_frame = true;
+                 } else {
+                     if (alt_enter) block_return_ = true;
+-                    if (!SDL_SetWindowFullscreen(window_, !fullscreen()))
+-                        std::fprintf(stderr, "pantalla completa: %s\n", SDL_GetError());
++                    toggle_fullscreen = true;
+                 }
+                 continue;
+             }
+@@ -464,7 +477,6 @@
+                     auto key = code == SDL_GAMEPAD_BUTTON_BACK ? Pad::Button::Back :
+                                code == SDL_GAMEPAD_BUTTON_START ? Pad::Button::Start : Pad::Button::Shoulder;
+                     const auto action = arcade_buttons_[p].change(key, ev.gbutton.down, escape_quits_);
+-                    open_bindings |= action == Pad::Action::Bindings;
+                     open_system |= action == Pad::Action::System;
+                     break;
+                 }
+@@ -569,7 +581,7 @@
+         held_[i] = now;
+         pressed_[i] = now && !was;
+ #ifdef KOFXI_WINDOWS_UI
+-        if (i == static_cast<unsigned>(Control::Menu)) pressed_[i] |= open_bindings;
++        if (i == static_cast<unsigned>(Control::ToggleFullscreen)) pressed_[i] = toggle_fullscreen;
+         if (i == static_cast<unsigned>(Control::Options)) pressed_[i] |= open_system;
+         if (i == static_cast<unsigned>(Control::Capture)) pressed_[i] = capture_frame;
+         if (i == static_cast<unsigned>(Control::ToggleOverlay)) pressed_[i] = toggle_art;
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -511,6 +511,15 @@
+         if (window.context().device()) vkDeviceWaitIdle(window.context().device());
+     }
+ 
++    std::filesystem::path display_profile;
++    void toggle_fullscreen() {
++        const bool target = !window.fullscreen();
++        if (window.set_fullscreen(target)) {
++            if (!kofxi::desktop::store_fullscreen(display_profile, target))
++                std::fprintf(stderr, "display mode changed for this session; cannot save the TOML\n");
++        }
++        system.set_fullscreen(window.fullscreen());
++    }
+     void prepare_artwork(VkCommandBuffer cmd) {
+         if (artwork_ready || artwork_tried || !display.overlay_enabled || display.png.empty() ||
+             !window.fullscreen()) return;
+@@ -732,6 +741,9 @@
+                 return false;
+             update_counter(guest_cycles);
+ #ifdef KOFXI_WINDOWS_UI
++            if (window.pressed(dream::render::vk::Control::ToggleFullscreen))
++                toggle_fullscreen();
++            system.set_fullscreen(window.fullscreen());
+             if (window.fullscreen() && window.pressed(dream::render::vk::Control::ToggleOverlay)) {
+                 display.overlay_enabled = !display.overlay_enabled;
+                 if (display.overlay_enabled && !artwork_ready) artwork_tried = false;
+@@ -919,6 +931,15 @@
+ 
+     // Its keys are the launcher's fixed ones, never the player's: rebinding the game's buttons can
+     // never take away the way back out. Called once per poll, running or paused.
++    void apply_display_action(dream::render::SystemMenu::Action action) {
++#ifdef KOFXI_WINDOWS_UI
++        if (action == dream::render::SystemMenu::Action::ToggleFullscreen)
++            toggle_fullscreen();
++#else
++        (void)action;
++#endif
++    }
++
+     void pump_menu() {
+         using dream::render::vk::Control;
+         // Escape does two things a keystroke apart: leave the screen, then end the run. The key has
+@@ -946,11 +967,12 @@
+             if (window.pressed(Control::Down))
+                 system.move(1);
+             if (window.pressed(Control::Left))
+-                system.adjust(-1);
++                apply_display_action(system.adjust(-1));
+             if (window.pressed(Control::Right))
+-                system.adjust(1);
++                apply_display_action(system.adjust(1));
+             if (window.pressed(Control::Start) || window.pressed(Control::A)) {
+                 const auto action = system.activate();
++                apply_display_action(action);
+                 if (action == dream::render::SystemMenu::Action::Controllers)
+                     open_menu();
+                 else if (action == dream::render::SystemMenu::Action::Exit)
+@@ -2460,7 +2482,8 @@
+       if (!reuse_window) {  // primera sesion: se crea la ventana; al reiniciar el juego se reutiliza
+         live = std::make_unique<Live>(sys.memory, pvr);
+ #ifdef KOFXI_WINDOWS_UI
+-        live->display = kofxi::desktop::read_display(std::filesystem::u8path(config));
++        live->display_profile = std::filesystem::u8path(config);
++        live->display = kofxi::desktop::read_display(live->display_profile);
+ #endif
+         live->writeback = writeback;
+         live->show_fps = start_with_fps;
+@@ -2527,10 +2550,11 @@
+                         const std::string& action = entry.action;
+                         if (action == "up") live->system.move(-1);
+                         else if (action == "down") live->system.move(1);
+-                        else if (action == "left") live->system.adjust(-1);
+-                        else if (action == "right") live->system.adjust(1);
++                        else if (action == "left") live->apply_display_action(live->system.adjust(-1));
++                        else if (action == "right") live->apply_display_action(live->system.adjust(1));
+                         else if (action == "enter" || action == "start") {
+                             const auto result = live->system.activate();
++                            live->apply_display_action(result);
+                             if (result == dream::render::SystemMenu::Action::Controllers) {
+                                 live->open_menu();
+                             } else if (result == dream::render::SystemMenu::Action::Launch) {
+@@ -2553,7 +2577,7 @@
+         }
+       }  // !reuse_window
+ #ifdef KOFXI_WINDOWS_UI
+-        std::printf("F2 / Select+Start: Controllers, System, Cheats. Select: ficha. F11 / Alt+Enter: pantalla completa.\n");
++        std::printf("F2 / Select+RB: Controllers, System, Cheats. Select: ficha. F11 / Alt+Enter: pantalla completa.\n");
+ #else
+         std::printf("F2 opens the main menu: Controllers, System, Cheats\n");
+ #endif

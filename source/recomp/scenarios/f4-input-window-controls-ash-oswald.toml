@@ -1,0 +1,103 @@
+version = 1
+seed = 1
+duration_frames = 700
+boot_timeout_frames = 12000
+
+# Lote de input de combate: controles de la ventana de entrada. Jugador 2 sin acciones.
+# Controles aislados: solo A (latencia y duracion de 89) y solo B (latencia de 95).
+# Luego A seguido de B a huecos 8, 10, 12, 14, 16 y 32: los tres del medio caen dentro de
+# la accion 89 (que dura 14 frames desde su inicio en pulsa+3) y separan rechazo de
+# retencion (la segunda accion sale despues de que la primera termine, no a pulsa+3).
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 20
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 100
+frames = 3
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 180
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 188
+frames = 3
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 260
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 270
+frames = 3
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 340
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 352
+frames = 3
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 420
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 434
+frames = 3
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 500
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 516
+frames = 3
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 580
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 612
+frames = 3
+buttons = ["hp"]

@@ -1,0 +1,20 @@
+diff --git a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -808,7 +808,15 @@
+             // picture. Deliberately not into the buffers screenshot() and capture() read: F12 and F11
+             // are meant to produce the game's own pixels, which is what makes one comparable with
+             // another and usable as a reference image.
+-            if (show_fps || menu.is_open() || system.is_open())
++            if (show_fps && !menu.is_open() && !system.is_open() && shown_from_renderer) {
++                // Solo el contador: se dibuja en el buffer de lectura del renderer (memoria del
++                // host, ya leida por la GPU) y la GPU copia ese buffer como en el camino sin
++                // overlay. Evita copiar el cuadro entero por la CPU y leer el staging, que es
++                // memoria write-combined. El cuadro siguiente sobrescribe el buffer completo.
++                draw_counter(const_cast<std::uint32_t*>(offscreen.pixels()), shown.width,
++                             shown.height);
++                presenter.upload_buffer(cmd, offscreen.pixel_buffer(), shown.width, shown.height);
++            } else if (show_fps || menu.is_open() || system.is_open())
+                 presenter.upload(cmd, source, shown.width, shown.height,
+                                  [this](std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
+                                      if (show_fps)

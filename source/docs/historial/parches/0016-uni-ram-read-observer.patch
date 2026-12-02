@@ -1,0 +1,31 @@
+--- a/runtime/include/dream/runtime/mem/dc_memory.h
++++ b/runtime/include/dream/runtime/mem/dc_memory.h
+@@ -113,6 +113,8 @@
+     // the guest address and value (the launcher's DREAM_WATCH_WRITE).
+     std::uint32_t watch_lo = 1, watch_hi = 0;
+     std::function<void(std::uint32_t addr, std::uint32_t value, unsigned size)> on_watch_write;
++    // Opt-in observer for main-RAM reads, including the direct RAM fast path.
++    std::function<void(std::uint32_t addr, std::uint64_t value, unsigned size)> on_ram_read;
+ 
+     // Development aid: a rolling hash of every guest store. Two runs of the same program that
+     // agree on this did the same thing, whether one was translated and the other interpreted, so
+--- a/runtime/src/mem/dc_memory.cpp
++++ b/runtime/src/mem/dc_memory.cpp
+@@ -191,6 +191,8 @@
+     if ((a & 0xE0000000u) != 0xE0000000u && (a & 0x1C000000u) == 0x0C000000u) {
+         T v;
+         std::memcpy(&v, ram_.get() + (a & (kRamSize - 1)), sizeof(T));
++        if (on_ram_read)
++            on_ram_read(a, static_cast<std::uint64_t>(v), sizeof(T));
+         return v;
+     }
+     const Target t = resolve(a, sizeof(T), false);
+@@ -295,6 +297,8 @@
+     if ((a & 0xE0000000u) != 0xE0000000u && (a & 0x1C000000u) == 0x0C000000u) {
+         std::uint64_t v;
+         std::memcpy(&v, ram_.get() + (a & (kRamSize - 1)), sizeof(v));
++        if (on_ram_read)
++            on_ram_read(a, v, sizeof(v));
+         return v;
+     }
+     const Target t = resolve(a, 8, false);

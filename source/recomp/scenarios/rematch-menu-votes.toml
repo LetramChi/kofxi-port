@@ -1,0 +1,108 @@
+version = 1
+seed = 1
+duration_frames = 2400
+boot_timeout_frames = 12000
+
+# M1: menú de revancha en 0x0308 con votos de ambos jugadores.
+# P2 (perdedor) vota A = rematch en el frame 1000; P1 vota C = continuar en el 1010.
+# La prioridad rematch > continue debe reiniciar la pelea en el sitio.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[health]]
+player = 2
+at = 59
+value = 1
+
+[[resource_controls]]
+player = 2
+at = 60
+first = 1
+second = 0x00700070
+address = 0x8C27CCC8
+
+[[resource_controls]]
+player = 2
+at = 61
+first = 1
+second = 0x00700070
+address = 0x8C27CCE8
+
+# P1 avanza y golpea hasta agotar el equipo de P2 (KO en ~990).
+[[actions]]
+player = 1
+at = 10
+frames = 1190
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 75
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 150
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 225
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 300
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 375
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 450
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 525
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 600
+frames = 8
+buttons = ["hp"]
+
+# Votos después de que se abra el menú (entrada de 0x0308 ~991).
+[[actions]]
+player = 2
+at = 1000
+frames = 4
+buttons = ["lp"]
+[[actions]]
+player = 1
+at = 1010
+frames = 4
+buttons = ["hp"]
+
+[[captures]]
+at = 1000
+label = "menu-open"
+
+[[captures]]
+at = 1600
+label = "after-votes"
+
+[[captures]]
+at = 2200
+label = "after"

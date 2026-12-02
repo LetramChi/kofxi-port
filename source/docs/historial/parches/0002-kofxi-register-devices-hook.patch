@@ -1,0 +1,22 @@
+Hook para dispositivos extra de KOF XI (cartucho Atomiswave + GD-DMA G1). Ver recomp/devices/.
+
+--- a/runtime/boot/boot_main.cpp	2026-09-29 19:01:26.403411077 -0500
++++ b/runtime/boot/boot_main.cpp	2026-09-29 19:01:26.445727577 -0500
+@@ -40,6 +40,9 @@
+ #include "dream/runtime/devinterp/replay.h"
+ #endif
+ #include "dream/translator/config/game_config.h"
++
++// KOF XI: defined in recomp/devices/register_devices.cpp (patches/0002).
++void kofxi_register_devices(dream::System& sys);
+ #ifdef DREAM_WITH_AUDIO
+ #include "dream/audio/sink.h"
+ #endif
+@@ -1481,6 +1484,7 @@
+     sys.memory.map_p4(dream::sh4::Dmac::kBase, dream::sh4::Dmac::kEnd, &dmac);
+     sys.memory.map_mmio(dream::holly::SysBlock::kBase, dream::holly::SysBlock::kEnd, &sysblock);
+     dream::holly::G2Dma g2(sys.sched, sys.holly, sys.memory);
++    kofxi_register_devices(sys);  // KOF XI: AW cartridge + G1 GD-DMA, mapped before the G1 stub
+     dream::mem::RegisterFile g1(0x005F7400u, 0x100 / 4), pvrdma(0x005F7C00u, 0x100 / 4),
+         dma_triggers(0x005F6940u, 0x20 / 4);
+     sys.memory.map_mmio(0x005F6940u, 0x005F6960u, &dma_triggers);  // SB_PDTNRM .. SB_G2DTEXT

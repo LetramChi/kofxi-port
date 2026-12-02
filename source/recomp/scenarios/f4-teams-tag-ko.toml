@@ -1,0 +1,44 @@
+version = 1
+seed = 1
+duration_frames = 300
+boot_timeout_frames = 12000
+
+# Lote de equipos, caso limite: el cambio por KO.
+#
+# Lo que se aprendio midiendo: forzar el contador de salud a cero NO basta. Con la salud del
+# jugador 2 en 0 desde el frame 60 y hasta el 358, su `point` (miembro activo) no avanza y su
+# accion sigue siendo 0: la transicion de KO la dispara el golpe que deja la salud a cero, no el
+# valor del contador. Por eso el guion combina las dos cosas: la salud se fuerza a cero en el
+# frame 60 (control `health`, medido persistente) y el jugador 1 golpea con `b` en el 75, que
+# conecta sobre Oswald. El observable es el `point` del jugador 2 y el `char_id` de sus objetos:
+# si al caer entra el siguiente miembro, el `point` avanza.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[health]]
+player = 2
+at = 60
+value = 0
+
+[[actions]]
+player = 1
+at = 10
+frames = 44
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 75
+frames = 8
+buttons = ["hp"]
+
+[[captures]]
+at = 95
+label = "p2-ko-hit"

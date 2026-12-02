@@ -1,0 +1,68 @@
+--- a/runtime/include/dream/runtime/memory.h
++++ b/runtime/include/dream/runtime/memory.h
+@@ -36,6 +36,25 @@
+     }
+     std::uint64_t read64_at(std::uint32_t pc, std::uint32_t addr) {
+         ReadPcScope scope(*this,pc); return read64(addr);
++    }
++    // Exact store PC; scoped independently from read tags.
++    std::uint32_t write_instruction_pc = 0;
++    struct WritePcScope {
++        Memory& memory; std::uint32_t previous;
++        WritePcScope(Memory& m, std::uint32_t pc) : memory(m), previous(m.write_instruction_pc) { m.write_instruction_pc = pc; }
++        ~WritePcScope() { memory.write_instruction_pc = previous; }
++    };
++    void write8_at(std::uint32_t pc, std::uint32_t addr, std::uint8_t value) {
++        WritePcScope scope(*this, pc); write8(addr, value);
++    }
++    void write16_at(std::uint32_t pc, std::uint32_t addr, std::uint16_t value) {
++        WritePcScope scope(*this, pc); write16(addr, value);
++    }
++    void write32_at(std::uint32_t pc, std::uint32_t addr, std::uint32_t value) {
++        WritePcScope scope(*this, pc); write32(addr, value);
++    }
++    void write64_at(std::uint32_t pc, std::uint32_t addr, std::uint64_t value) {
++        WritePcScope scope(*this, pc); write64(addr, value);
+     }
+     virtual ~Memory() = default;
+     virtual std::uint8_t read8(std::uint32_t addr) = 0;
+--- a/translator/src/emit/emit.cpp
++++ b/translator/src/emit/emit.cpp
+@@ -1240,6 +1240,15 @@
+                 while ((pos = code.find(old,pos)) != std::string::npos) {
+                     code.replace(pos,old.size(),replacement); pos += replacement.size();
+                 }
++            }
++        }
++        // Tag all stores: action selection is outside the UNI reader ranges.
++        for (const auto* width : {"8", "16", "32", "64"}) {
++            const std::string old = std::string("m.write") + width + "(";
++            const std::string replacement = std::string("m.write") + width + "_at(" + hexu(pc) + ", ";
++            std::size_t pos = 0;
++            while ((pos = code.find(old, pos)) != std::string::npos) {
++                code.replace(pos, old.size(), replacement); pos += replacement.size();
+             }
+         }
+         return code;
+--- a/runtime/include/dream/runtime/mem/dc_memory.h
++++ b/runtime/include/dream/runtime/mem/dc_memory.h
+@@ -113,6 +113,7 @@
+     // the guest address and value (the launcher's DREAM_WATCH_WRITE).
+     std::uint32_t watch_lo = 1, watch_hi = 0;
+     std::function<void(std::uint32_t addr, std::uint32_t value, unsigned size)> on_watch_write;
++    std::function<void(std::uint32_t addr, std::uint64_t value, unsigned size)> on_ram_write;
+     // Opt-in observer for main-RAM reads, including the direct RAM fast path.
+     std::function<void(std::uint32_t addr, std::uint64_t value, unsigned size)> on_ram_read;
+
+--- a/runtime/src/mem/dc_memory.cpp
++++ b/runtime/src/mem/dc_memory.cpp
+@@ -214,6 +214,9 @@
+
+ template <typename T>
+ void DcMemory::store(std::uint32_t a, T v) {
++    if (on_ram_write && (a & 0xE0000000u) != 0xE0000000u &&
++        (a & 0x1C000000u) == 0x0C000000u)
++        on_ram_write(a, static_cast<std::uint64_t>(static_cast<std::make_unsigned_t<T>>(v)), sizeof(T));
+     // The normal play path has no write journal, hash or watch. Keep those development paths on
+     // resolve(), while letting ordinary RAM writes skip its address-map dispatch.
+     if ((a & 0xE0000000u) != 0xE0000000u && (a & 0x1C000000u) == 0x0C000000u &&

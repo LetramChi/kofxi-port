@@ -1,0 +1,720 @@
+diff -ruN a/render/include/dream/render/input_menu.h b/render/include/dream/render/input_menu.h
+--- a/render/include/dream/render/input_menu.h	2026-11-26 22:25:44.163803213 -0300
++++ b/render/include/dream/render/input_menu.h	2026-11-27 09:36:22.815437350 -0300
+@@ -124,13 +124,35 @@
+     bool cheat_time_stop = false;    // reloj de ronda congelado (flag de debug Time Stop)
+     bool cheat_ldm_any = false;      // LDM con cualquier personaje, no solo el líder (flag L CMD FREE)
+     bool cheat_cpu_stop = false;     // la CPU no hace nada (flag de debug Seq Stop)
++    // NETPLAY (fase 9.3): lo ultimo que se uso, para no escribirlo cada vez.
++    bool net_host = true;            // anfitrion (jugador 1) o invitado (jugador 2)
++    std::string net_address;         // IP del anfitrion, para unirse
++    unsigned net_delay = 2;          // retraso de entrada en cuadros, 0..6
++    unsigned net_window = 6;         // rollback maximo en cuadros, 4..8 (lo decide el anfitrion)
++};
++
++// Lo que el menu muestra de la red; lo llena el anfitrion de la ventana (boot_main).
++struct NetMenuStatus {
++    int state = 0;           // 0 sin red, 1 conectando, 2 en partida
++    std::string line1, line2, line3;
+ };
+ 
+ class SystemMenu {
+ public:
+-    enum class Action { None, Changed, Exit, Close, Launch, Reset, Controllers, ToggleFullscreen };
++    enum class Action { None, Changed, Exit, Close, Launch, Reset, Controllers, ToggleFullscreen,
++                        NetStart, NetCancel, NetLeave };
+ 
+     void open(const SystemSettings& settings, bool launcher = false);
++    void set_net_status(const NetMenuStatus& s) {
++        // Al cambiar de estado cambian las filas de NETPLAY: el cursor vuelve a la primera.
++        if (s.state != net_.state && page_ == kNetplayPage) {
++            row_ = 0;
++            armed_ = -1;
++        }
++        net_ = s;
++    }
++    // Texto tecleado (Window::typed()): solo cuenta en la fila ADDRESS de NETPLAY.
++    void type_text(const std::string& text);
+     void close() { open_ = false; }
+     bool is_open() const noexcept { return open_; }
+ 
+@@ -147,7 +169,7 @@
+     void draw(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height) const;
+ 
+ private:
+-    enum Page : int { kHomePage, kSystemPage, kCheatsPage };
++    enum Page : int { kHomePage, kSystemPage, kCheatsPage, kNetplayPage };
+     enum Row : int {
+         kStartRow = 0,
+         kControllersRow, kSystemRow, kCheatsRow,
+@@ -178,7 +200,14 @@
+         kCheatRoundTime,
+         kCheatTimeStop,
+         kCheatLdmAny,
+-        kCheatCpuStop
++        kCheatCpuStop,
++        kNetplayRow,
++        kNetModeRow,
++        kNetAddressRow,
++        kNetDelayRow,
++        kNetWindowRow,
++        kNetStartRow,
++        kNetLeaveRow
+     };
+ 
+     // Las filas visibles dependen de la página; row_ es el índice dentro de esa lista.
+@@ -197,6 +226,12 @@
+     bool fullscreen_ = false;
+     int row_ = 0;
+     int armed_ = -1;  // RESET GAME y EXIT GAME piden una segunda pulsacion: la fila armada
++    NetMenuStatus net_{};
++    // HOST IP con mando o flechas: ENTER entra a editar; ARRIBA/ABAJO cambian el caracter
++    // (0-9, punto, espacio = borrar), IZQUIERDA/DERECHA mueven el cursor, ENTER o ESC terminan.
++    bool ip_edit_ = false;
++    std::size_t ip_cursor_ = 0;
++    void ip_edit_end();
+ };
+ 
+ }  // namespace dream::render
+diff -ruN a/render/include/dream/render/vk/window.h b/render/include/dream/render/vk/window.h
+--- a/render/include/dream/render/vk/window.h	2026-11-26 22:25:44.178208495 -0300
++++ b/render/include/dream/render/vk/window.h	2026-11-26 22:25:57.932858670 -0300
+@@ -105,6 +105,9 @@
+     bool held(Control c) const noexcept;
+     // Went down since the previous poll(): for controls that act once rather than hold.
+     bool pressed(Control c) const noexcept;
++    // Digitos, punto, dos puntos y retroceso ('\b') tecleados desde el poll() anterior, para los
++    // campos de texto del menu (la IP de NETPLAY). No cambia lo que llega al juego.
++    const std::string& typed() const noexcept { return typed_; }
+ 
+     // Escape closes the window by default. The binding screen turns that off while it is up, so
+     // that backing out of a capture is not also the end of the run; Control::Back still reports
+@@ -194,6 +197,7 @@
+                   suboptimal_kept_ = 0, suboptimal_recreated_ = 0;
+     bool held_[static_cast<unsigned>(Control::Count)]{};
+     bool pressed_[static_cast<unsigned>(Control::Count)]{};
++    std::string typed_;
+     bool running_ = true;
+     std::string error_;
+ 
+diff -ruN a/render/src/input_menu.cpp b/render/src/input_menu.cpp
+--- a/render/src/input_menu.cpp	2026-11-26 22:25:44.171228184 -0300
++++ b/render/src/input_menu.cpp	2026-11-27 09:37:15.242379430 -0300
+@@ -239,8 +239,22 @@
+ std::vector<int> SystemMenu::visible_rows() const {
+     // Menu principal: RESUME (cursor inicial: Enter vuelve al juego), las tres secciones y,
+     // bajo una linea, RESET y EXIT.
+-    if (page_ == kHomePage)
+-        return {kResumeRow, kSystemRow, kControllersRow, kCheatsRow, kResetRow, kExitRow};
++    if (page_ == kHomePage) {
++        // En una partida en red: sin trucos ni reinicio (desincronizarian al otro lado).
++        if (net_.state == 2) return {kResumeRow, kNetplayRow, kSystemRow, kControllersRow, kExitRow};
++        return {kResumeRow, kSystemRow, kControllersRow, kCheatsRow, kNetplayRow, kResetRow, kExitRow};
++    }
++    if (page_ == kNetplayPage) {
++        if (net_.state == 1) return {kNetStartRow, kCloseRow};
++        if (net_.state == 2) return {kNetLeaveRow, kCloseRow};
++        std::vector<int> rows{kNetModeRow};
++        if (!settings_.net_host) rows.push_back(kNetAddressRow);
++        rows.push_back(kNetDelayRow);
++        if (settings_.net_host) rows.push_back(kNetWindowRow);
++        rows.push_back(kNetStartRow);
++        rows.push_back(kCloseRow);
++        return rows;
++    }
+     if (page_ == kCheatsPage)
+         // Arriba las reglas del juego; bajo una linea, los trucos de pelea.
+         return {kUnlockBossesRow, kSameCharsRow, kStageRow, kVsLimitRow,
+@@ -285,6 +299,7 @@
+ }
+ 
+ void SystemMenu::open(const SystemSettings& settings, bool launcher) {
++    ip_edit_ = false;
+     settings_ = settings;
+     open_ = true;
+     dirty_ = false;
+@@ -294,9 +309,34 @@
+     armed_ = -1;
+ }
+ 
++namespace {
++constexpr char kIpChars[] = "0123456789. ";
++constexpr int kIpCount = 12;
++}  // namespace
++
++void SystemMenu::ip_edit_end() {
++    ip_edit_ = false;
++    std::string clean;
++    for (char c : settings_.net_address)
++        if (c != ' ') clean += c;
++    settings_.net_address = clean;
++    dirty_ = true;
++}
++
+ void SystemMenu::move(int delta) {
+     if (!open_ || delta == 0)
+         return;
++    if (ip_edit_) {
++        auto& a = settings_.net_address;
++        if (ip_cursor_ >= a.size()) a.resize(ip_cursor_ + 1, '0');
++        int at = 0;
++        for (int i = 0; i < kIpCount; ++i)
++            if (kIpChars[i] == a[ip_cursor_]) at = i;
++        at = ((at - delta) % kIpCount + kIpCount) % kIpCount;  // ARRIBA sube el digito
++        a[ip_cursor_] = kIpChars[at];
++        dirty_ = true;
++        return;
++    }
+     armed_ = -1;
+     const auto rows = visible_rows();
+     const int n = static_cast<int>(rows.size());
+@@ -308,6 +348,17 @@
+ SystemMenu::Action SystemMenu::adjust(int delta) {
+     if (!open_ || delta == 0)
+         return Action::None;
++    if (ip_edit_) {
++        auto& a = settings_.net_address;
++        if (delta < 0) {
++            if (ip_cursor_ > 0) --ip_cursor_;
++        } else if (ip_cursor_ + 1 < 21) {
++            ++ip_cursor_;
++            if (ip_cursor_ >= a.size()) a.resize(ip_cursor_ + 1, ip_cursor_ > 0 ? a[ip_cursor_ - 1] : '0');
++        }
++        dirty_ = true;
++        return Action::Changed;
++    }
+     const auto rows = visible_rows();
+     if (rows.empty())
+         return Action::None;
+@@ -320,6 +371,16 @@
+                                      static_cast<int>(count));
+     };
+     switch (id) {
++        case kNetModeRow:
++            settings_.net_host = !settings_.net_host;
++            row_ = 0;
++            break;
++        case kNetDelayRow:
++            settings_.net_delay = static_cast<unsigned>(std::clamp(static_cast<int>(settings_.net_delay) + step, 0, 6));
++            break;
++        case kNetWindowRow:
++            settings_.net_window = static_cast<unsigned>(std::clamp(static_cast<int>(settings_.net_window) + step, 4, 8));
++            break;
+         case kDisplayModeRow: return Action::ToggleFullscreen;
+         case kScaleRow:
+             settings_.scale = static_cast<unsigned>(
+@@ -424,11 +485,41 @@
+     if (id == kDisplayModeRow) return Action::ToggleFullscreen;
+     if (id == kControllersRow)
+         return Action::Controllers;
+-    if (id == kSystemRow || id == kCheatsRow) {
+-        page_ = id == kSystemRow ? kSystemPage : kCheatsPage;
++    if (id == kSystemRow || id == kCheatsRow || id == kNetplayRow) {
++        page_ = id == kSystemRow ? kSystemPage : id == kCheatsRow ? kCheatsPage : kNetplayPage;
++        row_ = 0;
++        return Action::None;
++    }
++    if (id == kNetModeRow) {
++        settings_.net_host = !settings_.net_host;
+         row_ = 0;
++        dirty_ = true;
++        return Action::Changed;
++    }
++    if (id == kNetStartRow) {
++        if (net_.state == 1) return Action::NetCancel;
++        if (!settings_.net_host && settings_.net_address.empty()) return Action::None;
++        return Action::NetStart;
++    }
++    if (id == kNetLeaveRow) {
++        if (armed_ != id) {
++            armed_ = id;
++            return Action::None;
++        }
++        armed_ = -1;
++        return Action::NetLeave;
++    }
++    if (id == kNetAddressRow) {
++        if (ip_edit_) {
++            ip_edit_end();
++            return Action::Changed;
++        }
++        ip_edit_ = true;
++        if (settings_.net_address.empty()) settings_.net_address = "192.168.1.1";
++        ip_cursor_ = settings_.net_address.size() - 1;
+         return Action::None;
+     }
++    if (id == kNetDelayRow || id == kNetWindowRow) return Action::None;
+     if (id == kResetRow || id == kExitRow) {
+         if (armed_ != id) {
+             armed_ = id;  // primera pulsacion: pide confirmar
+@@ -470,14 +561,38 @@
+ 
+ SystemMenu::Action SystemMenu::back() {
+     if (!open_) return Action::None;
++    if (ip_edit_) {
++        ip_edit_end();
++        return Action::Changed;
++    }
+     if (page_ == kHomePage) return Action::Close;
+-    // Vuelve a la seccion de la que salio: SYSTEM 1, CHEATS 3 (RESUME es la 0).
+-    row_ = page_ == kSystemPage ? 1 : 3;
++    // Vuelve a la fila de la seccion de la que salio.
++    const int from = page_ == kSystemPage ? kSystemRow : page_ == kCheatsPage ? kCheatsRow : kNetplayRow;
+     page_ = kHomePage;
++    const auto rows = visible_rows();
++    row_ = 0;
++    for (std::size_t i = 0; i < rows.size(); ++i)
++        if (rows[i] == from) row_ = static_cast<int>(i);
+     armed_ = -1;
+     return Action::None;
+ }
+ 
++void SystemMenu::type_text(const std::string& text) {
++    if (!open_ || text.empty() || page_ != kNetplayPage || net_.state != 0) return;
++    if (ip_edit_) ip_edit_end();
++    const auto rows = visible_rows();
++    if (row_ < 0 || row_ >= static_cast<int>(rows.size()) || rows[static_cast<std::size_t>(row_)] != kNetAddressRow)
++        return;
++    for (const char c : text) {
++        if (c == '\b') {
++            if (!settings_.net_address.empty()) settings_.net_address.pop_back();
++        } else if (settings_.net_address.size() < 21) {
++            settings_.net_address += c;
++        }
++    }
++    dirty_ = true;
++}
++
+ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height) const {
+     if (!open_ || !rgba || width == 0 || height == 0)
+         return;
+@@ -491,7 +606,8 @@
+     fill_rect(rgba, pitch, width, height, 0, 0, w, h, kUiShade);
+ 
+     const int card_w = std::min(w - pad * 2, static_cast<int>(s) * 250);
+-    const int card_h = std::min(h - pad * 2, line * (row_count + 6) + pad * 2);
++    const int extra = page_ == kNetplayPage ? 6 : 0;  // lineas de estado de la red
++    const int card_h = std::min(h - pad * 2, line * (row_count + 6 + extra) + pad * 2);
+     const int cx = (w - card_w) / 2, cy = (h - card_h) / 2;
+     fill_rect(rgba, pitch, width, height, cx, cy, card_w, card_h, kUiWhite);
+ 
+@@ -501,7 +617,10 @@
+     fill_rect(rgba, pitch, width, height, cx + pad, cy + (banner_h - mark) / 2, mark, mark,
+               kUiWhite);
+     TextStyle banner{kUiWhite, 0, s};
+-    const char* title = page_ == kHomePage ? "KOF XI" : page_ == kSystemPage ? "SYSTEM" : "CHEATS";
++    const char* title = page_ == kHomePage     ? "KOF XI"
++                        : page_ == kSystemPage ? "SYSTEM"
++                        : page_ == kCheatsPage ? "CHEATS"
++                                               : "NETPLAY";
+     draw_text(rgba, pitch, width, height, cx + pad + mark + pad, cy + pad / 2, title, banner);
+ 
+     const int left = cx + pad;
+@@ -529,16 +648,78 @@
+ 
+     if (page_ == kHomePage) {
+         row(kResumeRow, "RESUME GAME", "");
++        if (net_.state == 2) row(kNetplayRow, "NETPLAY", "ONLINE >");
+         row(kSystemRow, "SYSTEM", ">");
+         row(kControllersRow, "CONTROLLERS", ">");
+-        row(kCheatsRow, "CHEATS", ">");
++        if (net_.state != 2) {
++            row(kCheatsRow, "CHEATS", ">");
++            row(kNetplayRow, "NETPLAY", net_.state == 1 ? "CONNECTING >" : ">");
++        }
+ 
+         y += static_cast<int>(s) * 2;
+         fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
+         y += static_cast<int>(s) * 3;
+ 
+-        row(kResetRow, "RESET GAME", armed_ == kResetRow ? "PRESS AGAIN TO CONFIRM" : "RESTARTS THE ROM");
++        if (net_.state != 2)
++            row(kResetRow, "RESET GAME", armed_ == kResetRow ? "PRESS AGAIN TO CONFIRM" : "RESTARTS THE ROM");
+         row(kExitRow, "EXIT GAME", armed_ == kExitRow ? "PRESS AGAIN TO CONFIRM" : "CLOSES THE GAME");
++    } else if (page_ == kNetplayPage) {
++        if (net_.state == 0) {
++            row(kNetModeRow, "MODE", settings_.net_host ? "< HOST (PLAYER 1) >" : "< JOIN (PLAYER 2) >");
++            if (!settings_.net_host) {
++                const bool editing = row_ >= 0 && row_ < row_count && rows[static_cast<std::size_t>(row_)] == kNetAddressRow;
++                std::string shown;
++                if (ip_edit_) {
++                    const auto& a = settings_.net_address;
++                    for (std::size_t i = 0; i < a.size(); ++i) {
++                        const char c = a[i] == ' ' ? '-' : a[i];
++                        shown += i == ip_cursor_ ? std::string("(") + c + ")" : std::string(1, c);
++                    }
++                } else {
++                    shown = settings_.net_address.empty() ? (editing ? "TYPE IT OR PRESS ENTER" : "SET THE HOST IP")
++                                                          : settings_.net_address;
++                }
++                row(kNetAddressRow, "HOST IP", shown);
++            }
++            row(kNetDelayRow, "INPUT DELAY", "< " + std::to_string(settings_.net_delay) + " >");
++            if (settings_.net_host) row(kNetWindowRow, "MAX ROLLBACK", "< " + std::to_string(settings_.net_window) + " >");
++            row(kNetStartRow, settings_.net_host ? "WAIT FOR PLAYER 2" : "CONNECT", "ENTER");
++        } else if (net_.state == 1) {
++            row(kNetStartRow, "CANCEL", "ENTER");
++        } else {
++            row(kNetLeaveRow, "LEAVE NETPLAY", armed_ == kNetLeaveRow ? "PRESS AGAIN TO CONFIRM" : "RESTARTS OFFLINE");
++        }
++        y += static_cast<int>(s) * 2;
++        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
++        y += static_cast<int>(s) * 3;
++        row(kCloseRow, "BACK", "");
++        const TextStyle info{kUiInk, 0, s};
++        y += static_cast<int>(s) * 2;
++        for (const std::string* l : {&net_.line1, &net_.line2, &net_.line3}) {
++            if (l->empty()) continue;
++            // Cortado por palabras al ancho de la tarjeta.
++            std::string cur, word;
++            auto flush = [&] {
++                if (cur.empty()) return;
++                draw_text(rgba, pitch, width, height, left, y, cur, info);
++                y += line;
++                cur.clear();
++            };
++            for (std::size_t i = 0; i <= l->size(); ++i) {
++                const char c = i < l->size() ? (*l)[i] : ' ';
++                if (c != ' ') { word += c; continue; }
++                if (word.empty()) continue;
++                const std::string next = cur.empty() ? word : cur + " " + word;
++                if (!cur.empty() && static_cast<int>(text_width(next, s)) > right - left) {
++                    flush();
++                    cur = word;
++                } else {
++                    cur = next;
++                }
++                word.clear();
++            }
++            flush();
++        }
+     } else if (page_ == kCheatsPage) {
+         row(kUnlockBossesRow, "ALL BOSSES", settings_.unlock_bosses ? "< ON >" : "< OFF >");
+         row(kSameCharsRow, "SAME CHARS", settings_.same_chars ? "< ON >" : "< OFF >");
+@@ -606,7 +787,10 @@
+ 
+     const TextStyle hint{kUiGrey, 0, s};
+     draw_text(rgba, pitch, width, height, left, cy + card_h - line,
+-              page_ == kHomePage ? "ENTER SELECTS, ESC RESUMES" : "ARROWS CHANGE, ESC GOES BACK", hint);
++              page_ == kHomePage ? "ENTER SELECTS, ESC RESUMES"
++              : ip_edit_ ? "UP DOWN DIGIT, LEFT RIGHT MOVE"
++              : page_ == kNetplayPage && !settings_.net_host && net_.state == 0 ? "HOST IP: TYPE IT OR PRESS ENTER"
++                                                                                 : "ARROWS CHANGE, ESC GOES BACK", hint);
+     if (page_ == kSystemPage)
+         draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2,
+                   "SCALE AND GPU APPLY ON NEXT LAUNCH", hint);
+diff -ruN a/render/src/vk/window.cpp b/render/src/vk/window.cpp
+--- a/render/src/vk/window.cpp	2026-11-26 22:25:44.185843786 -0300
++++ b/render/src/vk/window.cpp	2026-11-26 22:25:57.934168327 -0300
+@@ -518,12 +518,22 @@
+     // A capture consumes the physical input that ends it, so the key being bound does not also
+     // reach the game on the same frame.
+     bool captured_this_poll = false;
++    typed_.clear();
+ #ifdef KOFXI_WINDOWS_UI
+     using Pad = kofxi::desktop::ArcadeButtons;
+     bool open_system = false, capture_frame = false, toggle_art = false, toggle_fullscreen = false;
+ #endif
+     SDL_Event ev;
+     while (SDL_PollEvent(&ev)) {
++        if (ev.type == SDL_EVENT_KEY_DOWN && !capturing_) {
++            const SDL_Keycode k = ev.key.key;
++            if (k >= SDLK_0 && k <= SDLK_9 && !(ev.key.mod & SDL_KMOD_SHIFT)) typed_ += static_cast<char>('0' + (k - SDLK_0));
++            else if (k >= SDLK_KP_1 && k <= SDLK_KP_9) typed_ += static_cast<char>('1' + (k - SDLK_KP_1));
++            else if (k == SDLK_KP_0) typed_ += '0';
++            else if (k == SDLK_PERIOD || k == SDLK_KP_PERIOD || k == SDLK_COMMA) typed_ += '.';
++            else if (k == SDLK_COLON || (k == SDLK_SEMICOLON && (ev.key.mod & SDL_KMOD_SHIFT))) typed_ += ':';
++            else if (k == SDLK_BACKSPACE) typed_ += '\b';
++        }
+ #ifdef KOFXI_WINDOWS_UI
+         if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+             arcade_buttons_ = {};
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-26 22:25:44.192990246 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-27 11:12:45.995619297 -0300
+@@ -55,6 +55,10 @@
+ #include "host_sampler.h"
+ #include "kofxi_cheats.h"
+ #include "kofxi_restart.h"
++#include "kofxi_net.h"
++#include "kofxi_net_lobby.h"
++#include <atomic>
++#include <mutex>
+ #ifdef DREAM_DEV_INTERPRETER
+ #include "dream/runtime/devinterp/interpreter.h"
+ #include "dream/runtime/devinterp/replay.h"
+@@ -341,6 +345,16 @@
+             s.cheat_ldm_any = value == "on";
+         else if (key == "cheat_cpu_stop")
+             s.cheat_cpu_stop = value == "on";
++        else if (key == "net_mode")
++            s.net_host = value != "join";
++        else if (key == "net_address") {
++            std::string v = value;
++            if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
++            s.net_address = v.substr(0, 21);
++        } else if (key == "net_delay")
++            s.net_delay = static_cast<unsigned>(std::min(6ul, std::strtoul(value.c_str(), nullptr, 10)));
++        else if (key == "net_window")
++            s.net_window = static_cast<unsigned>(std::clamp(std::strtoul(value.c_str(), nullptr, 10), 4ul, 8ul));
+     }
+     if (legacy_judge_p1 && s.cheat_judge == 0) s.cheat_judge = 1;
+     return s;
+@@ -374,6 +388,10 @@
+     out << "cheat_time_stop=" << (s.cheat_time_stop ? "on" : "off") << '\n';
+     out << "cheat_ldm_any=" << (s.cheat_ldm_any ? "on" : "off") << '\n';
+     out << "cheat_cpu_stop=" << (s.cheat_cpu_stop ? "on" : "off") << '\n';
++    out << "net_mode=" << (s.net_host ? "host" : "join") << '\n';
++    if (!s.net_address.empty()) out << "net_address=" << s.net_address << '\n';
++    out << "net_delay=" << s.net_delay << '\n';
++    out << "net_window=" << s.net_window << '\n';
+ #ifdef KOFXI_WINDOWS_UI
+     if (std::filesystem::path(path).extension() == ".toml")
+         return kofxi::desktop::store_profile(path, kofxi::desktop::ProfilePart::system, out.str());
+@@ -783,6 +801,7 @@
+                 settings_dirty = true;
+             }
+ #endif
++            net_tick();
+             pump_menu();
+         }
+         { PresentStageTiming stage_timing{*this, 1};
+@@ -842,19 +861,27 @@
+             // picture. Deliberately not into the buffers screenshot() and capture() read: F12 and F11
+             // are meant to produce the game's own pixels, which is what makes one comparable with
+             // another and usable as a reference image.
+-            if (show_fps && !menu.is_open() && !system.is_open() && shown_from_renderer) {
++            KofxiNetStatus hud_net;
++            const bool net_hud = kofxi_net_status(hud_net);
++            if ((show_fps || net_hud) && !menu.is_open() && !system.is_open() && shown_from_renderer) {
+                 // Solo el contador: se dibuja en el buffer de lectura del renderer (memoria del
+                 // host, ya leida por la GPU) y la GPU copia ese buffer como en el camino sin
+                 // overlay. Evita copiar el cuadro entero por la CPU y leer el staging, que es
+                 // memoria write-combined. El cuadro siguiente sobrescribe el buffer completo.
+-                draw_counter(const_cast<std::uint32_t*>(offscreen.pixels()), shown.width,
+-                             shown.height);
++                if (show_fps)
++                    draw_counter(const_cast<std::uint32_t*>(offscreen.pixels()), shown.width,
++                                 shown.height);
++                if (net_hud)
++                    draw_net_hud(const_cast<std::uint32_t*>(offscreen.pixels()), shown.width,
++                                 shown.height);
+                 presenter.upload_buffer(cmd, offscreen.pixel_buffer(), shown.width, shown.height);
+-            } else if (show_fps || menu.is_open() || system.is_open())
++            } else if (show_fps || net_hud || menu.is_open() || system.is_open())
+                 presenter.upload(cmd, source, shown.width, shown.height,
+-                                 [this](std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
++                                 [this, net_hud](std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
+                                      if (show_fps)
+                                          draw_counter(px, w, h);
++                                     if (net_hud)
++                                         draw_net_hud(px, w, h);
+                                      // Last, so the screen sits over the counter rather than under it.
+                                      if (menu.is_open())
+                                          menu.draw(px, w, w, h, window.devices());
+@@ -1001,6 +1028,7 @@
+             return;
+         }
+         if (system.is_open() && !menu.is_open()) {
++            if (!window.typed().empty()) system.type_text(window.typed());
+             if (window.pressed(Control::Back)) {
+                 if (system.back() == dream::render::SystemMenu::Action::Close) close_system();
+                 else save_settings_if_dirty();
+@@ -1023,6 +1051,12 @@
+                     exit_from_system();
+                 else if (action == dream::render::SystemMenu::Action::Reset)
+                     restart_from_system();
++                else if (action == dream::render::SystemMenu::Action::NetStart)
++                    net_start();
++                else if (action == dream::render::SystemMenu::Action::NetCancel)
++                    kofxi_net_lobby_cancel();
++                else if (action == dream::render::SystemMenu::Action::NetLeave)
++                    net_leave();
+                 else if (action == dream::render::SystemMenu::Action::Launch) {
+                     settings = system.settings();
+                     settings_dirty = true;
+@@ -1135,6 +1169,161 @@
+             std::fprintf(stderr, "cannot write the settings to %s\n", settings_path.c_str());
+     }
+ 
++    // --- NETPLAY (fase 9.3) ----------------------------------------------------------------------
++    // La sala (saludo, comparacion y partidas guardadas) corre en un hilo mientras el menu sigue
++    // vivo; al terminar bien se relanza el programa en modo red con la sesion ya preparada.
++    std::thread net_thread;
++    std::atomic<int> net_lobby{0};  // 0 nada, 1 en curso, 2 lista, 3 fallo
++    std::mutex net_mutex;
++    std::string net_last, net_error;
++    // Al cerrar con la sala en curso: cortarla y esperar al hilo (un std::thread vivo al destruirse
++    // termina el programa).
++    struct NetThreadGuard {
++        std::thread& t;
++        ~NetThreadGuard() {
++            if (t.joinable()) {
++                kofxi_net_lobby_cancel();
++                t.join();
++            }
++        }
++    } net_thread_guard{net_thread};
++
++    static void put_env(const char* k, const std::string& v) {
++#ifdef _WIN32
++        _putenv_s(k, v.c_str());
++#else
++        if (v.empty()) unsetenv(k);
++        else setenv(k, v.c_str(), 1);
++#endif
++    }
++
++    void net_start() {
++        if (net_lobby == 1) return;
++        if (net_thread.joinable()) net_thread.join();
++        settings = system.settings();
++        settings_dirty = true;
++        save_settings_if_dirty();
++        const auto& s = settings;
++        std::string net;
++        if (s.net_host) {
++            net = "host,port=7000,delay=" + std::to_string(s.net_delay) + ",window=" + std::to_string(s.net_window);
++        } else {
++            std::string addr = s.net_address;
++            if (addr.find(':') == std::string::npos) addr += ":7000";
++            net = "join=" + addr + ",port=7000,delay=" + std::to_string(s.net_delay);
++        }
++        put_env("KOFXI_NET", net);
++        {
++            std::lock_guard<std::mutex> lock(net_mutex);
++            net_last = s.net_host ? "WAITING FOR PLAYER 2" : "CONNECTING";
++            net_error.clear();
++        }
++        kofxi_net_lobby_set_status([this](const std::string& line) {
++            std::lock_guard<std::mutex> lock(net_mutex);
++            net_last = line;
++        });
++        net_lobby = 1;
++        net_thread = std::thread([this] {
++            std::string why;
++            const bool ok = kofxi_net_lobby("saves", "saves_red", why);
++            if (!ok) {
++                std::fprintf(stderr, "kofxi sala: ERROR %s\n", why.c_str());
++                std::lock_guard<std::mutex> lock(net_mutex);
++                net_error = why;
++            }
++            net_lobby = ok ? 2 : 3;
++        });
++    }
++
++    // Llamado en cada presentacion: estado para el menu y, si la sala termino, relanzar o avisar.
++    void net_tick() {
++        dream::render::NetMenuStatus st;
++        KofxiNetStatus ns;
++        if (kofxi_net_status(ns)) {
++            st.state = 2;
++            st.line1 = std::string("PLAYER ") + std::to_string(ns.player) + " VS " + ns.peer;
++            st.line2 = "PING " + std::to_string(ns.ping) + " MS  DELAY " + std::to_string(ns.delay) +
++                       "  ROLLBACK " + std::to_string(ns.window);
++            st.line3 = ns.desync ? "DESYNC DETECTED" : ns.remote_gone ? "OPPONENT DISCONNECTED" : "";
++        } else if (net_lobby == 1) {
++            st.state = 1;
++            std::lock_guard<std::mutex> lock(net_mutex);
++            st.line1 = upper_ascii(net_last);
++        } else if (net_lobby == 3) {
++            std::lock_guard<std::mutex> lock(net_mutex);
++            st.line1 = "COULD NOT CONNECT:";
++            st.line2 = upper_ascii(net_error);
++        } else if (net_lobby == 0 && system.is_open()) {
++            st.line1 = system.settings().net_host ? "YOUR IP: " + local_ips() : "";
++        }
++        system.set_net_status(st);
++        if (net_lobby == 2) {
++            net_lobby = 0;
++            if (net_thread.joinable()) net_thread.join();
++            // La sala dejo KOFXI_NET en la forma de la sesion; el proceso nuevo usa esa carpeta.
++            put_env("KOFXI_NET_SESSION", "saves_red");
++            put_env("KOFXI_SAVE_DIR", "saves_red");
++            put_env("KOFXI_RESTART_COUNT", "0");
++            std::fprintf(stderr, "kofxi red: sala lista, relanzando en modo red\n");
++            if (!kofxi::restart_process()) {
++                std::lock_guard<std::mutex> lock(net_mutex);
++                net_error = "could not restart the game";
++                net_lobby = 3;
++            }
++        }
++    }
++
++    void net_leave() {
++        settings = system.settings();
++        settings_dirty = true;
++        save_settings_if_dirty();
++        // Cierre ordenado de la sesion (resumen y entradas en logs/red) antes de relanzar sin red.
++        kofxi_net_finish();
++        put_env("KOFXI_NET", "");
++        put_env("KOFXI_NET_SESSION", "");
++        put_env("KOFXI_SAVE_DIR", "saves");
++        put_env("KOFXI_RESTART_COUNT", "0");
++        if (!kofxi::restart_process()) std::fprintf(stderr, "kofxi red: no se pudo relanzar sin red\n");
++    }
++
++    static std::string upper_ascii(std::string t) {
++        for (auto& c : t) {
++            if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
++            else if (static_cast<unsigned char>(c) >= 0x80) c = ' ';
++        }
++        if (t.size() > 46) t = t.substr(0, 46);
++        return t;
++    }
++
++    static std::string local_ips() {
++        static const std::string cached = kofxi_net_local_ips();
++        return cached;
++    }
++
++    // Linea en pantalla durante la partida en red.
++    void draw_net_hud(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
++        KofxiNetStatus ns;
++        if (!kofxi_net_status(ns)) return;
++        char line[128];
++        if (ns.prefix)
++            std::snprintf(line, sizeof line, "NETPLAY  GOING TO CHARACTER SELECT...");
++        else if (!ns.started)
++            std::snprintf(line, sizeof line, "NETPLAY  WAITING FOR THE OTHER PLAYER...");
++        else if (ns.desync)
++            std::snprintf(line, sizeof line, "NETPLAY  DESYNC DETECTED (FRAME %llu)", ns.desync_frame);
++        else if (ns.remote_gone)
++            std::snprintf(line, sizeof line, "NETPLAY  OPPONENT DISCONNECTED");
++        else
++            std::snprintf(line, sizeof line, "P%d  PING %u MS  DELAY %u  RB %u%s", ns.player, ns.ping, ns.delay,
++                          ns.last_rollback, ns.waiting ? "  WAITING" : "");
++        dream::render::TextStyle style;
++        style.scale = std::max(2u, 2u * (w / kGuestWidth));
++        const int margin = static_cast<int>(4 * style.scale);
++        const int tw = static_cast<int>(dream::render::text_width(line, style.scale));
++        const int y = static_cast<int>(h) - margin - static_cast<int>(dream::render::text_height(style.scale));
++        dream::render::draw_text(px, w, w, h, static_cast<int>(w) - tw - margin, y, line, style);
++    }
++
+     // Reinicia el juego desde cero dentro de esta misma ventana (RestartRequested sube hasta main, que
+     // abre una sesion nueva). Los ajustes se guardan antes; si no se puede reiniciar, la partida sigue.
+     void restart_from_system() {
+@@ -2716,7 +2905,12 @@
+             // The binding screen stops the guest rather than drawing over a running one: nobody
+             // rebinds a control mid-corner, and a control being captured cannot also be played.
+             // The window keeps presenting, so the screen still draws and still answers the player.
+-            if (live->menu.is_open() || live->system.is_open()) {
++            // En red el juego no se pausa (el otro lado quedaria esperando): el menu se dibuja
++            // encima y la entrada local queda suelta mientras esta abierto (mas abajo).
++            KofxiNetStatus net_now;
++            const bool net_running = kofxi_net_status(net_now);
++            if (net_running) kofxi_net_host_flags((live->menu.is_open() || live->system.is_open()) ? 4u : 0u);
++            if (!net_running && (live->menu.is_open() || live->system.is_open())) {
+                 const auto paused_at = std::chrono::steady_clock::now();
+                 while (live->menu.is_open() || live->system.is_open()) {
+                     if (!live->present(sys.spg.frames(), sys.ctx.cycles))
+@@ -2746,6 +2940,8 @@
+             if (!kofxi_versus_active() &&
+                 (scripted.empty() || pad_ptr->state.buttons == 0xFFFFu))
+                 live->read_controls(pad_ptr->state);
++            if (net_running && (live->menu.is_open() || live->system.is_open()))
++                pad_ptr->state.buttons = 0xFFFFu;
+ 
+         };
+     }

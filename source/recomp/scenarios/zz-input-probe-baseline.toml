@@ -1,0 +1,18 @@
+version = 1
+seed = 1
+duration_frames = 60
+boot_timeout_frames = 40000
+
+[p1]
+team = ["duck-king", "kula", "oswald"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["kula", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[[captures]]
+at = 41
+label = "snap"

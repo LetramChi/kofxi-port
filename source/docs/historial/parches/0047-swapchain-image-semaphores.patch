@@ -1,0 +1,115 @@
+--- a/render/include/dream/render/vk/window.h
++++ b/render/include/dream/render/vk/window.h
+@@ -153,6 +153,7 @@
+     std::vector<VkSemaphore> acquired_, rendered_;
+     std::uint32_t frame_ = 0;
+     std::uint32_t last_presented_ = 0;
++    bool suboptimal_acquire_ = false;
+     bool held_[static_cast<unsigned>(Control::Count)]{};
+     bool pressed_[static_cast<unsigned>(Control::Count)]{};
+     bool running_ = true;
+--- a/render/src/vk/window.cpp
++++ b/render/src/vk/window.cpp
+@@ -93,7 +93,6 @@
+ 
+     fences_.resize(kFramesInFlight);
+     acquired_.resize(kFramesInFlight);
+-    rendered_.resize(kFramesInFlight);
+     for (std::uint32_t i = 0; i < kFramesInFlight; ++i) {
+         VkFenceCreateInfo fci{};
+         fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+@@ -102,7 +101,6 @@
+         VkSemaphoreCreateInfo sci{};
+         sci.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+         vkCreateSemaphore(ctx_.device(), &sci, nullptr, &acquired_[i]);
+-        vkCreateSemaphore(ctx_.device(), &sci, nullptr, &rendered_[i]);
+     }
+     // Whatever is already plugged in, plus the default bindings, so a pad works on a first run
+     // with no configuration file and no visit to any UI.
+@@ -249,6 +247,10 @@
+ 
+     views_.resize(count);
+     framebuffers_.resize(count);
++    // The frame fence only covers rendering, not completion of presentation's
++    // semaphore wait. Reuse a present semaphore only after reacquiring its image.
++    rendered_.resize(count, VK_NULL_HANDLE);
++    suboptimal_acquire_ = false;
+     for (std::uint32_t i = 0; i < count; ++i) {
+         VkImageViewCreateInfo vci{};
+         vci.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+@@ -267,6 +269,12 @@
+         fci.height = extent_.height;
+         fci.layers = 1;
+         vkCreateFramebuffer(ctx_.device(), &fci, nullptr, &framebuffers_[i]);
++        VkSemaphoreCreateInfo semaphore_info{};
++        semaphore_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
++        if (vkCreateSemaphore(ctx_.device(), &semaphore_info, nullptr, &rendered_[i]) != VK_SUCCESS) {
++            error_ = "vkCreateSemaphore failed for swapchain image";
++            return false;
++        }
+     }
+     return true;
+ }
+@@ -275,6 +283,9 @@
+     if (!ctx_.device())
+         return;
+     vkDeviceWaitIdle(ctx_.device());
++    for (VkSemaphore semaphore : rendered_)
++        if (semaphore) vkDestroySemaphore(ctx_.device(), semaphore, nullptr);
++    rendered_.clear();
+     for (VkFramebuffer f : framebuffers_) vkDestroyFramebuffer(ctx_.device(), f, nullptr);
+     for (VkImageView v : views_) vkDestroyImageView(ctx_.device(), v, nullptr);
+     framebuffers_.clear();
+@@ -584,12 +595,15 @@
+     vkWaitForFences(ctx_.device(), 1, &fences_[frame_], VK_TRUE, UINT64_MAX);
+     const VkResult r = vkAcquireNextImageKHR(ctx_.device(), swapchain_, UINT64_MAX,
+                                              acquired_[frame_], VK_NULL_HANDLE, &image_index);
+-    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR)
+-        return false;
+-    if (r != VK_SUCCESS) {
++    if (r == VK_ERROR_OUT_OF_DATE_KHR)
++        return false;
++    if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
+         error_ = "vkAcquireNextImageKHR failed";
+         return false;
+     }
++    // SUBOPTIMAL still acquired an image and signaled its semaphore. Consume
++    // that semaphore through submission/presentation before recreating.
++    suboptimal_acquire_ = r == VK_SUBOPTIMAL_KHR;
+     vkResetFences(ctx_.device(), 1, &fences_[frame_]);
+     cmd = cmds_[frame_];
+     vkResetCommandBuffer(cmd, 0);
+@@ -612,20 +626,20 @@
+     si.commandBufferCount = 1;
+     si.pCommandBuffers = &cmd;
+     si.signalSemaphoreCount = 1;
+-    si.pSignalSemaphores = &rendered_[frame_];
++    si.pSignalSemaphores = &rendered_[image_index];
+     vkQueueSubmit(ctx_.queue(), 1, &si, fences_[frame_]);
+ 
+     VkPresentInfoKHR pi{};
+     pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+     pi.waitSemaphoreCount = 1;
+-    pi.pWaitSemaphores = &rendered_[frame_];
++    pi.pWaitSemaphores = &rendered_[image_index];
+     pi.swapchainCount = 1;
+     pi.pSwapchains = &swapchain_;
+     pi.pImageIndices = &image_index;
+     const VkResult r = vkQueuePresentKHR(ctx_.queue(), &pi);
+     last_presented_ = image_index;
+     frame_ = (frame_ + 1) % kFramesInFlight;
+-    return r == VK_SUCCESS;
++    return r == VK_SUCCESS && !suboptimal_acquire_;
+ }
+ 
+ bool Window::read_pixels(std::vector<std::uint8_t>& out, std::uint32_t& width,
+@@ -715,8 +729,7 @@
+         destroy_swapchain();
+         for (VkFence f : fences_) vkDestroyFence(ctx_.device(), f, nullptr);
+         for (VkSemaphore s : acquired_) vkDestroySemaphore(ctx_.device(), s, nullptr);
+-        for (VkSemaphore s : rendered_) vkDestroySemaphore(ctx_.device(), s, nullptr);
+-        fences_.clear();
++            fences_.clear();
+         acquired_.clear();
+         rendered_.clear();
+         if (pool_) {

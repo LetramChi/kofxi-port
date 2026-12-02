@@ -1,0 +1,207 @@
+version = 1
+seed = 1
+duration_frames = 300
+boot_timeout_frames = 12000
+
+# Lote de input de combate: prioridades y ventanas. Pulsaciones simultaneas (dos ataques a la
+# vez), toques de un solo frame frente a mantenidos, y pulsaciones colocadas dentro de la
+# recuperacion de un ataque anterior, en los dos jugadores. La comparacion por frame del estado
+# de los jugadores y de los eventos de versus es la evidencia: misma seleccion en el mismo
+# momento logico.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 10
+frames = 4
+buttons = ["lp", "hp"]
+
+[[actions]]
+player = 2
+at = 12
+frames = 4
+buttons = ["lp", "hp"]
+
+[[actions]]
+player = 1
+at = 26
+frames = 4
+buttons = ["hp", "blowback"]
+
+[[actions]]
+player = 2
+at = 28
+frames = 4
+buttons = ["hp", "blowback"]
+
+[[actions]]
+player = 1
+at = 42
+frames = 4
+buttons = ["lp", "blowback"]
+
+[[actions]]
+player = 2
+at = 44
+frames = 4
+buttons = ["lp", "blowback"]
+
+[[actions]]
+player = 1
+at = 58
+frames = 4
+buttons = ["lk", "hk"]
+
+[[actions]]
+player = 2
+at = 60
+frames = 4
+buttons = ["lk", "hk"]
+
+[[actions]]
+player = 1
+at = 74
+frames = 4
+buttons = ["lp", "hp", "blowback"]
+
+[[actions]]
+player = 2
+at = 76
+frames = 4
+buttons = ["lp", "hp", "blowback"]
+
+[[actions]]
+player = 1
+at = 90
+frames = 1
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 93
+frames = 1
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 110
+frames = 1
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 113
+frames = 1
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 130
+frames = 12
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 133
+frames = 12
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 150
+frames = 12
+buttons = ["hp"]
+
+[[actions]]
+player = 2
+at = 153
+frames = 12
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 170
+frames = 4
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 174
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 172
+frames = 4
+buttons = ["blowback"]
+
+[[actions]]
+player = 2
+at = 176
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 198
+frames = 4
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 208
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 200
+frames = 4
+buttons = ["blowback"]
+
+[[actions]]
+player = 2
+at = 210
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 226
+frames = 4
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 244
+frames = 4
+buttons = ["lp"]
+
+[[actions]]
+player = 2
+at = 228
+frames = 4
+buttons = ["blowback"]
+
+[[actions]]
+player = 2
+at = 246
+frames = 4
+buttons = ["lp"]
+
+[[captures]]
+at = 80
+label = "input-priority-a"
+
+[[captures]]
+at = 240
+label = "input-priority-b"

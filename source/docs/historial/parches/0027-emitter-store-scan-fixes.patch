@@ -1,0 +1,58 @@
+--- a/translator/src/emit/emit.cpp
++++ b/translator/src/emit/emit.cpp
+@@ -147,6 +147,12 @@ public:
+                 std::uint32_t size = 0;
+                 std::int32_t disp = 0;
+                 bool needs_r0 = false;
++                // Which register the store addresses through. Most store forms use r(n) - the
++                // decoder disassembles them as `r(m),@(disp,r(n))` - but `mov.b/w r0,@(disp,Rm)`
++                // (MOV_{B,W}_S_DISP0) carries its base in r(m) with r0 as the stored value, and the
++                // field the decoder fills for that form is m, not n. Reading r0 there made the scan
++                // analyse the stored constant as an address.
++                unsigned base_reg = i.n;
+                 switch (i.op) {
+                     case Op::MOV_B_S:
+                         size = 1;
+@@ -173,10 +179,12 @@ public:
+                     case Op::MOV_B_S_DISP0:
+                         size = 1;
+                         disp = i.imm;
++                        base_reg = i.m;
+                         break;
+                     case Op::MOV_W_S_DISP0:
+                         size = 2;
+                         disp = i.imm * 2;
++                        base_reg = i.m;
+                         break;
+                     case Op::MOV_L_S_DISP:
+                         size = 4;
+@@ -208,7 +216,7 @@ public:
+                 }
+                 if (!size)
+                     continue;
+-                base = constant_at(img_, start, pc, i.n, false);
++                base = constant_at(img_, start, pc, base_reg, false);
+                 if (!base)
+                     continue;
+                 std::uint32_t addr = *base + static_cast<std::uint32_t>(disp);
+@@ -219,9 +227,19 @@ public:
+                     addr += *r0;
+                 }
+                 addr = normalise(addr);
+-                for (std::uint32_t w = addr & ~3u; w < addr + size; w += 4)
++                // `addr + size` wraps when a store's computed address sits at the very top of the
++                // 32-bit space, and then `w += 4` wraps too: the walk restarts from zero and visits
++                // the whole address space, which is what made the emitter hang on 0x8C0A9D9C (a
++                // `mov.b r0,@(3,r15)` whose computed constant was -6, ending at 0xfffffffe). Count
++                // the words instead of comparing against a possibly wrapped end: a store of at most
++                // eight bytes can start at most three 4-byte words.
++                const std::uint32_t first = addr & ~3u;
++                const unsigned words = (addr - first + size + 3u) / 4u;
++                for (unsigned n = 0; n < words && n != 3u; ++n) {
++                    const std::uint32_t w = first + n * 4u;
+                     if (img_.contains(w, 4))
+                         out.insert(w);
++                }
+             }
+         }
+     }

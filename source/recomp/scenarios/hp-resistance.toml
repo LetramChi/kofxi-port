@@ -1,0 +1,171 @@
+# Resistencia por vida: Oswald 2A contra Malin con la vida de P2 forzada.
+# Ventanas: 112 (100%), 56 (50%), 45 (40.2%), 44 (39.3%), 28 (25%),
+# 17 (15.2%), 16 (14.3%) y 11 (9.8%). Con KOFXI_C_DAMAGE_TRACE=1 se ve
+# bucket_scale 1.0 / 0.75 / 0.5 en los umbrales 40% y 15%.
+version = 1
+seed = 1
+duration_frames = 900
+boot_timeout_frames = 40000
+
+[p1]
+team = ["oswald", "ash", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["malin", "kim", "duck-king"]
+order = "ABC"
+leader = 1
+
+[[clock]]
+at = 0
+value = 99
+hold = true
+
+[[resource_controls]]
+player = 1
+at = 10
+first = 336
+second = 224
+
+[[resource_controls]]
+player = 2
+at = 10
+first = 336
+second = 224
+
+[[actions]]
+player = 1
+at = 30
+frames = 70
+buttons = ["right"]
+
+[[health]]
+player = 2
+at = 20
+value = 112
+
+[[health]]
+player = 2
+at = 120
+value = 56
+
+[[health]]
+player = 2
+at = 220
+value = 45
+
+[[health]]
+player = 2
+at = 320
+value = 44
+
+[[health]]
+player = 2
+at = 420
+value = 28
+
+[[health]]
+player = 2
+at = 520
+value = 17
+
+[[health]]
+player = 2
+at = 620
+value = 16
+
+[[health]]
+player = 2
+at = 720
+value = 11
+
+[[actions]]
+player = 1
+at = 100
+frames = 5
+buttons = ["down", "lp"]
+
+[[actions]]
+player = 1
+at = 200
+frames = 5
+buttons = ["down", "lp"]
+
+[[actions]]
+player = 1
+at = 300
+frames = 5
+buttons = ["down", "lp"]
+
+[[actions]]
+player = 1
+at = 400
+frames = 5
+buttons = ["down", "lp"]
+
+[[actions]]
+player = 1
+at = 500
+frames = 5
+buttons = ["down", "lp"]
+
+[[actions]]
+player = 1
+at = 600
+frames = 5
+buttons = ["down", "lp"]
+
+[[actions]]
+player = 1
+at = 700
+frames = 5
+buttons = ["down", "lp"]
+
+[[actions]]
+player = 1
+at = 800
+frames = 5
+buttons = ["down", "lp"]
+
+[[actions]]
+player = 1
+at = 130
+frames = 25
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 230
+frames = 25
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 330
+frames = 25
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 430
+frames = 25
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 530
+frames = 25
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 630
+frames = 25
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 730
+frames = 25
+buttons = ["right"]

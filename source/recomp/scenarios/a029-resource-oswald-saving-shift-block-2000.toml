@@ -1,0 +1,48 @@
+version = 1
+seed = 1
+duration_frames = 3000
+boot_timeout_frames = 12000
+
+# Saving Shift **en block**: variante del saving-shift de hitstun.
+# P2 camina y golpea; P1 mantiene "left" (alejándose) para bloquear y pulsa
+# a+b durante el blockstun. Diagnóstico de la ruta resource-table; no es
+# aceptación de gameplay.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 2398
+frames = 30
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 2420
+frames = 3
+buttons = ["lp", "hp"]
+
+[[actions]]
+player = 2
+at = 2340
+frames = 44
+buttons = ["left"]
+
+[[actions]]
+player = 2
+at = 2400
+frames = 8
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 2700
+frames = 3
+buttons = ["lp"]

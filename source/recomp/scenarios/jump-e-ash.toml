@@ -1,0 +1,105 @@
+# Jump E de Ash: 5E=160; normal/super+E=161; hop/hyper+E=164; normal F+E=162; hop F+E=165.
+version = 1
+seed = 1
+duration_frames = 680
+boot_timeout_frames = 40000
+
+[p1]
+team = ["ash", "gato", "ryo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["terry", "kim", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 88
+frames = 3
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 170
+frames = 38
+buttons = ["up"]
+
+[[actions]]
+player = 1
+at = 177
+frames = 2
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 250
+frames = 3
+buttons = ["up"]
+
+[[actions]]
+player = 1
+at = 257
+frames = 2
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 327
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 330
+frames = 38
+buttons = ["up"]
+
+[[actions]]
+player = 1
+at = 337
+frames = 2
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 407
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 410
+frames = 3
+buttons = ["up"]
+
+[[actions]]
+player = 1
+at = 417
+frames = 2
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 490
+frames = 38
+buttons = ["up","right"]
+
+[[actions]]
+player = 1
+at = 497
+frames = 2
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 570
+frames = 3
+buttons = ["up","right"]
+
+[[actions]]
+player = 1
+at = 577
+frames = 2
+buttons = ["blowback"]

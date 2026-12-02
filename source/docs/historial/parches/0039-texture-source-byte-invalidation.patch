@@ -1,0 +1,38 @@
+--- a/render/src/vk/texture_cache.cpp
++++ b/render/src/vk/texture_cache.cpp
+@@ -89,7 +89,6 @@
+         const auto size = std::min(page, vram_size_ - begin);
+         if (std::memcmp(vram_ + begin, vram_snapshot_.data() + begin, size) == 0)
+             continue;
+-        std::memcpy(vram_snapshot_.data() + begin, vram_ + begin, size);
+         if (!changed.empty() && changed.back().second == begin)
+             changed.back().second = begin + size;
+         else
+@@ -107,11 +106,25 @@
+             continue;
+         bool dirty = false;
+         const std::size_t lo = e.info.address, hi = lo + bytes;
+-        for (const auto& [begin, end] : changed)
+-            dirty = dirty || (lo < end && begin < hi);
++        for (const auto& [begin, end] : changed) {
++            const auto overlap_begin = std::max(lo, begin);
++            const auto overlap_end = std::min(hi, end);
++            if (overlap_begin < overlap_end &&
++                std::memcmp(vram_ + overlap_begin,
++                            vram_snapshot_.data() + overlap_begin,
++                            overlap_end - overlap_begin) != 0) {
++                dirty = true;
++                break;
++            }
++        }
+         if (dirty)
+             doomed.push_back(key);
+     }
++    // Keep the old snapshot until every entry has checked its own overlapping
++    // bytes: unrelated textures may share a changed page. Clamp all reads to
++    // the backing memory via the changed ranges (including rejected decodes).
++    for (const auto& [begin, end] : changed)
++        std::memcpy(vram_snapshot_.data() + begin, vram_ + begin, end - begin);
+     if (doomed.empty())
+         return;
+     // Offscreen::render waits on its fence before returning to the guest, so no

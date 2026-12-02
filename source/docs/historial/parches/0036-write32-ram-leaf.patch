@@ -1,0 +1,37 @@
+Keep the common unobserved RAM store in a leaf function.
+All mapped/register/observed stores retain the existing implementation.
+
+--- a/runtime/include/dream/runtime/mem/dc_memory.h
++++ b/runtime/include/dream/runtime/mem/dc_memory.h
+@@ -224,6 +224,7 @@
+         MmioHandler* mmio = nullptr;    // kMmio
+         std::uint32_t mmio_addr = 0;    // address handed to the handler
+     };
++    void write32_slow(std::uint32_t a, std::uint32_t v);
+     Target resolve(std::uint32_t a, unsigned size, bool write);
+     template <typename T>
+     T load(std::uint32_t a);
+--- a/runtime/src/mem/dc_memory.cpp
++++ b/runtime/src/mem/dc_memory.cpp
+@@ -324,6 +324,21 @@
+     store<std::uint16_t>(a, v);
+ }
+ void DcMemory::write32(std::uint32_t a, std::uint32_t v) {
++    // Ordinary RAM stores need no CCN/UTLB dispatch or slow-path stack frame.
++    // Preserve observers, journal, hash and watch through the original path.
++    if ((a & 0xE0000000u) != 0xE0000000u && (a & 0x1C000000u) == 0x0C000000u &&
++        !on_ram_write && !journaling && !tracing_writes()) {
++        std::memcpy(ram_.get() + (a & (kRamSize - 1)), &v, sizeof(v));
++        return;
++    }
++    write32_slow(a, v);
++}
++#if defined(_MSC_VER)
++__declspec(noinline)
++#elif defined(__GNUC__)
++__attribute__((noinline))
++#endif
++void DcMemory::write32_slow(std::uint32_t a, std::uint32_t v) {
+     const unsigned slot = (a >> 8) & 63u;
+     if ((a & 0xFF000000u) == 0xF6000000u) {
+         if (a & 0x80u)

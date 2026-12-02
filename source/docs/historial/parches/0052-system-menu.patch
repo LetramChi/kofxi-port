@@ -1,0 +1,650 @@
+diff -ruN a/render/include/dream/render/input_menu.h b/render/include/dream/render/input_menu.h
+--- a/render/include/dream/render/input_menu.h	2026-11-05 11:49:05
++++ b/render/include/dream/render/input_menu.h	2026-11-05 11:49:18
+@@ -77,4 +77,54 @@
+     int row_ = kFirstBinding;
+ };
+ 
++
++// The system screen: game mode, video choices and the way out. Same card and keys as the binding
++// screen, with its own rows. Kept apart from InputMenu because a binding row is a capture state
++// machine and these rows are plain choices.
++struct SystemSettings {
++    unsigned mode = 0;      // 0 arcade, 1 versus, 2 training
++    unsigned scale = 1;     // 1..3, applied on the next launch
++    bool smooth = false;    // magnify with bilinear rather than showing pixels as pixels
++    unsigned present = 0;   // 0 vsync, 1 immediate, 2 mailbox
++    bool show_fps = false;
++    std::string versus_spec;  // KOFXI_VERSUS_SPEC used when mode is versus
++};
++
++class SystemMenu {
++public:
++    enum class Action { None, Changed, Exit, Close };
++
++    void open(const SystemSettings& settings);
++    void close() { open_ = false; }
++    bool is_open() const noexcept { return open_; }
++
++    const SystemSettings& settings() const noexcept { return settings_; }
++    bool dirty() const noexcept { return dirty_; }
++    void mark_saved() noexcept { dirty_ = false; }
++
++    void move(int delta);
++    Action adjust(int delta);
++    Action activate();
++    Action back();
++
++    void draw(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height) const;
++
++private:
++    enum Row : int {
++        kModeRow = 0,
++        kScaleRow,
++        kFilterRow,
++        kPresentRow,
++        kFpsRow,
++        kExitRow,
++        kCloseRow,
++        kRowCount
++    };
++
++    SystemSettings settings_{};
++    bool open_ = false;
++    bool dirty_ = false;
++    int row_ = kModeRow;
++};
++
+ }  // namespace dream::render
+diff -ruN a/render/include/dream/render/vk/present.h b/render/include/dream/render/vk/present.h
+--- a/render/include/dream/render/vk/present.h	2026-11-05 11:49:05
++++ b/render/include/dream/render/vk/present.h	2026-11-05 11:49:18
+@@ -54,6 +54,9 @@
+     // shader averages them, so --scale finally produces the anti-aliasing it was already paying
+     // for.
+     bool smooth = false;
++    // Changes the magnification filter while the presenter is live: the sampler is rebuilt and the
++    // descriptor points at it, so a settings screen can switch it without recreating the window.
++    bool set_smooth(bool on);
+ 
+     const std::string& error() const noexcept { return error_; }
+ 
+diff -ruN a/render/include/dream/render/vk/window.h b/render/include/dream/render/vk/window.h
+--- a/render/include/dream/render/vk/window.h	2026-11-05 11:49:05
++++ b/render/include/dream/render/vk/window.h	2026-11-05 11:49:21
+@@ -46,6 +46,7 @@
+     ToggleFps,
+     Menu,
+     Back,
++    Options,
+     Count
+ };
+ 
+diff -ruN a/render/src/input_menu.cpp b/render/src/input_menu.cpp
+--- a/render/src/input_menu.cpp	2026-11-05 11:49:05
++++ b/render/src/input_menu.cpp	2026-11-05 11:59:53
+@@ -197,4 +197,134 @@
+     draw_text(rgba, pitch, width, height, left, cy + card_h - line, help, hint);
+ }
+ 
++
++// --- the system screen ----------------------------------------------------------------------
++
++void SystemMenu::open(const SystemSettings& settings) {
++    settings_ = settings;
++    open_ = true;
++    dirty_ = false;
++    row_ = kModeRow;
++}
++
++void SystemMenu::move(int delta) {
++    if (!open_ || delta == 0)
++        return;
++    row_ = (row_ + delta % static_cast<int>(kRowCount) + static_cast<int>(kRowCount)) %
++           static_cast<int>(kRowCount);
++}
++
++SystemMenu::Action SystemMenu::adjust(int delta) {
++    if (!open_ || delta == 0)
++        return Action::None;
++    const int step = delta > 0 ? 1 : -1;
++    auto cycle = [step](unsigned value, unsigned count) {
++        return static_cast<unsigned>((static_cast<int>(value) + step + static_cast<int>(count)) %
++                                     static_cast<int>(count));
++    };
++    switch (row_) {
++        case kModeRow:
++            settings_.mode = cycle(settings_.mode, 3);
++            break;
++        case kScaleRow:
++            settings_.scale = static_cast<unsigned>(
++                std::clamp(static_cast<int>(settings_.scale) + step, 1, 3));
++            break;
++        case kFilterRow:
++            settings_.smooth = !settings_.smooth;
++            break;
++        case kPresentRow:
++            settings_.present = cycle(settings_.present, 3);
++            break;
++        case kFpsRow:
++            settings_.show_fps = !settings_.show_fps;
++            break;
++        default:
++            return Action::None;
++    }
++    dirty_ = true;
++    return Action::Changed;
++}
++
++SystemMenu::Action SystemMenu::activate() {
++    if (!open_)
++        return Action::None;
++    if (row_ == kExitRow)
++        return Action::Exit;
++    if (row_ == kCloseRow)
++        return Action::Close;
++    return Action::None;
++}
++
++SystemMenu::Action SystemMenu::back() {
++    return open_ ? Action::Close : Action::None;
++}
++
++void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height) const {
++    if (!open_ || !rgba || width == 0 || height == 0)
++        return;
++    const int w = static_cast<int>(width), h = static_cast<int>(height);
++    const unsigned s = std::max(1u, width / 320u);
++    const int line = static_cast<int>(text_height(s)) + static_cast<int>(s);
++    const int pad = static_cast<int>(s) * 6;
++
++    fill_rect(rgba, pitch, width, height, 0, 0, w, h, kUiShade);
++
++    const int card_w = std::min(w - pad * 2, static_cast<int>(s) * 250);
++    const int card_h = std::min(h - pad * 2, line * (static_cast<int>(kRowCount) + 6) + pad * 2);
++    const int cx = (w - card_w) / 2, cy = (h - card_h) / 2;
++    fill_rect(rgba, pitch, width, height, cx, cy, card_w, card_h, kUiWhite);
++
++    const int banner_h = line + pad;
++    fill_rect(rgba, pitch, width, height, cx, cy, card_w, banner_h, kUiOrange);
++    const int mark = banner_h / 3;
++    fill_rect(rgba, pitch, width, height, cx + pad, cy + (banner_h - mark) / 2, mark, mark,
++              kUiWhite);
++    TextStyle banner{kUiWhite, 0, s};
++    draw_text(rgba, pitch, width, height, cx + pad + mark + pad, cy + pad / 2, "SYSTEM", banner);
++
++    const int left = cx + pad;
++    const int right = cx + card_w - pad;
++    int y = cy + banner_h + pad;
++
++    auto row = [&](int index, const std::string& name, const std::string& value) {
++        const bool sel = index == row_;
++        if (sel)
++            fill_rect(rgba, pitch, width, height, left - static_cast<int>(s) * 2,
++                      y - static_cast<int>(s), right - left + static_cast<int>(s) * 4, line,
++                      kUiOrange);
++        const TextStyle t{sel ? kUiWhite : kUiInk, 0, s};
++        draw_text(rgba, pitch, width, height, left, y, name, t);
++        if (!value.empty()) {
++            const int vx = right - static_cast<int>(text_width(value, s));
++            draw_text(rgba, pitch, width, height, vx, y, value, t);
++        }
++        y += line;
++    };
++
++    static const char* const kModes[] = {"ARCADE", "VERSUS", "TRAINING"};
++    static const char* const kPresent[] = {"VSYNC", "IMMEDIATE", "MAILBOX"};
++    const unsigned mode = std::min(settings_.mode, 2u);
++    const unsigned present = std::min(settings_.present, 2u);
++
++    row(kModeRow, "MODE", "< " + std::string(kModes[mode]) + " >");
++    row(kScaleRow, "SCALE *", "< " + std::to_string(settings_.scale) + "X >");
++    row(kFilterRow, "FILTER", settings_.smooth ? "< SMOOTH >" : "< SHARP >");
++    row(kPresentRow, "PRESENT", "< " + std::string(kPresent[present]) + " >");
++    row(kFpsRow, "FPS COUNTER", settings_.show_fps ? "< ON >" : "< OFF >");
++
++    y += static_cast<int>(s) * 2;
++    fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
++    y += static_cast<int>(s) * 3;
++
++    row(kExitRow, "EXIT GAME", "");
++    row(kCloseRow, "CLOSE", "");
++
++    const TextStyle hint{kUiGrey, 0, s};
++    draw_text(rgba, pitch, width, height, left, cy + card_h - line,
++              "ARROWS CHANGE, RETURN ACTIVATES, ESCAPE CLOSES", hint);
++    draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2,
++              "* APPLIED ON THE NEXT LAUNCH", hint);
++}
++
+ }  // namespace dream::render
+diff -ruN a/render/src/vk/present.cpp b/render/src/vk/present.cpp
+--- a/render/src/vk/present.cpp	2026-11-05 11:49:05
++++ b/render/src/vk/present.cpp	2026-11-05 11:49:18
+@@ -220,6 +220,45 @@
+     ctx_ = nullptr;
+ }
+ 
++bool Presenter::set_smooth(bool on) {
++    smooth = on;
++    if (!ctx_)
++        return true;
++    VkDevice dev = ctx_->device();
++    if (sampler_)
++        vkDestroySampler(dev, sampler_, nullptr);
++    VkSamplerCreateInfo sci{};
++    sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
++    sci.magFilter = smooth ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
++    sci.minFilter = sci.magFilter;
++    sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
++    sci.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
++    sci.addressModeV = sci.addressModeU;
++    sci.addressModeW = sci.addressModeU;
++    sci.maxLod = VK_LOD_CLAMP_NONE;
++    if (vkCreateSampler(dev, &sci, nullptr, &sampler_) != VK_SUCCESS) {
++        sampler_ = VK_NULL_HANDLE;
++        error_ = "vkCreateSampler failed for the presenter";
++        return false;
++    }
++    // The combined image sampler keeps its view: only the filter changed.
++    if (set_ != VK_NULL_HANDLE && view_ != VK_NULL_HANDLE) {
++        VkDescriptorImageInfo dii{};
++        dii.sampler = sampler_;
++        dii.imageView = view_;
++        dii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
++        VkWriteDescriptorSet write{};
++        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
++        write.dstSet = set_;
++        write.dstBinding = 0;
++        write.descriptorCount = 1;
++        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
++        write.pImageInfo = &dii;
++        vkUpdateDescriptorSets(dev, 1, &write, 0, nullptr);
++    }
++    return true;
++}
++
+ bool Presenter::ensure_image(std::uint32_t width, std::uint32_t height) {
+     if (image_ && width == width_ && height == height_)
+         return true;
+diff -ruN a/render/src/vk/window.cpp b/render/src/vk/window.cpp
+--- a/render/src/vk/window.cpp	2026-11-05 11:49:05
++++ b/render/src/vk/window.cpp	2026-11-05 11:59:53
+@@ -20,6 +20,7 @@
+     SDL_SCANCODE_Z,      SDL_SCANCODE_X,    SDL_SCANCODE_A,    SDL_SCANCODE_S,
+     SDL_SCANCODE_RETURN, SDL_SCANCODE_Q,    SDL_SCANCODE_W,    SDL_SCANCODE_F12,
+     SDL_SCANCODE_F11,    SDL_SCANCODE_F10,  SDL_SCANCODE_F1,   SDL_SCANCODE_ESCAPE,
++    SDL_SCANCODE_F2,
+ };
+ 
+ // The same controls on a pad, so somebody rebinding a pad does not have to reach for the keyboard
+@@ -33,7 +34,7 @@
+     SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID,   SDL_GAMEPAD_BUTTON_START,
+     SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID,   SDL_GAMEPAD_BUTTON_INVALID,
+     SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID,   SDL_GAMEPAD_BUTTON_BACK,
+-    SDL_GAMEPAD_BUTTON_EAST,
++    SDL_GAMEPAD_BUTTON_EAST,       SDL_GAMEPAD_BUTTON_INVALID,
+ };
+ }  // namespace
+ 
+@@ -462,6 +463,11 @@
+     for (unsigned i = 0; i < static_cast<unsigned>(Control::Count); ++i) {
+         const bool was = held_[i];
+         bool now = keys && keys[kScancodes[i]];
++        // F2 is a media key on Macs unless Fn is held, so the same screen answers to P as well.
++        // Fixed like the rest of the navigation keys: a player can rebind the game's buttons, not
++        // the way out of the game.
++        if (i == static_cast<unsigned>(Control::Options) && keys && keys[SDL_SCANCODE_P])
++            now = true;
+         if (kNavButtons[i] != SDL_GAMEPAD_BUTTON_INVALID)
+             for (SDL_Gamepad* g : pads_)
+                 if (g && SDL_GetGamepadButton(g, kNavButtons[i]))
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-05 11:49:05
++++ b/runtime/boot/boot_main.cpp	2026-11-05 12:03:12
+@@ -72,6 +72,80 @@
+     const char* why;
+ };
+ 
++// A saved choice must never override what the caller put in the environment: a script or a
++// launcher that sets a variable is stating an intent for this run, while the settings file states
++// one for the next.
++#ifdef DREAM_WITH_RENDERER
++void set_env_if_unset(const char* name, const char* value) {
++#if defined(_WIN32)
++    if (!std::getenv(name))
++        _putenv_s(name, value);
++#else
++    setenv(name, value, 0);
++#endif
++}
++
++// The system screen's file. Plain key=value, one per line, next to the bindings: small enough to
++// read with the same eyes and no parser worth a dependency. Unknown keys are ignored so a newer
++// build can add one without breaking an older settings file.
++dream::render::SystemSettings load_settings(const std::string& path) {
++    dream::render::SystemSettings s{};
++    std::ifstream in(path);
++    std::string line;
++    while (std::getline(in, line)) {
++        const auto eq = line.find('=');
++        if (eq == std::string::npos)
++            continue;
++        std::string key = line.substr(0, eq), value = line.substr(eq + 1);
++        while (!key.empty() && (key.back() == '\r' || key.back() == ' '))
++            key.pop_back();
++        while (!value.empty() && (value.back() == '\r' || value.back() == ' '))
++            value.pop_back();
++        if (key == "mode")
++            s.mode = value == "versus" ? 1u : value == "training" ? 2u : 0u;
++        else if (key == "scale")
++            s.scale = std::clamp(static_cast<unsigned>(std::strtoul(value.c_str(), nullptr, 10)),
++                                 1u, 3u);
++        else if (key == "filter")
++            s.smooth = value == "smooth";
++        else if (key == "present")
++            s.present = value == "immediate" ? 1u : value == "mailbox" ? 2u : 0u;
++        else if (key == "fps")
++            s.show_fps = value == "on";
++        else if (key == "versus_spec")
++            s.versus_spec = value;
++    }
++    return s;
++}
++
++bool save_settings(const std::string& path, const dream::render::SystemSettings& s) {
++    std::ofstream out(path);
++    if (!out)
++        return false;
++    out << "mode=" << (s.mode == 1 ? "versus" : s.mode == 2 ? "training" : "arcade") << '\n';
++    out << "scale=" << s.scale << '\n';
++    out << "filter=" << (s.smooth ? "smooth" : "sharp") << '\n';
++    out << "present=" << (s.present == 1 ? "immediate" : s.present == 2 ? "mailbox" : "vsync")
++        << '\n';
++    out << "fps=" << (s.show_fps ? "on" : "off") << '\n';
++    if (!s.versus_spec.empty())
++        out << "versus_spec=" << s.versus_spec << '\n';
++    return static_cast<bool>(out);
++}
++
++dream::render::vk::Window::PresentMode present_mode_from(unsigned choice) {
++    using PM = dream::render::vk::Window::PresentMode;
++    return choice == 1 ? PM::Immediate : choice == 2 ? PM::Mailbox : PM::Fifo;
++}
++
++std::string default_settings_path() {
++    const std::string bindings = dream::render::vk::default_bindings_path();
++    const auto slash = bindings.find_last_of("/\\");
++    return (slash == std::string::npos ? std::string() : bindings.substr(0, slash + 1)) +
++           "settings.txt";
++}
++#endif
++
+ // The guest program counter in the context is only refreshed where the emitted code checks for an
+ // interrupt, so it names the last such point and not the instruction that faulted. The host stack
+ // does name it: every guest function is a real C++ function called `fn_<address>`, so walking the
+@@ -179,6 +253,7 @@
+             error = presenter.error();
+             return false;
+         }
++        presenter.set_smooth(settings.smooth);
+         renderer.set_memory(memory_.vram(), dream::mem::DcMemory::kVramSize,
+                             pvr_.reg_block() + 0x1000 / 4, palette_format());
+         std::printf("window: %s, drawing at %ux%u\n", window.context().caps().device_name.c_str(),
+@@ -311,7 +386,7 @@
+             // picture. Deliberately not into the buffers screenshot() and capture() read: F12 and F11
+             // are meant to produce the game's own pixels, which is what makes one comparable with
+             // another and usable as a reference image.
+-            if (show_fps || menu.is_open())
++            if (show_fps || menu.is_open() || system.is_open())
+                 presenter.upload(cmd, source, shown.width, shown.height,
+                                  [this](std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
+                                      if (show_fps)
+@@ -319,6 +394,8 @@
+                                      // Last, so the screen sits over the counter rather than under it.
+                                      if (menu.is_open())
+                                          menu.draw(px, w, w, h, window.devices());
++                                     if (system.is_open())
++                                         system.draw(px, w, w, h);
+                                  });
+             else
+                 presenter.upload(cmd, source, shown.width, shown.height);
+@@ -431,6 +508,36 @@
+             rearm_escape = false;
+             window.set_escape_quits(true);
+         }
++        if (window.pressed(Control::Options)) {
++            if (system.is_open())
++                close_system();
++            else if (!menu.is_open())
++                open_system();
++            return;
++        }
++        if (system.is_open()) {
++            if (window.pressed(Control::Back)) {
++                close_system();
++                return;
++            }
++            if (window.pressed(Control::Up))
++                system.move(-1);
++            if (window.pressed(Control::Down))
++                system.move(1);
++            if (window.pressed(Control::Left))
++                system.adjust(-1);
++            if (window.pressed(Control::Right))
++                system.adjust(1);
++            if (window.pressed(Control::Start) || window.pressed(Control::A)) {
++                const auto action = system.activate();
++                if (action == dream::render::SystemMenu::Action::Exit)
++                    exit_from_system();
++                else if (action == dream::render::SystemMenu::Action::Close)
++                    close_system();
++            }
++            apply_system();
++            return;
++        }
+         if (window.pressed(Control::Menu)) {
+             if (menu.is_open())
+                 close_menu();
+@@ -479,6 +586,58 @@
+         apply_bindings();
+     }
+ 
++    void open_system() {
++        system.open(settings);
++        rearm_escape = false;
++        // While the screen is up, escape backs out of it rather than ending the run.
++        window.set_escape_quits(false);
++    }
++
++    void close_system() {
++        system.close();
++        // Escape is still down on the keystroke that closed the screen. Quitting is re-armed only
++        // once it is released, so one press cannot both leave the screen and end the run.
++        rearm_escape = true;
++        save_settings_if_dirty();
++    }
++
++    // The choices that can change under a running guest change at once. Scale and mode are read
++    // when the window and the devices are created, so they wait for the next launch and the screen
++    // says so.
++    void apply_system() {
++        if (!system.dirty())
++            return;
++        system.mark_saved();
++        settings = system.settings();
++        settings_dirty = true;
++        presenter.set_smooth(settings.smooth);
++        show_fps = settings.show_fps;
++        if (settings.present != applied_present) {
++            applied_present = settings.present;
++            window.set_present_mode(present_mode_from(settings.present));
++            window.recreate_swapchain();
++        }
++    }
++
++    void save_settings_if_dirty() {
++        if (!settings_dirty)
++            return;
++        settings_dirty = false;
++        if (settings_path.empty())
++            return;
++        if (save_settings(settings_path, settings))
++            std::printf("settings saved to %s\n", settings_path.c_str());
++        else
++            std::fprintf(stderr, "cannot write the settings to %s\n", settings_path.c_str());
++    }
++
++    void exit_from_system() {
++        settings = system.settings();
++        settings_dirty = true;
++        save_settings_if_dirty();
++        throw StopRun{"exit from the system menu"};
++    }
++
+     void open_menu() {
+         menu.open(window.bindings());
+         bindings_dirty = false;
+@@ -704,6 +863,12 @@
+     // The binding screen (F1, or a pad's select button). The guest is stopped while it is up, so
+     // nobody rebinds a control mid-corner.
+     dream::render::InputMenu menu;
++    dream::render::SystemMenu system;
++    // What the system screen edits and what the next launch reads back from the settings file.
++    dream::render::SystemSettings settings;
++    std::string settings_path;
++    bool settings_dirty = false;
++    unsigned applied_present = 0;
+     // Where a change is written back. Empty means this run only: --bindings was pointed nowhere
+     // usable, or SDL could not name a settings directory on this host.
+     std::string bindings_path;
+@@ -1130,6 +1295,8 @@
+         "  --bindings FILE        controller bindings; the default is one file per user, shared\n"
+         "                         by every title. F1 (or a pad's select button) opens the screen\n"
+         "                         that edits them, and writes them back here.\n"
++        "  --settings FILE        the system screen's choices (mode, scale, filter, present, fps);\n"
++        "                         the default is settings.txt next to the bindings. F2 opens it.\n"
+         "  --vmu FILE             a 128 KB memory-card image; writes are saved back to it.\n"
+         "  --flash FILE           a 128 KB console flash image; without it one is synthesised\n"
+         "                         Created, blank and formatted, if the path does not exist. A "
+@@ -1142,7 +1309,7 @@
+         "\n"
+         "In the window: arrow keys are the d-pad, Z X A S are A B X Y, return is start, Q and W\n"
+         "are the triggers, F10 toggles the frame-rate counter, F11 captures the frame, F12 writes\n"
+-        "a screenshot, escape quits.\n"
++        "a screenshot, F2 opens mode and video settings, escape quits.\n"
+         "\n"
+         "How long to run:\n"
+         "  --max-frames N         stop after N guest frames. Without it, and without\n"
+@@ -1212,6 +1379,7 @@
+     // --present-mode: vsync paces the run to the panel, which is right for playing and wrong for
+     // measuring. Nothing about the guest changes either way.
+     auto present_mode = dream::render::vk::Window::PresentMode::Fifo;
++    bool present_mode_set = false;
+ #endif
+     // --bindings FILE: where the controller layout is read from and written back to. Unset means
+     // the host's per-user settings directory, so one layout follows the player across every title.
+@@ -1245,10 +1413,15 @@
+     // --fps: start with the on-screen counter showing. F10 toggles it either way; this only
+     // decides where it starts, so a run nobody is sitting at still records the figure.
+     bool start_with_fps = false;
++    // --settings FILE: where the system screen stores its choices. Unset means the per-user
++    // directory the bindings already use.
++    std::string settings_file;
++    bool settings_file_set = false;
+     // --suggest-config FILE: the TOML this run earned, ready to paste into the game's config.
+     std::string suggest_config;
+     std::uint64_t screenshot_at = 0, capture_at = 0;
+     unsigned scale = 1;
++    bool scale_set = false;
+     // --rtc-seed N: a fixed console clock, so two runs of the same build do the same thing and can
+     // be compared. Any non-zero value will do; the number itself only changes the date a title
+     // shows.
+@@ -1309,6 +1482,7 @@
+             (void)m;  // spike patch: no renderer in this build, so --present-mode is accepted and ignored
+ #else
+             using PM = dream::render::vk::Window::PresentMode;
++            present_mode_set = true;
+             if (!std::strcmp(m, "mailbox"))
+                 present_mode = PM::Mailbox;
+             else if (!std::strcmp(m, "immediate"))
+@@ -1320,6 +1494,9 @@
+                 return 2;
+             }
+ #endif
++        } else if (!std::strcmp(argv[i], "--settings") && i + 1 < argc) {
++            settings_file = argv[++i];
++            settings_file_set = true;
+         } else if (!std::strcmp(argv[i], "--bindings") && i + 1 < argc) {
+             bindings_file = argv[++i];
+             bindings_file_set = true;
+@@ -1378,8 +1555,10 @@
+             log_from = std::strtoull(spec, nullptr, 0);
+             if (const char* colon = std::strchr(spec, ':'))
+                 log_count = std::strtoull(colon + 1, nullptr, 0);
+-        } else if (!std::strcmp(argv[i], "--scale") && i + 1 < argc)
++        } else if (!std::strcmp(argv[i], "--scale") && i + 1 < argc) {
+             scale = static_cast<unsigned>(std::strtoul(argv[++i], nullptr, 0));
++            scale_set = true;
++        }
+         else if (!std::strcmp(argv[i], "--help") || !std::strcmp(argv[i], "-h")) {
+             usage(argv[0], stdout);
+             return 0;
+@@ -1389,6 +1568,33 @@
+             return 2;
+         }
+     }
++#ifdef DREAM_WITH_RENDERER
++    if (!settings_file_set)
++        settings_file = default_settings_path();
++    dream::render::SystemSettings boot_settings = load_settings(settings_file);
++    // The mode decides what the run is before the guest starts: the versus driver reads its spec
++    // from the environment while the devices are registered, and the training profile pins both
++    // health bars through the arcade health control that already exists.
++    if (boot_settings.mode == 1) {
++        if (boot_settings.versus_spec.empty())
++            std::fprintf(stderr, "settings: versus mode without versus_spec; staying in arcade\n");
++        else
++            set_env_if_unset("KOFXI_VERSUS_SPEC", boot_settings.versus_spec.c_str());
++    } else if (boot_settings.mode == 2) {
++        set_env_if_unset("KOFXI_POINT_HEALTH", "1:0:65535:pin;2:0:65535:pin");
++    }
++    // An explicit flag wins over the file: the file is for a player, the flag for a measurement.
++    if (!scale_set)
++        scale = boot_settings.scale;
++    if (!present_mode_set)
++        present_mode = present_mode_from(boot_settings.present);
++    if (!start_with_fps)
++        start_with_fps = boot_settings.show_fps;
++#else
++    (void)settings_file;
++    (void)settings_file_set;
++    (void)scale_set;
++#endif
+     if (config.empty()) {
+         std::fprintf(stderr, "--config is required\n");
+         return 2;
+@@ -1683,6 +1889,11 @@
+         live = std::make_unique<Live>(sys.memory, pvr);
+         live->writeback = writeback;
+         live->show_fps = start_with_fps;
++#ifdef DREAM_WITH_RENDERER
++        live->settings = boot_settings;
++        live->settings_path = settings_file;
++        live->applied_present = boot_settings.present;
++#endif
+         live->shot_presented = shot_presented;
+         live->window.set_present_mode(present_mode);
+         live->screenshot_at = screenshot_at;
+@@ -1731,9 +1942,9 @@
+             // The binding screen stops the guest rather than drawing over a running one: nobody
+             // rebinds a control mid-corner, and a control being captured cannot also be played.
+             // The window keeps presenting, so the screen still draws and still answers the player.
+-            if (live->menu.is_open()) {
++            if (live->menu.is_open() || live->system.is_open()) {
+                 const auto paused_at = std::chrono::steady_clock::now();
+-                while (live->menu.is_open()) {
++                while (live->menu.is_open() || live->system.is_open()) {
+                     if (!live->present(sys.spg.frames(), sys.ctx.cycles))
+                         throw StopRun{"the window was closed"};
+                     // Enough to keep the screen responsive without spinning a core on a still

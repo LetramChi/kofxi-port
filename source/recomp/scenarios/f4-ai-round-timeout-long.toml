@@ -1,0 +1,34 @@
+version = 1
+seed = 1
+duration_frames = 900
+boot_timeout_frames = 12000
+
+# Lote de IA y partida: el final de ronda por tiempo, que es el unico que aparece en las capturas
+# de arcade (ninguna cruza la salud a cero). El reloj REAL de ronda es 0x8C27CB78 (u16 segundos);
+# 0x8C131E2C, la direccion de las tablas de trucos, es una copia que el juego reescribe cada frame
+# (por eso forzarla no hacia nada, medido). Aqui se fuerza el reloj real a 0 en el frame 60: el
+# siguiente tic lo lleva por debajo de cero, el juego pone el bit 0x00040000 de 0x8C35BF24 y la
+# ronda debe cerrarse por tiempo.
+#
+# Observables: `clock_real` (el contador real), `timeover` (el flag que dispara el cierre) y el
+# `point` de cada lado. Si el mecanismo es el medido, el flag pasa a 1 y la ronda se cierra.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[clock]]
+at = 60
+value = 0
+# Medido: el juego recalcula el reloj dentro del mismo frame (forzarlo a 1 en el 60 dejo 98 en el
+# 61), asi que hay que sostenerlo. Con `hold` el tic siguiente ya lo encuentra en 0.
+# sin hold: una sola escritura, para ver si la transicion necesita el reloj recargandose
+
+[[captures]]
+at = 90
+label = "clock-drained"

@@ -1,0 +1,87 @@
+Optional host AICA wall-time diagnostics (DREAM_HOST_PROFILE=1).
+Guest execution order and cycles are unchanged. Timings include measurement overhead.
+
+--- a/runtime/include/dream/runtime/aica/aica.h
++++ b/runtime/include/dream/runtime/aica/aica.h
+@@ -52,6 +52,10 @@
+     void sample_tick();
+     std::function<void(std::int16_t left, std::int16_t right)> on_sample;
+     std::int16_t last_left = 0, last_right = 0;
++    // Optional host wall-time diagnostics; never part of guest state or cycles.
++    bool host_timing_enabled = false;
++    std::uint64_t host_arm_ns = 0, host_mixer_ns = 0, host_other_ns = 0;
++    std::uint64_t host_timed_samples = 0;
+ 
+     std::uint32_t reg16(std::uint32_t offset) const noexcept {
+         return regs_[offset] | (static_cast<std::uint32_t>(regs_[offset + 1]) << 8);
+--- a/runtime/src/aica/aica.cpp
++++ b/runtime/src/aica/aica.cpp
+@@ -1,6 +1,7 @@
+ // AICA control half; see aica.h. Register semantics follow Flycast (aica.cpp, aica_mem.cpp,
+ // aica_if.cpp; GPL-2.0, ADR 1).
+ #include "dream/runtime/aica/aica.h"
++#include <chrono>
+ 
+ namespace dream::aica {
+ 
+@@ -231,8 +232,11 @@
+ }
+ 
+ void Aica::sample_tick() {
++    using Clock = std::chrono::steady_clock;
++    const auto start = host_timing_enabled ? Clock::now() : Clock::time_point{};
+     ++samples;
+     arm.run(Arm7::kCyclesPerSample);
++    const auto arm_end = host_timing_enabled ? Clock::now() : Clock::time_point{};
+     step_timers();
+     set16(kScipd, reg16(kScipd) | kIntSampleDone);
+     set16(kMcipd, reg16(kMcipd) | kIntSampleDone);
+@@ -241,11 +245,24 @@
+     // guest sees, and with it the timing of the whole machine: a headless run then lands the
+     // same hit one frame later and with a different damage.  Only the host output (sink, WAV
+     // and the PC histogram) is optional.
++    const auto mixer_start = host_timing_enabled ? Clock::now() : Clock::time_point{};
+     mixer.sample(last_left, last_right);
++    const auto mixer_end = host_timing_enabled ? Clock::now() : Clock::time_point{};
+     if (on_sample)
+         on_sample(last_left, last_right);
+     update_arm_interrupts();
+     update_sh4_interrupts();
++    if (host_timing_enabled) {
++        const auto end = Clock::now();
++        auto ns = [](auto duration) {
++            return static_cast<std::uint64_t>(
++                std::chrono::duration_cast<std::chrono::nanoseconds>(duration).count());
++        };
++        host_arm_ns += ns(arm_end - start);
++        host_mixer_ns += ns(mixer_end - mixer_start);
++        host_other_ns += ns(mixer_start - arm_end) + ns(end - mixer_end);
++        ++host_timed_samples;
++    }
+ }
+ 
+ }  // namespace dream::aica
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -1732,6 +1732,7 @@
+     // AICA control block with the ARM7 that runs the title's sound driver from sound RAM
+     // (WP2.5; no sound generation yet).
+     dream::aica::Aica aica(sys.sched, sys.holly, sys.memory);
++    aica.host_timing_enabled = std::getenv("DREAM_HOST_PROFILE") != nullptr;
+     sys.memory.map_mmio(dream::aica::Aica::kRegBase, dream::aica::Aica::kRegEnd, &aica);
+ #ifdef DREAM_WITH_AUDIO
+     const bool want_audio = !no_audio && (audio || window_mode);
+@@ -2149,6 +2150,13 @@
+             std::fclose(f);
+         }
+     }
++    if (aica.host_timing_enabled) {
++        std::printf("host AICA timing: samples=%llu arm_ms=%.3f mixer_ms=%.3f other_ms=%.3f\n",
++                    static_cast<unsigned long long>(aica.host_timed_samples),
++                    static_cast<double>(aica.host_arm_ns) / 1e6,
++                    static_cast<double>(aica.host_mixer_ns) / 1e6,
++                    static_cast<double>(aica.host_other_ns) / 1e6);
++    }
+     if (aica_profile) {
+         std::vector<std::pair<std::uint64_t, std::uint32_t>> top;
+         for (const auto& [pc, n] : arm_pcs) top.push_back({n, pc});

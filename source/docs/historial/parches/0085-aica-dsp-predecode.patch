@@ -1,0 +1,240 @@
+diff --git a/runtime/src/aica/mixer.cpp b/runtime/src/aica/mixer.cpp
+--- a/runtime/src/aica/mixer.cpp
++++ b/runtime/src/aica/mixer.cpp
+@@ -942,6 +942,23 @@
+     return n;
+ }
+ 
++// Programa del DSP decodificado una vez por cambio de MPRO (dsp_.dirty). Hay un solo Mixer por
++// proceso, asi que la tabla es estatica del archivo. Mismo resultado bit a bit que decodificar
++// los cuatro words en cada paso: solo se mueve el trabajo de extraer campos fuera del bucle.
++namespace {
++struct DspDecoded {
++    u8 step;  // indice original: COEF[step], MEMVAL[step & 3] y la paridad dependen de el
++    u8 nop, TRA, TWA, IRA, IWA, EWA, MASA, SHIFT, YSEL;
++    bool TWT, XSEL, IWT, EWT, ADRL, FRCL, YRL, NEGB, ZERO, BSEL, MWT, MRD, TABLE, ADREB, NXADR;
++};
++DspDecoded g_dsp_dec[128];
++// Pasos que de verdad se ejecutan. Un NOP solo escribe X, Y y ACC (locales) a partir de
++// TEMP[MDEC_CT] y FRC_REG, que ningun NOP modifica: de una racha de NOPs solo importa el ultimo
++// (su ACC lo ve el paso siguiente), y los NOPs finales no tienen efecto observable.
++DspDecoded g_dsp_run[128];
++int g_dsp_run_len = 0;
++}  // namespace
++
+ void Mixer::dsp_step() {
+     DspData* dsp = reinterpret_cast<DspData*>(regs_ + 0x3000);
+     if (dsp_.dirty) {
+@@ -952,6 +969,47 @@
+                 dsp_.stopped = false;
+                 break;
+             }
++        for (int step = 0; step < 128; ++step) {
++            const u32* IPtr = dsp->MPRO + step * 4;
++            DspDecoded& d = g_dsp_dec[step];
++            d.nop = IPtr[0] == 0 && IPtr[1] == 0 && IPtr[2] == 0 && IPtr[3] == 0;
++            d.TRA = static_cast<u8>((IPtr[0] >> 9) & 0x7F);
++            d.TWT = IPtr[0] & 0x100;
++            d.TWA = static_cast<u8>((IPtr[0] >> 1) & 0x7F);
++            d.XSEL = IPtr[1] & 0x8000;
++            d.YSEL = static_cast<u8>((IPtr[1] >> 13) & 3);
++            d.IRA = static_cast<u8>((IPtr[1] >> 7) & 0x3F);
++            d.IWT = IPtr[1] & 0x40;
++            d.IWA = static_cast<u8>((IPtr[1] >> 1) & 0x1F);
++            d.EWT = IPtr[2] & 0x1000;
++            d.EWA = static_cast<u8>((IPtr[2] >> 8) & 0x0F);
++            d.ADRL = IPtr[2] & 0x80;
++            d.FRCL = IPtr[2] & 0x40;
++            d.SHIFT = static_cast<u8>((IPtr[2] >> 4) & 3);
++            d.YRL = IPtr[2] & 8;
++            d.NEGB = IPtr[2] & 4;
++            d.ZERO = IPtr[2] & 2;
++            d.BSEL = IPtr[2] & 1;
++            // Los accesos a memoria solo existen en pasos impares (igual que antes).
++            const bool odd = step & 1;
++            d.MWT = odd && (IPtr[2] & 0x4000);
++            d.MRD = odd && (IPtr[2] & 0x2000);
++            d.TABLE = IPtr[2] & 0x8000;
++            d.MASA = static_cast<u8>((IPtr[3] >> 9) & 0x3f);
++            d.ADREB = IPtr[3] & 0x100;
++            d.NXADR = IPtr[3] & 0x80;
++            d.step = static_cast<u8>(step);
++        }
++        g_dsp_run_len = 0;
++        for (int step = 0; step < 128; ++step) {
++            const DspDecoded& d = g_dsp_dec[step];
++            if (d.nop) {
++                const bool next_real = step + 1 < 128 && !g_dsp_dec[step + 1].nop;
++                if (!next_real)
++                    continue;  // otro NOP lo sobrescribe, o es cola sin efecto
++            }
++            g_dsp_run[g_dsp_run_len++] = d;
++        }
+     }
+     if (dsp_.stopped) {
+         if (g_mix_stats_on)
+@@ -965,29 +1023,17 @@
+     s32 FRC_REG = 0, Y_REG = 0;
+     u32 ADRS_REG = 0;
+     DspState& st = dsp_;
+-    for (int step = 0; step < 128; ++step) {
+-        const u32* IPtr = dsp->MPRO + step * 4;
+-        if (IPtr[0] == 0 && IPtr[1] == 0 && IPtr[2] == 0 && IPtr[3] == 0) {
+-            X = st.TEMP[st.MDEC_CT & 0x7F];
++    const u32 mdec = st.MDEC_CT;
++    for (int i = 0; i < g_dsp_run_len; ++i) {
++        const DspDecoded& d = g_dsp_run[i];
++        const int step = d.step;
++        if (d.nop) {
++            X = st.TEMP[mdec & 0x7F];
+             Y = FRC_REG;
+             ACC = static_cast<s32>((static_cast<s64>(X) * Y) >> 12) + X;
+             continue;
+         }
+-        const u32 TRA = (IPtr[0] >> 9) & 0x7F;
+-        const bool TWT = IPtr[0] & 0x100;
+-        const bool XSEL = IPtr[1] & 0x8000;
+-        const u32 YSEL = (IPtr[1] >> 13) & 3;
+-        const u32 IRA = (IPtr[1] >> 7) & 0x3F;
+-        const bool IWT = IPtr[1] & 0x40;
+-        const bool EWT = IPtr[2] & 0x1000;
+-        const bool ADRL = IPtr[2] & 0x80;
+-        const bool FRCL = IPtr[2] & 0x40;
+-        const u32 SHIFT = (IPtr[2] >> 4) & 3;
+-        const bool YRL = IPtr[2] & 8;
+-        const bool NEGB = IPtr[2] & 4;
+-        const bool ZERO = IPtr[2] & 2;
+-        const bool BSEL = IPtr[2] & 1;
+-        const u32 COEF = static_cast<u32>(step);
++        const u32 IRA = d.IRA;
+         if (IRA <= 0x1f)
+             INPUTS = st.MEMS[IRA];
+         else if (IRA <= 0x2F)
+@@ -996,78 +1042,67 @@
+             INPUTS = static_cast<s32>(dsp->EXTS[IRA - 0x30]) << 8;  // EXTS is 16 bits
+         else
+             INPUTS = 0;
+-        if (IWT) {
+-            const u32 IWA = (IPtr[1] >> 1) & 0x1F;
+-            st.MEMS[IWA] = MEMVAL[step & 3];
+-        }
+-        if (!ZERO) {
+-            B = BSEL ? ACC : st.TEMP[(TRA + st.MDEC_CT) & 0x7F];
+-            if (NEGB)
++        if (d.IWT)
++            st.MEMS[d.IWA] = MEMVAL[step & 3];
++        const s32 temp_tra = st.TEMP[(d.TRA + mdec) & 0x7F];
++        if (!d.ZERO) {
++            B = d.BSEL ? ACC : temp_tra;
++            if (d.NEGB)
+                 B = -B;
+         } else {
+             B = 0;
+         }
+-        X = XSEL ? INPUTS : st.TEMP[(TRA + st.MDEC_CT) & 0x7F];
++        X = d.XSEL ? INPUTS : temp_tra;
++        const u32 YSEL = d.YSEL;
+         if (YSEL == 0)
+             Y = FRC_REG;
+         else if (YSEL == 1)
+-            Y = static_cast<s32>(static_cast<s16>(dsp->COEF[COEF])) >> 3;
++            Y = static_cast<s32>(static_cast<s16>(dsp->COEF[step])) >> 3;
+         else if (YSEL == 2)
+             Y = Y_REG >> 11;
+         else
+             Y = (Y_REG >> 4) & 0x0FFF;
+-        if (YRL)
++        if (d.YRL)
+             Y_REG = INPUTS;
++        const u32 SHIFT = d.SHIFT;
+         // One-step delay at the adder output: the shifter sees the previous ACC.
+         SHIFTED = (SHIFT == 0 || SHIFT == 3) ? ACC : ACC << 1;
+         if (SHIFT < 2)
+             SHIFTED = std::min(std::max(SHIFTED, -0x00800000), 0x007FFFFF);
+         ACC = static_cast<s32>((static_cast<s64>(X) * Y) >> 12) + B;
+-        if (TWT) {
+-            const u32 TWA = (IPtr[0] >> 1) & 0x7F;
+-            st.TEMP[(TWA + st.MDEC_CT) & 0x7F] = SHIFTED;
+-        }
+-        if (FRCL)
++        if (d.TWT)
++            st.TEMP[(d.TWA + mdec) & 0x7F] = SHIFTED;
++        if (d.FRCL)
+             FRC_REG = SHIFT == 3 ? (SHIFTED & 0x0FFF) : (SHIFTED >> 11);
+-        if (step & 1) {
+-            const bool MWT = IPtr[2] & 0x4000;
+-            const bool MRD = IPtr[2] & 0x2000;
+-            if (MRD || MWT) {
+-                const bool TABLE = IPtr[2] & 0x8000;
+-                const u32 MASA = (IPtr[3] >> 9) & 0x3f;
+-                const bool ADREB = IPtr[3] & 0x100;
+-                const bool NXADR = IPtr[3] & 0x80;
+-                u32 ADDR = dsp->MADRS[MASA];
+-                if (ADREB)
+-                    ADDR += ADRS_REG & 0x0FFF;
+-                if (NXADR)
+-                    ADDR++;
+-                if (!TABLE) {
+-                    ADDR += st.MDEC_CT;
+-                    ADDR &= st.RBL;
+-                } else {
+-                    ADDR &= 0xFFFF;
+-                }
+-                ADDR <<= 1;
+-                ADDR += st.RBP;
+-                if (MRD) {
+-                    u16 w;
+-                    std::memcpy(&w, aram_ + (ADDR & kAramMask & ~1u), 2);
+-                    MEMVAL[(step + 2) & 3] = dsp_unpack(w);
+-                }
+-                if (MWT) {
+-                    const u16 w = dsp_pack(SHIFTED);
+-                    std::memcpy(aram_ + (ADDR & kAramMask & ~1u), &w, 2);
+-                }
++        if (d.MRD || d.MWT) {
++            u32 ADDR = dsp->MADRS[d.MASA];
++            if (d.ADREB)
++                ADDR += ADRS_REG & 0x0FFF;
++            if (d.NXADR)
++                ADDR++;
++            if (!d.TABLE) {
++                ADDR += mdec;
++                ADDR &= st.RBL;
++            } else {
++                ADDR &= 0xFFFF;
++            }
++            ADDR <<= 1;
++            ADDR += st.RBP;
++            if (d.MRD) {
++                u16 w;
++                std::memcpy(&w, aram_ + (ADDR & kAramMask & ~1u), 2);
++                MEMVAL[(step + 2) & 3] = dsp_unpack(w);
++            }
++            if (d.MWT) {
++                const u16 w = dsp_pack(SHIFTED);
++                std::memcpy(aram_ + (ADDR & kAramMask & ~1u), &w, 2);
+             }
+         }
+-        if (ADRL)
++        if (d.ADRL)
+             ADRS_REG =
+                 SHIFT == 3 ? static_cast<u32>(SHIFTED >> 12) : static_cast<u32>(INPUTS >> 16);
+-        if (EWT) {
+-            const u32 EWA = (IPtr[2] >> 8) & 0x0F;
+-            dsp->EFREG[EWA] = static_cast<u32>(SHIFTED >> 8) & 0xFFFFu;
+-        }
++        if (d.EWT)
++            dsp->EFREG[d.EWA] = static_cast<u32>(SHIFTED >> 8) & 0xFFFFu;
+     }
+     --st.MDEC_CT;
+     if (st.MDEC_CT == 0)
+@@ -1122,3 +1157,9 @@
+ }
+ 
+ }  // namespace dream::aica
++
++namespace dream::aica {
++// Tamano de Mixer::Channel (definido aqui) para el guardado de estado (kofxi_state.cpp).
++extern const std::size_t kMixerChannelBytes;
++const std::size_t kMixerChannelBytes = sizeof(Mixer::Channel);
++}  // namespace dream::aica

@@ -1,0 +1,232 @@
+version = 1
+seed = 1
+duration_frames = 900
+boot_timeout_frames = 12000
+
+# Activacion del Sans-Culottes de Ash (pose actionID 195) con 3 barras de
+# medidor forzadas por intervencion de host ([[resource_controls]]).
+# Tecnica LP->LK->HP->HK agachados con 4 frames de solape.  Mapa de botones
+# Nombres canónicos: lp=LP, lk=LK, hp=HP, hk=HK, blowback=E.
+# Resultado medido: actionID 195 durante 66 frames (dos activaciones en 900
+# frames de pelea); el resto de la captura son normales agachados (90, 99).
+# Uso: SEM-01, primer caso runtime de la clase 0x60
+# (docs/research/runtime/sem01-clase-60-sans-culottes-2026-10-19.md).
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["kim", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[resource_controls]]
+player = 1
+at = 5
+first = 336
+second = 336
+
+[[actions]]
+player = 1
+at = 10
+frames = 4
+buttons = ["down", "lp"]
+
+[[actions]]
+player = 1
+at = 14
+frames = 4
+buttons = ["down", "lp", "lk"]
+
+[[actions]]
+player = 1
+at = 18
+frames = 4
+buttons = ["down", "lk", "hp"]
+
+[[actions]]
+player = 1
+at = 22
+frames = 4
+buttons = ["down", "hp", "hk"]
+
+[[actions]]
+player = 1
+at = 26
+frames = 4
+buttons = ["down", "hk"]
+
+[[actions]]
+player = 1
+at = 34
+frames = 6
+buttons = ["down"]
+
+[[resource_controls]]
+player = 1
+at = 125
+first = 336
+second = 336
+
+[[actions]]
+player = 1
+at = 130
+frames = 4
+buttons = ["down", "lp"]
+
+[[actions]]
+player = 1
+at = 134
+frames = 4
+buttons = ["down", "lp", "lk"]
+
+[[actions]]
+player = 1
+at = 138
+frames = 4
+buttons = ["down", "lk", "hp"]
+
+[[actions]]
+player = 1
+at = 142
+frames = 4
+buttons = ["down", "hp", "hk"]
+
+[[actions]]
+player = 1
+at = 146
+frames = 4
+buttons = ["down", "hk"]
+
+[[actions]]
+player = 1
+at = 154
+frames = 6
+buttons = ["down"]
+
+[[resource_controls]]
+player = 1
+at = 245
+first = 336
+second = 336
+
+[[actions]]
+player = 1
+at = 250
+frames = 4
+buttons = ["down", "lp"]
+
+[[actions]]
+player = 1
+at = 254
+frames = 4
+buttons = ["down", "lp", "lk"]
+
+[[actions]]
+player = 1
+at = 258
+frames = 4
+buttons = ["down", "lk", "hp"]
+
+[[actions]]
+player = 1
+at = 262
+frames = 4
+buttons = ["down", "hp", "hk"]
+
+[[actions]]
+player = 1
+at = 266
+frames = 4
+buttons = ["down", "hk"]
+
+[[actions]]
+player = 1
+at = 274
+frames = 6
+buttons = ["down"]
+
+[[resource_controls]]
+player = 1
+at = 365
+first = 336
+second = 336
+
+[[actions]]
+player = 1
+at = 370
+frames = 4
+buttons = ["down", "lp"]
+
+[[actions]]
+player = 1
+at = 374
+frames = 4
+buttons = ["down", "lp", "lk"]
+
+[[actions]]
+player = 1
+at = 378
+frames = 4
+buttons = ["down", "lk", "hp"]
+
+[[actions]]
+player = 1
+at = 382
+frames = 4
+buttons = ["down", "hp", "hk"]
+
+[[actions]]
+player = 1
+at = 386
+frames = 4
+buttons = ["down", "hk"]
+
+[[actions]]
+player = 1
+at = 394
+frames = 6
+buttons = ["down"]
+
+[[resource_controls]]
+player = 1
+at = 485
+first = 336
+second = 336
+
+[[actions]]
+player = 1
+at = 490
+frames = 4
+buttons = ["down", "lp"]
+
+[[actions]]
+player = 1
+at = 494
+frames = 4
+buttons = ["down", "lp", "lk"]
+
+[[actions]]
+player = 1
+at = 498
+frames = 4
+buttons = ["down", "lk", "hp"]
+
+[[actions]]
+player = 1
+at = 502
+frames = 4
+buttons = ["down", "hp", "hk"]
+
+[[actions]]
+player = 1
+at = 506
+frames = 4
+buttons = ["down", "hk"]
+
+[[actions]]
+player = 1
+at = 514
+frames = 6
+buttons = ["down"]

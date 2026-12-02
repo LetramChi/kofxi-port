@@ -1,0 +1,22 @@
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -1710,10 +1710,9 @@
+-            if (kofxi_versus_active()) {
+-                if (kofxi_versus_interactive()) {
+-                    dream::maple::ControllerState manual;
+-                    live->read_controls(manual);
+-                    dream::maple::ControllerState player2;
+-                    live->read_controls(player2, 1);
+-                    kofxi_versus_manual(manual.buttons, player2.buttons);
+-                    if (kofxi_versus_arcade_capture())
+-                        kofxi_versus_arcade_controls(manual, player2.buttons);
+-                }
++            dream::maple::ControllerState player2;
++            live->read_controls(player2, 1);
++            kofxi_set_p2_live_input(player2.buttons);
++            if (kofxi_versus_active() && kofxi_versus_interactive()) {
++                dream::maple::ControllerState manual;
++                live->read_controls(manual);
++                kofxi_versus_manual(manual.buttons, player2.buttons);
++                if (kofxi_versus_arcade_capture())
++                    kofxi_versus_arcade_controls(manual, player2.buttons);

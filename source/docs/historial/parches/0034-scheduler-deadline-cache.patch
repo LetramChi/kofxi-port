@@ -1,0 +1,64 @@
+Cache the earliest scheduler deadline to avoid scanning idle advances.
+Invalidated on cancellation, later rescheduling and event consumption.
+
+--- a/runtime/include/dream/runtime/sched/scheduler.h
++++ b/runtime/include/dream/runtime/sched/scheduler.h
+@@ -47,6 +47,9 @@
+     };
+     std::vector<Event> events_;
+     std::uint64_t now_ = 0;
++    // Only host lookup work is cached; guest deadlines remain in events_.
++    mutable std::uint64_t next_deadline_ = kNever;
++    mutable bool deadline_dirty_ = false;
+ };
+ 
+ }  // namespace dream::sched
+--- a/runtime/src/sched/scheduler.cpp
++++ b/runtime/src/sched/scheduler.cpp
+@@ -67,19 +67,31 @@
+ 
+ void Scheduler::request(int id, std::uint64_t cycles) {
+     auto& e = events_[static_cast<std::size_t>(id)];
++    const auto previous = e.deadline;
+     e.deadline = cycles == kNever ? kNever : now_ + cycles;
++    if (previous == next_deadline_ && e.deadline > previous)
++        deadline_dirty_ = true;
++    if (e.deadline < next_deadline_)
++        next_deadline_ = e.deadline;
+ }
+ 
+ std::uint64_t Scheduler::next_deadline() const noexcept {
++    if (!deadline_dirty_) return next_deadline_;
+     std::uint64_t best = kNever;
+     for (const auto& e : events_)
+         if (e.deadline < best)
+             best = e.deadline;
++    next_deadline_ = best;
++    deadline_dirty_ = false;
+     return best;
+ }
+ 
+ void Scheduler::advance_to(std::uint64_t target) {
+     HostAdvanceScope host_scope;
++    if (target < next_deadline()) {
++        if (target > now_) now_ = target;
++        return;
++    }
+     for (;;) {
+         std::size_t idx = events_.size();
+         std::uint64_t best = kNever;
+@@ -89,11 +101,14 @@
+                 idx = i;
+             }
+         }
++        next_deadline_ = best;
++        deadline_dirty_ = false;
+         if (idx == events_.size() || best > target)
+             break;
+         const std::uint64_t late = now_ > best ? now_ - best : 0;
+         if (now_ < best)
+             now_ = best;
++        deadline_dirty_ = true;
+         events_[idx].deadline = kNever;  // the callback may re-arm
+         events_[idx].cb(now_, late);
+     }

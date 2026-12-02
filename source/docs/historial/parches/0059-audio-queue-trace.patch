@@ -1,0 +1,26 @@
+diff -ruN a/audio/src/sdl_sink.cpp b/audio/src/sdl_sink.cpp
+--- a/audio/src/sdl_sink.cpp	2026-11-05 16:47:04
++++ b/audio/src/sdl_sink.cpp	2026-11-05 16:47:04
+@@ -72,6 +72,22 @@
+         return;
+     }
+     flush();
++    // Diagnostic only: shows whether the queue drifts upwards (the guest producing faster than the
++    // device consumes) or oscillates around the watermark. Not an acceptance mechanism.
++    static std::FILE* trace = [] {
++        const char* path = std::getenv("KOFXI_AUDIO_QUEUE_TRACE");
++        if (!path || !*path) return static_cast<std::FILE*>(nullptr);
++        std::FILE* file = std::fopen(path, "w");
++        if (file)
++            std::fputs("block,queued_samples,pushed,dropped\n", file);
++        return file;
++    }();
++    if (trace) {
++        std::fprintf(trace, "%llu,%u,%llu,%llu\n", static_cast<unsigned long long>(blocks),
++                     queued_samples(), static_cast<unsigned long long>(pushed),
++                     static_cast<unsigned long long>(dropped));
++        if (blocks % 256 == 0) std::fflush(trace);
++    }
+ }
+ 
+ void Sink::flush() {

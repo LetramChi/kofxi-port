@@ -1,0 +1,18 @@
+--- a/render/src/vk/texture_cache.cpp
++++ b/render/src/vk/texture_cache.cpp
+@@ -131,4 +131,14 @@
+     std::memcpy(palette_, unpacked, sizeof palette_);
+-    invalidate();
++    // Direct-color textures do not depend on palette RAM. Keep them cached when
++    // the guest updates a palette, and retire only indexed textures; the caller
++    // reaches this point after the preceding offscreen render fence has completed.
++    for (auto it = entries_.begin(); it != entries_.end();) {
++        if (!it->second.info.indexed()) {
++            ++it;
++            continue;
++        }
++        free_entry(it->second);
++        it = entries_.erase(it);
++    }
+     return true;
+ }

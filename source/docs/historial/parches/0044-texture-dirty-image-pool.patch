@@ -1,0 +1,122 @@
+--- a/render/include/dream/render/vk/texture_cache.h
++++ b/render/include/dream/render/vk/texture_cache.h
+@@ -71,6 +71,11 @@
+     std::size_t size() const noexcept { return entries_.size(); }
+     std::uint32_t decoded = 0, failed = 0, hits = 0;
+     std::uint32_t resource_allocations = 0, reused_uploads = 0;
++    std::uint32_t recycled_keys = 0, budget_evictions = 0;
++    // Soft device-image budget: required clean/current-frame entries are never
++    // rejected or freed. Staging buffers and driver-private storage are excluded.
++    std::uint64_t retained_image_budget_bytes = 64ull * 1024 * 1024;
++    std::uint64_t live_image_bytes = 0, peak_image_bytes = 0;
+     // Textures dropped because the renderer wrote over them: a non-zero count means the title
+     // really is rendering to a texture rather than merely double buffering.
+     std::uint32_t overwritten = 0;
+@@ -93,6 +98,7 @@
+         HostBuffer staging;
+         TextureInfo info;
+         bool dirty = false;
++        std::uint64_t image_bytes = 0;
+     };
+ 
+     void free_entry(Entry& e);
+--- a/render/src/vk/texture_cache.cpp
++++ b/render/src/vk/texture_cache.cpp
+@@ -149,8 +149,11 @@
+         vkDestroyImageView(ctx_->device(), e.view, nullptr);
+     if (e.image)
+         vkDestroyImage(ctx_->device(), e.image, nullptr);
+-    if (e.memory)
++    if (e.memory) {
+         vkFreeMemory(ctx_->device(), e.memory, nullptr);
++        live_image_bytes -= e.image_bytes;
++        e.image_bytes = 0;
++    }
+     e.staging.destroy();
+ }
+ 
+@@ -264,12 +267,27 @@
+                                                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+         if (type == UINT32_MAX)
+             return false;
++        // Reclaim unused dirty images before allocating. Never evict clean
++        // entries: they may already be referenced by this command buffer.
++        for (auto it = entries_.begin();
++             live_image_bytes + req.size > retained_image_budget_bytes && it != entries_.end();) {
++            if (it->second.dirty) {
++                free_entry(it->second);
++                it = entries_.erase(it);
++                ++budget_evictions;
++            } else {
++                ++it;
++            }
++        }
+         VkMemoryAllocateInfo mai{};
+         mai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+         mai.allocationSize = req.size;
+         mai.memoryTypeIndex = type;
+         if (vkAllocateMemory(ctx_->device(), &mai, nullptr, &e.memory) != VK_SUCCESS)
+             return false;
++        e.image_bytes = req.size;
++        live_image_bytes += req.size;
++        peak_image_bytes = std::max(peak_image_bytes, live_image_bytes);
+         vkBindImageMemory(ctx_->device(), e.image, e.memory, 0);
+         ++resource_allocations;
+     }
+@@ -325,6 +343,29 @@
+     // the addressing the polygons need decides the sampler bound with it.
+     const std::uint64_t key =
+         (static_cast<std::uint64_t>(tcw) << 32) | (tsp & 0x3Fu) | (tiled ? 0x40u : 0u);
++    if (entries_.find(key) == entries_.end()) {
++        TextureInfo info;
++        // Every uploaded image is RGBA8 regardless of guest encoding. A dirty
++        // image of identical dimensions can back this new key; dirty means it
++        // has not been requested in this command buffer. Do not steal clean
++        // images that the draw already references. Invalid/out-of-range sources
++        // retain the original decode-failure path instead of taking a resource.
++        if (describe_texture(tcw, tsp, 0, info) && info.size_bytes() &&
++            info.format != PixelFormat::BumpMap &&
++            static_cast<std::uint64_t>(info.address) + info.size_bytes() <= vram_size_) {
++            for (auto it = entries_.begin(); it != entries_.end(); ++it) {
++                if (it->second.dirty && it->second.set &&
++                    it->second.info.width == info.width && it->second.info.height == info.height) {
++                    auto node = entries_.extract(it);
++                    node.key() = key;
++                    node.mapped().info = info;
++                    entries_.insert(std::move(node));
++                    ++recycled_keys;
++                    break;
++                }
++            }
++        }
++    }
+     if (auto it = entries_.find(key); it != entries_.end()) {
+         auto& e = it->second;
+         if (e.dirty) {
+@@ -461,8 +502,11 @@
+         vkDestroyImageView(ctx_->device(), fallback_.view, nullptr);
+     if (fallback_.image)
+         vkDestroyImage(ctx_->device(), fallback_.image, nullptr);
+-    if (fallback_.memory)
++    if (fallback_.memory) {
+         vkFreeMemory(ctx_->device(), fallback_.memory, nullptr);
++        live_image_bytes -= fallback_.image_bytes;
++        fallback_.image_bytes = 0;
++    }
+     fallback_.staging.destroy();
+     fallback_.set = VK_NULL_HANDLE;
+     fallback_.sampler = VK_NULL_HANDLE;
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -2128,6 +2128,11 @@
+         std::printf("texture resources: %u allocations, %u reused uploads\n",
+                     live->renderer.textures().resource_allocations,
+                     live->renderer.textures().reused_uploads);
++        std::printf("texture pool: %u recycled keys, %u budget evictions, %llu live / %llu peak image bytes\n",
++                    live->renderer.textures().recycled_keys,
++                    live->renderer.textures().budget_evictions,
++                    static_cast<unsigned long long>(live->renderer.textures().live_image_bytes),
++                    static_cast<unsigned long long>(live->renderer.textures().peak_image_bytes));
+         if (live->have_frame)
+             std::printf("window: last shown %s\n", live->shown.describe().c_str());
+         // Vulkan objects are destroyed now rather than at scope exit, while everything they were

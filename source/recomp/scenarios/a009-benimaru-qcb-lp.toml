@@ -1,0 +1,68 @@
+version = 1
+seed = 1
+duration_frames = 900
+boot_timeout_frames = 40000
+
+# Diferencial de la A009: Benimaru ejecuta QCB+LP, que selecciona la accion 196
+# y lleva el opcode. Sin medidor: es un especial normal.
+[p1]
+team = ["benimaru", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["kula", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 180
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 182
+frames = 2
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 184
+frames = 2
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 186
+frames = 3
+buttons = ["left", "lp"]
+
+[[captures]]
+at = 170
+label = "before"
+
+[[captures]]
+at = 200
+label = "move-a"
+
+[[captures]]
+at = 215
+label = "move-b"
+
+[[captures]]
+at = 240
+label = "move-c"
+
+[[captures]]
+at = 300
+label = "after"
+
+[[captures]]
+at = 500
+label = "settle"
+
+[[captures]]
+at = 800
+label = "end"

@@ -1,0 +1,13 @@
+Keep fast reads consistent with DcMemory: P4 is not a RAM alias.
+
+--- a/runtime/include/dream/runtime/memory.h
++++ b/runtime/include/dream/runtime/memory.h
+@@ -113,6 +113,7 @@
+ private:
+     static bool is_main_ram(std::uint32_t addr) noexcept {
+-        return (addr & 0x1C000000u) == 0x0C000000u;
++        return (addr & 0xE0000000u) != 0xE0000000u &&
++               (addr & 0x1C000000u) == 0x0C000000u;
+     }
+     std::uint8_t* fast_main_ram_ = nullptr;
+ };

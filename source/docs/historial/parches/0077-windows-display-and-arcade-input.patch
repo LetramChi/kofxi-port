@@ -1,0 +1,506 @@
+--- a/render/include/dream/render/vk/present.h
++++ b/render/include/dream/render/vk/present.h
+@@ -54,6 +54,10 @@
+     // shader averages them, so --scale finally produces the anti-aliasing it was already paying
+     // for.
+     bool smooth = false;
++#ifdef KOFXI_WINDOWS_UI
++    // Select before create(). Artwork is a separate premultiplied layer over the final frame.
++    bool artwork = false;
++#endif
+     // Changes the magnification filter while the presenter is live: the sampler is rebuilt and the
+     // descriptor points at it, so a settings screen can switch it without recreating the window.
+     bool set_smooth(bool on);
+--- a/render/include/dream/render/vk/window.h
++++ b/render/include/dream/render/vk/window.h
+@@ -11,6 +11,11 @@
+ #include "dream/render/vk/resources.h"
+ 
+ #include <vulkan/vulkan.h>
++
++#ifdef KOFXI_WINDOWS_UI
++#include "arcade_buttons.h"
++#include <array>
++#endif
+ 
+ struct SDL_Window;
+ struct SDL_Gamepad;
+@@ -48,6 +53,9 @@
+     Back,
+     Options,
+     Mute,
++#ifdef KOFXI_WINDOWS_UI
++    ToggleOverlay,
++#endif
+     Count
+ };
+ 
+@@ -71,6 +79,10 @@
+     // error() set; a machine with no display is an ordinary failure, not an exception.
+     bool create(const char* title, int width, int height, bool want_validation);
+     void destroy();
++#ifdef KOFXI_WINDOWS_UI
++    void start_fullscreen(bool enabled) noexcept { initial_fullscreen_ = enabled; }
++    bool fullscreen() const noexcept;
++#endif
+ 
+     // Acquires the next image. Returns false when the swapchain needs rebuilding (a resize), in
+     // which case the caller should call recreate_swapchain() and try again.
+@@ -197,6 +209,12 @@
+ 
+     bool capturing_ = false, captured_ = false, capture_cancelled_ = false;
+     bool escape_quits_ = true;
++#ifdef KOFXI_WINDOWS_UI
++    bool initial_fullscreen_ = false, block_return_ = false;
++    std::array<kofxi::desktop::ArcadeButtons, 2> arcade_buttons_{};
++    bool desktop_button(SDL_Gamepad* g, int code) const;
++    bool desktop_key(const bool* keys, int code) const;
++#endif
+     PresentMode wanted_present_ = PresentMode::Fifo;
+     Binding capture_{};
+ };
+--- a/render/src/input.cpp
++++ b/render/src/input.cpp
+@@ -148,7 +148,11 @@
+     k.keyboard[PadControl::B] = key("X");
+     k.keyboard[PadControl::C] = key("C");
+     k.keyboard[PadControl::Coin] = key("5");
++#ifdef KOFXI_WINDOWS_UI
++    k.keyboard[PadControl::Service] = key("9");
++#else
+     k.keyboard[PadControl::Service] = key("F2");
++#endif
+     k.keyboard[PadControl::Test] = key("F3");
+     k.keyboard[PadControl::X] = key("A");
+     k.keyboard[PadControl::Y] = key("S");
+--- a/render/src/vk/present.cpp
++++ b/render/src/vk/present.cpp
+@@ -5,6 +5,11 @@
+ 
+ #include "present_frag.h"
+ #include "present_vert.h"
++#ifdef KOFXI_WINDOWS_UI
++#include "kofxi_overlay_frag.h"
++#include <algorithm>
++#include <cmath>
++#endif
+ 
+ namespace dream::render::vk {
+ 
+@@ -101,7 +106,12 @@
+     }
+ 
+     vs_ = make_module(dev, present_vert, sizeof present_vert);
++#ifdef KOFXI_WINDOWS_UI
++    fs_ = artwork ? make_module(dev, kofxi_overlay_frag, sizeof(kofxi_overlay_frag)) :
++                    make_module(dev, present_frag, sizeof present_frag);
++#else
+     fs_ = make_module(dev, present_frag, sizeof present_frag);
++#endif
+     if (!vs_ || !fs_) {
+         error_ = "the presentation shaders would not load";
+         return false;
+@@ -141,6 +151,14 @@
+     VkPipelineColorBlendAttachmentState blend{};
+     blend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                            VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
++#ifdef KOFXI_WINDOWS_UI
++    if (artwork) {
++        blend.blendEnable = VK_TRUE;
++        blend.srcColorBlendFactor = blend.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
++        blend.dstColorBlendFactor = blend.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
++        blend.colorBlendOp = blend.alphaBlendOp = VK_BLEND_OP_ADD;
++    }
++#endif
+     VkPipelineColorBlendStateCreateInfo cb{};
+     cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+     cb.attachmentCount = 1;
+@@ -390,6 +408,22 @@
+     else
+         push.scale[1] = target_aspect / image_aspect;
+ 
++#ifdef KOFXI_WINDOWS_UI
++    if (artwork) {
++        // The 4:3 opening keeps the same height as the game on narrow and ultrawide displays.
++        const float game_height = std::min(float(target.height), float(target.width) * 0.75f);
++        push.scale[0] = game_height * image_aspect / float(target.width);
++        push.scale[1] = game_height / float(target.height);
++    }
++    // The oversized presentation triangle also covers the clamped edge outside the intended quad.
++    // Scissor each layer so the uncovered bars remain black.
++    const auto edge = [](unsigned size, float scale) {
++        return std::clamp(static_cast<int>(std::round(size * (1.0f - scale) * 0.5f)), 0, int(size / 2));
++    };
++    const int x = edge(target.width, push.scale[0]), y = edge(target.height, push.scale[1]);
++    const VkRect2D clip{{x, y}, {target.width - 2u * unsigned(x), target.height - 2u * unsigned(y)}};
++    vkCmdSetScissor(cmd, 0, 1, &clip);
++#endif
+     // How many source pixels each drawn pixel covers. --scale draws the guest's 640x480 at a
+     // multiple of that and the window is usually smaller than the result, so this is normally
+     // above 1 and the fragment shader averages rather than picking one sample out of several.
+--- a/render/src/vk/window.cpp
++++ b/render/src/vk/window.cpp
+@@ -21,6 +21,9 @@
+     SDL_SCANCODE_RETURN, SDL_SCANCODE_Q,    SDL_SCANCODE_W,    SDL_SCANCODE_F12,
+     SDL_SCANCODE_F11,    SDL_SCANCODE_F10,  SDL_SCANCODE_F1,   SDL_SCANCODE_ESCAPE,
+     SDL_SCANCODE_F2,     SDL_SCANCODE_F9,
++#ifdef KOFXI_WINDOWS_UI
++    SDL_SCANCODE_F8,
++#endif
+ };
+ 
+ // The same controls on a pad, so somebody rebinding a pad does not have to reach for the keyboard
+@@ -35,6 +38,9 @@
+     SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID,   SDL_GAMEPAD_BUTTON_INVALID,
+     SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID,   SDL_GAMEPAD_BUTTON_BACK,
+     SDL_GAMEPAD_BUTTON_EAST,       SDL_GAMEPAD_BUTTON_INVALID,   SDL_GAMEPAD_BUTTON_INVALID,
++#ifdef KOFXI_WINDOWS_UI
++    SDL_GAMEPAD_BUTTON_INVALID,
++#endif
+ };
+ }  // namespace
+ 
+@@ -52,7 +58,11 @@
+         error_ = std::string("SDL_Init: ") + SDL_GetError();
+         return false;
+     }
+-    window_ = SDL_CreateWindow(title, width, height, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
++    SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE;
++#ifdef KOFXI_WINDOWS_UI
++    if (initial_fullscreen_) flags |= SDL_WINDOW_FULLSCREEN;
++#endif
++    window_ = SDL_CreateWindow(title, width, height, flags);
+     if (!window_) {
+         error_ = std::string("SDL_CreateWindow: ") + SDL_GetError();
+         return false;
+@@ -308,7 +318,32 @@
+     return create_swapchain();
+ }
+ 
++#ifdef KOFXI_WINDOWS_UI
++bool Window::fullscreen() const noexcept {
++    return window_ && (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN);
++}
++
++bool Window::desktop_button(SDL_Gamepad* g, int code) const {
++    if (code == SDL_GAMEPAD_BUTTON_BACK) return false;
++    for (std::size_t i = 0; i < arcade_buttons_.size() && i < pads_.size(); ++i) {
++        if (pads_[i] != g) continue;
++        const auto& pad = arcade_buttons_[i];
++        if ((code == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER && pad.block_shoulder) ||
++            (code == SDL_GAMEPAD_BUTTON_START && pad.block_start)) return false;
++        break;
++    }
++    return SDL_GetGamepadButton(g, static_cast<SDL_GamepadButton>(code));
++}
++
++bool Window::desktop_key(const bool* keys, int code) const {
++    return keys && !(block_return_ && code == SDL_SCANCODE_RETURN) && keys[code];
++}
++#endif
++
+ void Window::refresh_devices() {
++#ifdef KOFXI_WINDOWS_UI
++    arcade_buttons_ = {};
++#endif
+     for (SDL_Gamepad* g : pads_)
+         if (g)
+             SDL_CloseGamepad(g);
+@@ -330,6 +365,11 @@
+ 
+ void Window::set_bindings(const Bindings& b) {
+     bindings_ = b;
++#ifdef KOFXI_WINDOWS_UI
++    auto& service = bindings_.keyboard[PadControl::Service];
++    if (service.source == BindSource::Key && SDL_GetScancodeFromName(service.code.c_str()) == SDL_SCANCODE_F2)
++        service.code = "9";  // Older saved layouts used F2 for both the board and the system menu.
++#endif
+     // Names to codes once, here. Doing it per frame would mean a string lookup per control per
+     // frame, and would also mean a typo in the file costing performance rather than being noticed.
+     auto resolve = [](const DeviceBindings& d, Resolved* out, bool keyboard) {
+@@ -387,8 +427,50 @@
+     // A capture consumes the physical input that ends it, so the key being bound does not also
+     // reach the game on the same frame.
+     bool captured_this_poll = false;
++#ifdef KOFXI_WINDOWS_UI
++    using Pad = kofxi::desktop::ArcadeButtons;
++    bool open_bindings = false, open_system = false, capture_frame = false, toggle_art = false;
++#endif
+     SDL_Event ev;
+     while (SDL_PollEvent(&ev)) {
++#ifdef KOFXI_WINDOWS_UI
++        if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
++            arcade_buttons_ = {};
++            block_return_ = false;
++        }
++        if (ev.type == SDL_EVENT_KEY_UP && ev.key.scancode == SDL_SCANCODE_RETURN)
++            block_return_ = false;
++        if (!capturing_ && !captured_this_poll && ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) {
++            const bool alt_enter = ev.key.scancode == SDL_SCANCODE_RETURN && (ev.key.mod & SDL_KMOD_ALT);
++            if (ev.key.scancode == SDL_SCANCODE_F11 || alt_enter) {
++                if (ev.key.scancode == SDL_SCANCODE_F11 && (ev.key.mod & SDL_KMOD_CTRL)) {
++                    capture_frame = true;
++                } else {
++                    if (alt_enter) block_return_ = true;
++                    if (!SDL_SetWindowFullscreen(window_, !fullscreen()))
++                        std::fprintf(stderr, "pantalla completa: %s\n", SDL_GetError());
++                }
++                continue;
++            }
++            if (ev.key.scancode == SDL_SCANCODE_F8) { toggle_art = true; continue; }
++        }
++        if (!capturing_ && !captured_this_poll &&
++            (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || ev.type == SDL_EVENT_GAMEPAD_BUTTON_UP)) {
++            const unsigned code = ev.gbutton.button;
++            if (code == SDL_GAMEPAD_BUTTON_BACK || code == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER ||
++                code == SDL_GAMEPAD_BUTTON_START) {
++                for (std::size_t p = 0; p < arcade_buttons_.size() && p < pads_.size(); ++p) {
++                    if (SDL_GetGamepadID(pads_[p]) != ev.gbutton.which) continue;
++                    auto key = code == SDL_GAMEPAD_BUTTON_BACK ? Pad::Button::Back :
++                               code == SDL_GAMEPAD_BUTTON_START ? Pad::Button::Start : Pad::Button::Shoulder;
++                    const auto action = arcade_buttons_[p].change(key, ev.gbutton.down, escape_quits_);
++                    open_bindings |= action == Pad::Action::Bindings;
++                    open_system |= action == Pad::Action::System;
++                    break;
++                }
++            }
++        }
++#endif
+         switch (ev.type) {
+             case SDL_EVENT_QUIT:
+             case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+@@ -460,20 +542,38 @@
+     // Read the whole keyboard rather than tracking key events: a frame wants the state as it is
+     // now, and a key pressed and released between two polls should not be missed or repeated.
+     const bool* keys = SDL_GetKeyboardState(nullptr);
++#ifdef KOFXI_WINDOWS_UI
++    auto key_down = [this, keys](int c) { return desktop_key(keys, c); };
++    auto button_down = [this](SDL_Gamepad* g, int c) { return desktop_button(g, c); };
++    bool coin[2]{};
++    for (std::size_t p = 0; p < arcade_buttons_.size(); ++p)
++        coin[p] = arcade_buttons_[p].coin(escape_quits_ && !capturing_ && !captured_this_poll);
++#else
++    auto key_down = [keys](int c) { return keys && keys[c]; };
++    auto button_down = [](SDL_Gamepad* g, int c) { return SDL_GetGamepadButton(g, static_cast<SDL_GamepadButton>(c)); };
++#endif
+     for (unsigned i = 0; i < static_cast<unsigned>(Control::Count); ++i) {
+         const bool was = held_[i];
+-        bool now = keys && keys[kScancodes[i]];
++        bool now = key_down(kScancodes[i]);
+         // F2 is a media key on Macs unless Fn is held, so the same screen answers to P as well.
+         // Fixed like the rest of the navigation keys: a player can rebind the game's buttons, not
+         // the way out of the game.
++#ifndef KOFXI_WINDOWS_UI
+         if (i == static_cast<unsigned>(Control::Options) && keys && keys[SDL_SCANCODE_P])
+             now = true;
++#endif
+         if (kNavButtons[i] != SDL_GAMEPAD_BUTTON_INVALID)
+             for (SDL_Gamepad* g : pads_)
+-                if (g && SDL_GetGamepadButton(g, kNavButtons[i]))
++                if (g && button_down(g, kNavButtons[i]))
+                     now = true;
+         held_[i] = now;
+         pressed_[i] = now && !was;
++#ifdef KOFXI_WINDOWS_UI
++        if (i == static_cast<unsigned>(Control::Menu)) pressed_[i] |= open_bindings;
++        if (i == static_cast<unsigned>(Control::Options)) pressed_[i] |= open_system;
++        if (i == static_cast<unsigned>(Control::Capture)) pressed_[i] = capture_frame;
++        if (i == static_cast<unsigned>(Control::ToggleOverlay)) pressed_[i] = toggle_art;
++#endif
+     }
+ 
+     // Seconds since the last poll, for the trigger ramp. Measured rather than assumed, so the ramp
+@@ -489,15 +589,18 @@
+         // A pad's real trigger position must pass straight through, or a pad would feel worse than
+         // the keyboard it is replacing.
+         bool digital_on = false;
++#ifdef KOFXI_WINDOWS_UI
++        digital_on = i == static_cast<unsigned>(PadControl::Coin) && coin[0];
++#endif
+         float analogue = 0.0f;
+         // While capturing, the game gets nothing: a key held down to bind it must not also drive.
+         if (!capturing_) {
+-            if (keys && key_[i].source == BindSource::Key && keys[key_[i].code])
++            if (key_[i].source == BindSource::Key && key_down(key_[i].code))
+                 digital_on = true;
+             SDL_Gamepad* g = pads_.empty() ? nullptr : pads_[0];
+             if (g) {
+                 if (gpad_[i].source == BindSource::Button) {
+-                    if (SDL_GetGamepadButton(g, static_cast<SDL_GamepadButton>(gpad_[i].code)))
++                    if (button_down(g, gpad_[i].code))
+                         digital_on = true;
+                 } else if (gpad_[i].source == BindSource::Axis) {
+                     const float raw = static_cast<float>(SDL_GetGamepadAxis(
+@@ -535,15 +638,17 @@
+         pad_value_[i] = value;
+ 
+         bool digital2 = false;
++#ifdef KOFXI_WINDOWS_UI
++        digital2 = i == static_cast<unsigned>(PadControl::Coin) && coin[1];
++#endif
+         float analogue2 = 0.0f;
+         if (!capturing_) {
+-            if (keys && key2_[i].source == BindSource::Key && keys[key2_[i].code])
++            if (key2_[i].source == BindSource::Key && key_down(key2_[i].code))
+                 digital2 = true;
+             SDL_Gamepad* g2 = pads_.size() < 2 ? nullptr : pads_[1];
+             if (g2) {
+                 if (gpad2_[i].source == BindSource::Button)
+-                    digital2 = digital2 || SDL_GetGamepadButton(
+-                        g2, static_cast<SDL_GamepadButton>(gpad2_[i].code));
++                    digital2 = digital2 || button_down(g2, gpad2_[i].code);
+                 else if (gpad2_[i].source == BindSource::Axis) {
+                     const float raw = static_cast<float>(SDL_GetGamepadAxis(
+                         g2, static_cast<SDL_GamepadAxis>(gpad2_[i].code))) / 32767.0f;
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -92,6 +92,9 @@
+ #include "dream/render/vk/present.h"
+ #include "dream/render/vk/renderer.h"
+ #include "dream/render/vk/window.h"
++#ifdef KOFXI_WINDOWS_UI
++#include "player_display.h"
++#endif
+ #endif
+ 
+ namespace {
+@@ -523,7 +526,38 @@
+     // `scale` multiplies the resolution the geometry is drawn at. The frame is resampled back to
+     // the guest's own framebuffer on the way into video memory, so a higher setting sharpens the
+     // geometry without lying to the guest about the size of its screen.
++#ifdef KOFXI_WINDOWS_UI
++    ~Live() {
++        if (window.context().device()) vkDeviceWaitIdle(window.context().device());
++    }
++
++    void prepare_artwork(VkCommandBuffer cmd) {
++        if (artwork_ready || artwork_tried || !display.overlay_enabled || display.png.empty() ||
++            !window.fullscreen()) return;
++        artwork_tried = true;
++        VkPhysicalDeviceProperties props{};
++        vkGetPhysicalDeviceProperties(window.context().physical_device(), &props);
++        unsigned width = 0, height = 0;
++        std::vector<std::uint32_t> rgba;
++        if (!kofxi::desktop::read_overlay(display.png, props.limits.maxImageDimension2D, width, height, rgba))
++            return;
++        artwork.artwork = true;
++        artwork.smooth = true;
++        if (!artwork.create(window.context(), window.render_pass()) ||
++            !artwork.upload(cmd, rgba.data(), width, height)) {
++            std::fprintf(stderr, "overlay Vulkan: %s\n", artwork.error().c_str());
++            artwork.destroy();
++            return;
++        }
++        artwork_ready = true;
++        std::printf("overlay PNG: %ux%u\n", width, height);
++    }
++#endif
++
+     bool start(unsigned scale, bool validation, bool smooth_present, const std::string& title) {
++#ifdef KOFXI_WINDOWS_UI
++        window.start_fullscreen(display.fullscreen);
++#endif
+         const std::uint32_t w = kGuestWidth * scale, h = kGuestHeight * scale;
+         if (!window.create(title.c_str(), 960, 720, validation)) {
+             error = window.error();
+@@ -717,6 +751,12 @@
+             if (!window.poll())
+                 return false;
+             update_counter(guest_cycles);
++#ifdef KOFXI_WINDOWS_UI
++            if (window.fullscreen() && window.pressed(dream::render::vk::Control::ToggleOverlay)) {
++                display.overlay_enabled = !display.overlay_enabled;
++                if (display.overlay_enabled && !artwork_ready) artwork_tried = false;
++            }
++#endif
+             pump_menu();
+         }
+         { PresentStageTiming stage_timing{*this, 1};
+@@ -792,6 +832,9 @@
+             else
+                 presenter.upload(cmd, source, shown.width, shown.height);
+         }
++#ifdef KOFXI_WINDOWS_UI
++        prepare_artwork(cmd);
++#endif
+         { PresentStageTiming stage_timing{*this, 4};
+             VkClearValue clears[2]{};
+             clears[0].color = {{0.0f, 0.0f, 0.0f, 1.0f}};
+@@ -814,6 +857,10 @@
+             vkCmdSetViewport(cmd, 0, 1, &viewport);
+             vkCmdSetScissor(cmd, 0, 1, &scissor);
+             presenter.draw(cmd, window.extent());
++#ifdef KOFXI_WINDOWS_UI
++            if (window.fullscreen() && display.overlay_enabled && artwork_ready)
++                artwork.draw(cmd, window.extent());
++#endif
+             vkCmdEndRenderPass(cmd);
+         }
+         { PresentStageTiming stage_timing{*this, 5};
+@@ -1279,6 +1326,11 @@
+     dream::render::vk::Renderer renderer;
+     dream::render::vk::Offscreen offscreen;
+     dream::render::vk::Presenter presenter;
++#ifdef KOFXI_WINDOWS_UI
++    kofxi::desktop::PlayerDisplay display;
++    dream::render::vk::Presenter artwork;
++    bool artwork_ready = false, artwork_tried = false;
++#endif
+     dream::render::DisplayList decoder;
+     dream::render::vk::FrameGeometry geometry;
+     dream::render::FramebufferInfo shown;
+@@ -1740,7 +1792,7 @@
+         "                         whole run to the panel, so --unthrottled with a window measures\n"
+         "                         the refresh rate rather than the emulator.\n"
+         "  --bindings FILE        controller bindings; the default is one file per user, shared\n"
+-        "                         by every title. F1 (or a pad's select button) opens the screen\n"
++        "                         by every title. F1 opens the controls screen\n"
+         "                         that edits them, and writes them back here.\n"
+         "  --mode MODE            arcade, versus, training; built-in teams, no external spec\n"
+         "  --launch-menu          choose mode and teams before the guest starts (--window)\n"
+@@ -1759,7 +1811,11 @@
+         "  --aica-profile         sample ARM7 PC histogram (adds per-sample profiling work)\n"
+         "\n"
+         "In the window: arrow keys are the d-pad, Z X A S are A B X Y, return is start, Q and W\n"
++        #ifdef KOFXI_WINDOWS_UI
++        "are the triggers, F10 toggles FPS, F11/Alt+Enter fullscreen, Ctrl+F11 captures, F12 writes\n"
++#else
+         "are the triggers, F10 toggles the frame-rate counter, F11 captures the frame, F12 writes\n"
++#endif
+         "a screenshot, F2 opens mode and video settings, escape quits.\n"
+         "\n"
+         "How long to run:\n"
+@@ -1788,7 +1844,11 @@
+         "  --dump-aram FILE       the 2 MB of sound RAM at the stop\n"
+         "  --dump FILE            a memory range at the stop\n"
+         "  --screenshot-at N      write a screenshot at the Nth presented frame (F12 by hand)\n"
++        #ifdef KOFXI_WINDOWS_UI
++        "  --capture-at N         write a full frame capture at the Nth (Ctrl+F11 by hand)\n"
++#else
+         "  --capture-at N         write a full frame capture at the Nth (F11 by hand)\n"
++#endif
+         "  --wav FILE             record the audio as 16-bit stereo 44.1 kHz\n"
+         "  --sample N             sample the CPU every N cycles (--sample-file FILE)\n"
+         "\n"
+@@ -2432,6 +2492,9 @@
+     if (window_mode) {
+       if (!reuse_window) {  // primera sesion: se crea la ventana; al reiniciar el juego se reutiliza
+         live = std::make_unique<Live>(sys.memory, pvr);
++#ifdef KOFXI_WINDOWS_UI
++        live->display = kofxi::desktop::read_display(std::filesystem::u8path(config));
++#endif
+         live->writeback = writeback;
+         live->show_fps = start_with_fps;
+ #ifdef DREAM_WITH_RENDERER
+@@ -2517,7 +2580,11 @@
+             std::copy(live->settings.characters, live->settings.characters + 6, launch_characters);
+         }
+       }  // !reuse_window
++#ifdef KOFXI_WINDOWS_UI
++        std::printf("F1 / Select+RB: controles. F2 / Select+Start: sistema. Select: ficha. F11 / Alt+Enter: pantalla completa.\n");
++#else
+         std::printf("F1 (or a pad's select button) opens the controller bindings\n");
++#endif
+         auto previous_render = std::move(pvr.on_render);
+         pvr.on_render = [&live, previous_render](const std::vector<std::uint32_t>& stream) {
+             if (previous_render)

@@ -1,0 +1,29 @@
+version = 1
+seed = 1
+duration_frames = 200
+boot_timeout_frames = 12000
+# Control de atribucion: identico al de Quick Shift pero SIN pulsar el cambio. Sirve para saber
+# que accion ejecuta Ash al pulsar a (45 frames despues del golpe B) cuando no ha habido cambio.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+[[actions]]
+player = 1
+at = 10
+frames = 44
+buttons = ["right"]
+[[actions]]
+player = 1
+at = 75
+frames = 8
+buttons = ["hp"]
+[[actions]]
+player = 1
+at = 150
+frames = 3
+buttons = ["lp"]

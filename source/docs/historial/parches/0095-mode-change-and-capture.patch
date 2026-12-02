@@ -1,0 +1,482 @@
+diff -ruN a/audio/include/dream/audio/sink.h b/audio/include/dream/audio/sink.h
+--- a/audio/include/dream/audio/sink.h	2026-11-26 13:08:43.682000865 -0300
++++ b/audio/include/dream/audio/sink.h	2026-11-26 13:09:54.384380418 -0300
+@@ -36,6 +36,13 @@
+ 
+     // One stereo sample from the AICA. Buffered until a block is worth sending.
+     void push(std::int16_t left, std::int16_t right);
++    // Pausa limpia mientras el juego se congela a proposito (cambio de pantalla completa): el
++    // dispositivo se detiene con lo que tiene en cola, lo que llega mientras tanto se descarta y
++    // release() retoma desde ahi, sin quedarse sin muestras ni sumar retraso.
++    void hold();
++    void release();
++    bool held() const noexcept { return held_; }
++    std::uint64_t holds = 0, held_dropped = 0;
+     // Sends whatever is buffered, whether or not it fills a block. For the end of a run.
+     void flush();
+ 
+@@ -65,7 +72,8 @@
+     static constexpr std::size_t kBlockFrames = 512;  // stereo frames per send
+ 
+     SDL_AudioStream* stream_ = nullptr;
+-    bool buffering_ = true;  // dispositivo en pausa hasta juntar target_queued
++    bool buffering_ = true;
++    bool held_ = false;  // dispositivo en pausa hasta juntar target_queued
+     std::uint64_t last_block_ms_ = 0;  // reloj real del ultimo bloque (para distinguir pausas)
+     std::vector<std::int16_t> block_;
+     unsigned rate_ = 44100;
+diff -ruN a/audio/src/sdl_sink.cpp b/audio/src/sdl_sink.cpp
+--- a/audio/src/sdl_sink.cpp	2026-11-26 13:08:43.691173126 -0300
++++ b/audio/src/sdl_sink.cpp	2026-11-26 13:09:54.384681015 -0300
+@@ -65,6 +65,11 @@
+     ++pushed;
+     if (block_.size() < kBlockFrames * 2)
+         return;
++    if (held_) {
++        held_dropped += kBlockFrames;
++        block_.clear();
++        return;
++    }
+     // The guest is ahead of the device: throw this block away rather than let the delay between
+     // what is on screen and what is heard grow without limit. Dropping is audible once, whereas a
+     // queue that only grows is audible for the rest of the run.
+@@ -116,6 +121,26 @@
+     }
+ }
+ 
++void Sink::hold() {
++    if (!stream_ || held_)
++        return;
++    SDL_PauseAudioStreamDevice(stream_);
++    held_ = true;
++    buffering_ = true;
++    ++holds;
++}
++
++void Sink::release() {
++    if (!stream_ || !held_)
++        return;
++    held_ = false;
++    last_block_ms_ = 0;  // la pausa no es un corte
++    if (queued_samples() >= target_queued) {
++        SDL_ResumeAudioStreamDevice(stream_);
++        buffering_ = false;
++    }
++}
++
+ void Sink::flush() {
+     if (!stream_ || block_.empty())
+         return;
+diff -ruN a/render/include/dream/render/vk/window.h b/render/include/dream/render/vk/window.h
+--- a/render/include/dream/render/vk/window.h	2026-11-26 13:08:43.667327687 -0300
++++ b/render/include/dream/render/vk/window.h	2026-11-26 13:10:18.467552855 -0300
+@@ -84,6 +84,9 @@
+     void start_fullscreen(bool enabled) noexcept { initial_fullscreen_ = enabled; }
+     bool fullscreen() const noexcept;
+     bool set_fullscreen(bool enabled);
++    // Desde el cambio de modo hasta que la swapchain nueva quedo hecha (o 20 cuadros si no hizo
++    // falta rehacerla). Quien toca audio lo usa para pausar limpio durante esa ventana.
++    bool mode_change_settling() const noexcept { return settle_frames_ > 0; }
+ #endif
+ 
+     // Acquires the next image. Returns false when the swapchain needs rebuilding (a resize), in
+@@ -130,7 +133,10 @@
+     // Rebinding: the next physical input becomes a Binding rather than reaching the game. Escape
+     // cancels. While capturing, pad_held() reports nothing, so the key being bound cannot also be
+     // played.
+-    void begin_capture() noexcept;
++    // Keys: solo teclas (pagina KEYBOARD). Pad: solo botones y ejes (pagina GAMEPAD). Escape
++    // cancela y Supr deja la fila sin asignar en ambas.
++    enum class CaptureFilter { Any, Keys, Pad };
++    void begin_capture(CaptureFilter filter = CaptureFilter::Any) noexcept;
+     void cancel_capture() noexcept;
+     bool capturing() const noexcept { return capturing_; }
+     // True once, on the poll that captured something. `cancelled` distinguishes escape from a
+@@ -152,12 +158,14 @@
+ 
+ private:
+     bool create_swapchain();
+-    void destroy_swapchain();
++    void destroy_swapchain(bool keep_handle = false);
+ 
+     SDL_Window* window_ = nullptr;
+     Context ctx_;
+     VkSurfaceKHR surface_ = VK_NULL_HANDLE;
+     VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
++    VkSwapchainKHR old_swapchain_ = VK_NULL_HANDLE;  // se pasa al driver al rehacerla
++    bool reuse_old_swapchain_ = true;
+     VkFormat format_ = VK_FORMAT_UNDEFINED;
+     VkExtent2D extent_{};
+     std::vector<VkImage> images_;
+@@ -216,6 +224,18 @@
+     VkPresentModeKHR choose_present_mode() const;
+ 
+     bool capturing_ = false, captured_ = false, capture_cancelled_ = false;
++    CaptureFilter capture_filter_ = CaptureFilter::Any;
++    // Cambio de modo: cuantas veces, y cuanto duro la pausa desde la llamada a SDL hasta tener la
++    // swapchain nueva. Se informa al cerrar.
++    int settle_frames_ = 0;
++    std::uint64_t mode_start_ns_ = 0;
++    std::uint64_t mode_changes_ = 0;
++    double mode_sdl_ms_max_ = 0, mode_sdl_ms_sum_ = 0;
++    double mode_swap_ms_max_ = 0, mode_swap_ms_sum_ = 0;
++    double mode_total_ms_max_ = 0, mode_total_ms_sum_ = 0;
++    std::uint64_t mode_swaps_ = 0;
++    bool fullscreen_target_ = false;
++    bool sync_window_ = false;
+     bool escape_quits_ = true;
+ #ifdef KOFXI_WINDOWS_UI
+     bool initial_fullscreen_ = false, block_return_ = false;
+diff -ruN a/render/src/input_menu.cpp b/render/src/input_menu.cpp
+--- a/render/src/input_menu.cpp	2026-11-26 13:08:43.674161028 -0300
++++ b/render/src/input_menu.cpp	2026-11-26 13:09:54.383747760 -0300
+@@ -135,9 +135,11 @@
+     // broken pad. The older binding gives way, and the row it came from is left unbound and
+     // visibly so, rather than the new binding being refused with no explanation.
+     DeviceBindings& d = editing();
+-    for (unsigned i = 0; i < kPadControlCount; ++i)
+-        if (d.b[i] == b)
+-            d.b[i] = Binding{};
++    // Una captura vacia (Supr) deja la fila sin asignar; no hay otra fila que liberar.
++    if (b.bound())
++        for (unsigned i = 0; i < kPadControlCount; ++i)
++            if (d.b[i] == b)
++                d.b[i] = Binding{};
+     d[c] = b;
+     dirty_ = true;
+ }
+@@ -225,7 +227,8 @@
+ 
+     // The footer says how to work the screen, because the screen is the only place that says it.
+     const TextStyle hint{kUiGrey, 0, s};
+-    const char* help = awaiting_ ? "PRESS AN INPUT, ESC CANCELS"
++    const char* help = awaiting_ ? (device_ == 0 ? "PRESS A KEY, DEL CLEARS, ESC CANCELS"
++                                                 : "PRESS A BUTTON, DEL CLEARS, ESC CANCELS")
+                                  : "ARROWS MOVE, ENTER BINDS, ESC BACK";
+     draw_text(rgba, pitch, width, height, left, cy + card_h - line, help, hint);
+ }
+diff -ruN a/render/src/vk/window.cpp b/render/src/vk/window.cpp
+--- a/render/src/vk/window.cpp	2026-11-26 13:08:43.660229015 -0300
++++ b/render/src/vk/window.cpp	2026-11-26 13:10:18.464804293 -0300
+@@ -4,6 +4,7 @@
+ #include <algorithm>
+ #include <cmath>
+ #include <cstdio>
++#include <cstdlib>
+ 
+ #include <SDL3/SDL.h>
+ #include <SDL3/SDL_vulkan.h>
+@@ -74,6 +75,13 @@
+         error_ = std::string("SDL_CreateWindow: ") + SDL_GetError();
+         return false;
+     }
++#ifdef KOFXI_WINDOWS_UI
++    fullscreen_target_ = initial_fullscreen_;
++    // KOFXI_SYNC_WINDOW=1 vuelve a esperar a que Windows termine el cambio de modo (comportamiento
++    // de la base 7), para comparar.
++    if (const char* v = std::getenv("KOFXI_SYNC_WINDOW"); v && *v == '1') sync_window_ = true;
++#endif
++    if (const char* v = std::getenv("KOFXI_OLD_SWAPCHAIN"); v && *v == '0') reuse_old_swapchain_ = false;
+ 
+     std::uint32_t ext_count = 0;
+     const char* const* sdl_exts = SDL_Vulkan_GetInstanceExtensions(&ext_count);
+@@ -197,6 +205,8 @@
+     sci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+     sci.presentMode = choose_present_mode();
+     sci.clipped = VK_TRUE;
++    // La swapchain anterior le permite al driver reutilizar lo que pueda en vez de partir de cero.
++    sci.oldSwapchain = old_swapchain_;
+     if (vkCreateSwapchainKHR(ctx_.device(), &sci, nullptr, &swapchain_) != VK_SUCCESS) {
+         error_ = "vkCreateSwapchainKHR failed";
+         return false;
+@@ -297,7 +307,7 @@
+     return true;
+ }
+ 
+-void Window::destroy_swapchain() {
++void Window::destroy_swapchain(bool keep_handle) {
+     if (!ctx_.device())
+         return;
+     vkDeviceWaitIdle(ctx_.device());
+@@ -314,7 +324,7 @@
+         vkDestroyRenderPass(ctx_.device(), render_pass_, nullptr);
+         render_pass_ = VK_NULL_HANDLE;
+     }
+-    if (swapchain_) {
++    if (swapchain_ && !keep_handle) {
+         vkDestroySwapchainKHR(ctx_.device(), swapchain_, nullptr);
+         swapchain_ = VK_NULL_HANDLE;
+     }
+@@ -326,8 +336,33 @@
+     if (!swapchain_ && window_ && (SDL_GetWindowFlags(window_) & SDL_WINDOW_MINIMIZED))
+         return true;
+     ++recreates_;
+-    destroy_swapchain();
+-    return create_swapchain();
++    const std::uint64_t t0 = SDL_GetTicksNS();
++    bool ok;
++    if (reuse_old_swapchain_ && swapchain_) {
++        // Todo lo que cuelga de la swapchain se libera, pero ella misma se entrega como
++        // oldSwapchain y se destruye recien cuando la nueva existe.
++        destroy_swapchain(true);
++        old_swapchain_ = swapchain_;
++        swapchain_ = VK_NULL_HANDLE;
++        ok = create_swapchain();
++        vkDestroySwapchainKHR(ctx_.device(), old_swapchain_, nullptr);
++        old_swapchain_ = VK_NULL_HANDLE;
++    } else {
++        destroy_swapchain();
++        ok = create_swapchain();
++    }
++    const std::uint64_t t1 = SDL_GetTicksNS();
++    if (settle_frames_ > 0) {
++        const double swap_ms = static_cast<double>(t1 - t0) / 1e6;
++        const double total_ms = static_cast<double>(t1 - mode_start_ns_) / 1e6;
++        ++mode_swaps_;
++        mode_swap_ms_sum_ += swap_ms;
++        mode_swap_ms_max_ = std::max(mode_swap_ms_max_, swap_ms);
++        mode_total_ms_sum_ += total_ms;
++        mode_total_ms_max_ = std::max(mode_total_ms_max_, total_ms);
++        settle_frames_ = 0;
++    }
++    return ok;
+ }
+ 
+ bool Window::surface_changed() const {
+@@ -344,14 +379,33 @@
+ 
+ #ifdef KOFXI_WINDOWS_UI
+ bool Window::fullscreen() const noexcept {
+-    return window_ && (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN);
++    // El modo pedido, no las banderas de SDL: sin esperar a Windows, las banderas pueden ir un
++    // cuadro atrasadas y el menu mostraria el modo anterior. Los eventos de SDL lo corrigen si el
++    // cambio no se completo.
++    return window_ && fullscreen_target_;
+ }
+ 
+ bool Window::set_fullscreen(bool enabled) {
+-    if (window_ && SDL_SetWindowFullscreen(window_, enabled) && SDL_SyncWindow(window_))
+-        return fullscreen() == enabled;
+-    std::fprintf(stderr, "display mode: %s\n", SDL_GetError());
+-    return false;
++    if (!window_)
++        return false;
++    // Sin SDL_SyncWindow: esperar a que Windows termine el cambio congelaba el juego. La ventana
++    // nueva llega con el siguiente cuadro (SUBOPTIMAL con otro tamano) y ahi se rehace la swapchain.
++    const std::uint64_t t0 = SDL_GetTicksNS();
++    bool ok = SDL_SetWindowFullscreen(window_, enabled);
++    if (ok && sync_window_)
++        ok = SDL_SyncWindow(window_);
++    if (!ok) {
++        std::fprintf(stderr, "display mode: %s\n", SDL_GetError());
++        return false;
++    }
++    const double sdl_ms = static_cast<double>(SDL_GetTicksNS() - t0) / 1e6;
++    fullscreen_target_ = enabled;
++    ++mode_changes_;
++    mode_sdl_ms_sum_ += sdl_ms;
++    mode_sdl_ms_max_ = std::max(mode_sdl_ms_max_, sdl_ms);
++    mode_start_ns_ = t0;
++    settle_frames_ = 20;
++    return true;
+ }
+ 
+ bool Window::desktop_button(SDL_Gamepad* g, int code) const {
+@@ -433,7 +487,8 @@
+     SDL_ClearError();
+ }
+ 
+-void Window::begin_capture() noexcept {
++void Window::begin_capture(CaptureFilter filter) noexcept {
++    capture_filter_ = filter;
+     capturing_ = true;
+     captured_ = false;
+     capture_cancelled_ = false;
+@@ -522,23 +577,31 @@
+                 }
+                 break;
+             case SDL_EVENT_KEY_DOWN:
+-                if (capturing_ && !captured_this_poll) {
+-                    captured_this_poll = true;
+-                    captured_ = true;
+-                    capturing_ = false;
+-                    if (ev.key.key == SDLK_ESCAPE) {
+-                        capture_cancelled_ = true;
+-                    } else if (const char* n = SDL_GetScancodeName(ev.key.scancode); n && *n) {
+-                        capture_ = Binding{BindSource::Key, n, 1};
+-                    } else {
+-                        capture_cancelled_ = true;
++                if (capturing_ && !captured_this_poll && !ev.key.repeat) {
++                    // Escape cancela y Supr desasigna en cualquier pagina; otra tecla solo cuenta
++                    // en la pagina KEYBOARD, porque la del mando nunca leeria una tecla.
++                    const bool escape = ev.key.key == SDLK_ESCAPE;
++                    const bool clear = ev.key.scancode == SDL_SCANCODE_DELETE;
++                    if (escape || clear || capture_filter_ != CaptureFilter::Pad) {
++                        captured_this_poll = true;
++                        captured_ = true;
++                        capturing_ = false;
++                        if (escape) {
++                            capture_cancelled_ = true;
++                        } else if (clear) {
++                            capture_ = Binding{};  // sin asignar
++                        } else if (const char* n = SDL_GetScancodeName(ev.key.scancode); n && *n) {
++                            capture_ = Binding{BindSource::Key, n, 1};
++                        } else {
++                            capture_cancelled_ = true;
++                        }
+                     }
+                 } else if (ev.key.key == SDLK_ESCAPE && escape_quits_) {
+                     running_ = false;
+                 }
+                 break;
+             case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+-                if (capturing_ && !captured_this_poll) {
++                if (capturing_ && !captured_this_poll && capture_filter_ != CaptureFilter::Keys) {
+                     if (const char* n = SDL_GetGamepadStringForButton(
+                             static_cast<SDL_GamepadButton>(ev.gbutton.button));
+                         n && *n) {
+@@ -552,7 +615,8 @@
+             case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+                 // Well past any plausible dead zone, so resting drift never binds an axis by
+                 // itself while the user is thinking about which button to press.
+-                if (capturing_ && !captured_this_poll && std::abs(ev.gaxis.value) > 20000) {
++                if (capturing_ && !captured_this_poll && capture_filter_ != CaptureFilter::Keys &&
++                    std::abs(ev.gaxis.value) > 20000) {
+                     if (const char* n = SDL_GetGamepadStringForAxis(
+                             static_cast<SDL_GamepadAxis>(ev.gaxis.axis));
+                         n && *n) {
+@@ -563,6 +627,14 @@
+                     }
+                 }
+                 break;
++#ifdef KOFXI_WINDOWS_UI
++            case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
++                fullscreen_target_ = true;
++                break;
++            case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
++                fullscreen_target_ = false;
++                break;
++#endif
+             default:
+                 break;
+         }
+@@ -730,6 +802,8 @@
+ }
+ 
+ bool Window::begin_frame(std::uint32_t& image_index, VkCommandBuffer& cmd) {
++    if (settle_frames_ > 0)
++        --settle_frames_;
+     if (!swapchain_)
+         return false;
+     vkWaitForFences(ctx_.device(), 1, &fences_[frame_], VK_TRUE, UINT64_MAX);
+@@ -886,6 +960,17 @@
+                      (unsigned long long)recreates_, (unsigned long long)acquire_out_of_date_,
+                      (unsigned long long)present_out_of_date_, (unsigned long long)suboptimal_recreated_,
+                      (unsigned long long)suboptimal_kept_);
++    if (mode_changes_)
++        std::fprintf(stderr,
++                     "cambio de modo: %llu veces, pausa total peor %.1f ms (prom %.1f) en %llu con "
++                     "swapchain nueva; SDL peor %.1f ms (prom %.1f); swapchain peor %.1f ms (prom "
++                     "%.1f); esperar a Windows %s, reutilizar swapchain %s\n",
++                     (unsigned long long)mode_changes_, mode_total_ms_max_,
++                     mode_swaps_ ? mode_total_ms_sum_ / mode_swaps_ : 0.0,
++                     (unsigned long long)mode_swaps_, mode_sdl_ms_max_,
++                     mode_sdl_ms_sum_ / mode_changes_, mode_swap_ms_max_,
++                     mode_swaps_ ? mode_swap_ms_sum_ / mode_swaps_ : 0.0,
++                     sync_window_ ? "si" : "no", reuse_old_swapchain_ ? "si" : "no");
+     if (ctx_.device()) {
+         vkDeviceWaitIdle(ctx_.device());
+         destroy_swapchain();
+diff -ruN a/runtime/boot/boot_main.cpp b/runtime/boot/boot_main.cpp
+--- a/runtime/boot/boot_main.cpp	2026-11-26 13:08:43.700425419 -0300
++++ b/runtime/boot/boot_main.cpp	2026-11-26 13:10:18.483018504 -0300
+@@ -101,6 +101,9 @@
+ [[maybe_unused]] static unsigned g_master_volume = 10;
+ // Mute rapido (F9 en la ventana): no cambia el volumen guardado.
+ [[maybe_unused]] static bool g_host_muted = false;
++// El dispositivo de audio de la sesion, para pausarlo limpio durante un cambio de pantalla
++// completa (la ventana vive en Live y el audio en main).
++[[maybe_unused]] static dream::audio::Sink* g_live_sink = nullptr;
+ 
+ struct StopRun {
+     const char* why;
+@@ -522,12 +525,22 @@
+     std::filesystem::path display_profile;
+     void toggle_fullscreen() {
+         const bool target = !window.fullscreen();
++        // El cambio congela unos cuadros mientras Windows y el driver rehacen la ventana: el audio
++        // se detiene limpio en vez de quedarse sin muestras, y se retoma cuando la swapchain nueva
++        // existe (ver release_audio_after_mode_change).
++        if (g_live_sink && g_live_sink->is_open()) g_live_sink->hold();
+         if (window.set_fullscreen(target)) {
+             if (!kofxi::desktop::store_fullscreen(display_profile, target))
+                 std::fprintf(stderr, "display mode changed for this session; cannot save the TOML\n");
++        } else if (g_live_sink) {
++            g_live_sink->release();
+         }
+         system.set_fullscreen(window.fullscreen());
+     }
++    void release_audio_after_mode_change() {
++        if (g_live_sink && g_live_sink->held() && !window.mode_change_settling())
++            g_live_sink->release();
++    }
+     void prepare_artwork(VkCommandBuffer cmd) {
+         if (artwork_ready || artwork_tried || !display.overlay_enabled || display.png.empty() ||
+             !window.fullscreen()) return;
+@@ -749,6 +762,7 @@
+                 return false;
+             update_counter(guest_cycles);
+ #ifdef KOFXI_WINDOWS_UI
++            release_audio_after_mode_change();
+             if (window.pressed(dream::render::vk::Control::ToggleFullscreen))
+                 toggle_fullscreen();
+             system.set_fullscreen(window.fullscreen());
+@@ -1024,6 +1038,8 @@
+         }
+         if (window.pressed(Control::Back)) {
+             menu.back();  // one leaves a capture, a second leaves the screen
++            if (!menu.awaiting())
++                window.cancel_capture();  // B del mando en la pagina KEYBOARD tambien cancela
+             if (!menu.is_open())
+                 close_menu();
+             return;
+@@ -1045,8 +1061,12 @@
+                 return;
+             }
+             // Activating a binding row asks for an input; the window collects it for us.
++            // La pagina KEYBOARD solo acepta teclas y la del mando solo botones o ejes: lo otro
++            // se guardaba pero nunca se leia en el juego.
+             if (menu.awaiting())
+-                window.begin_capture();
++                window.begin_capture(menu.device() == 0
++                                         ? dream::render::vk::Window::CaptureFilter::Keys
++                                         : dream::render::vk::Window::CaptureFilter::Pad);
+         }
+         apply_bindings();
+     }
+@@ -2715,8 +2735,10 @@
+     // the guest rather than the other way round.
+     dream::audio::Sink sink;
+     if (want_audio) {
+-        if (sink.open())
++        if (sink.open()) {
+             std::printf("audio: playing through the default device\n");
++            g_live_sink = &sink;
++        }
+         else
+             std::fprintf(stderr, "audio: %s\n", sink.error().c_str());
+     }
+@@ -3033,8 +3055,13 @@
+     }
+ #endif
+ #ifdef DREAM_WITH_AUDIO
++    g_live_sink = nullptr;
+     if (sink.is_open()) {
+         sink.flush();
++        if (sink.holds)
++            std::printf("audio pausas por cambio de modo: %llu, %llu muestras descartadas\n",
++                        static_cast<unsigned long long>(sink.holds),
++                        static_cast<unsigned long long>(sink.held_dropped));
+         std::printf("audio: %llu samples played in %llu blocks, %llu dropped, %u still queued\n",
+                     static_cast<unsigned long long>(sink.pushed),
+                     static_cast<unsigned long long>(sink.blocks),

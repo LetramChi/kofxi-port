@@ -1,0 +1,25 @@
+version = 1
+seed = 1
+duration_frames = 180
+boot_timeout_frames = 12000
+
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+# At this distance B selects the far action 95. It expires without contact.
+[[actions]]
+player = 1
+at = 75
+frames = 8
+buttons = ["hp"]
+
+[[captures]]
+at = 82
+label = "ash-b-far-whiff"

@@ -1,0 +1,33 @@
+diff --git a/runtime/include/dream/runtime/sh4/ops.h b/runtime/include/dream/runtime/sh4/ops.h
+--- a/runtime/include/dream/runtime/sh4/ops.h
++++ b/runtime/include/dream/runtime/sh4/ops.h
+@@ -361,6 +361,11 @@
+     for (unsigned i = 0; i < 4; ++i) c.fr[n + i] = static_cast<float>(r[i]);
+ }
+ 
++namespace detail {
++// RM/DN bits of the last FPSCR value handed to fenv::apply on this thread; all ones = none yet.
++inline thread_local std::uint32_t applied_fp_mode_bits = 0xFFFFFFFFu;
++}  // namespace detail
++
+ // LDS Rm,FPSCR: store, swap banks if FR changed, and program the host rounding/denormal mode.
+ inline void write_fpscr(Ctx& c, std::uint32_t v) noexcept {
+     v &= 0x003FFFFFu;
+@@ -372,7 +377,16 @@
+         }
+     }
+     c.fpscr = v;
+-    ::dream::fenv::apply(::dream::fenv::from_fpscr(v));
++    // KOF XI's task switcher reloads FPSCR thousands of times per frame with RM/DN unchanged, and
++    // fesetround is expensive on Windows x64 (it reprograms x87 and MXCSR). Program the host only
++    // when the two fields that select its mode differ from what this thread last applied. The
++    // cache tracks the host thread, not the guest context, and starts invalid so the first write
++    // always applies. Nothing else in the runtime calls fenv::apply.
++    const std::uint32_t mode_bits = v & (::dream::fenv::kFpscrRmMask | ::dream::fenv::kFpscrDnBit);
++    if (mode_bits != detail::applied_fp_mode_bits) {
++        ::dream::fenv::apply(::dream::fenv::from_fpscr(v));
++        detail::applied_fp_mode_bits = mode_bits;
++    }
+ }
+ 
+ }  // namespace dream::sh4

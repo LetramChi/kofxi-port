@@ -1,0 +1,31 @@
+# Cheats en caliente de KOF XI (KOFXI_CHEATS_FILE). Edita y guarda este archivo con el juego corriendo:
+# se recarga solo (cada ~20 frames) y un token que quitas se apaga. Todo lo que empieza por # es comentario.
+# Tokens separados por coma, espacio o salto de linea. Escribe aqui debajo los que quieras activar:
+
+# --- Tokens ---------------------------------------------------------------------------------------
+#  Vida:      health1 health2 (infinita)   ko1 ko2 ko (1 de vida)       Super/tag a 224: super1 super2 tag1 tag2
+#  Daño:      damage1 (P1 x8)   damage1x2..damage1x32 (multiplicador de daño recibido por P2)
+#  Partida:   unlock (todos los luchadores)   same (repetir personaje)   stage0..stage8 (etapa)
+#  Versus:    vsmode (VS MODE ON: limite de 1 victoria, el «modo evento»)   vslimit0..vslimit3 (sin limite, 10, 20, 30)
+#  Combate:   ldm (LDM con cualquier personaje)   cpustop (la CPU no hace nada)   rematch (A+Start/B+Start en la pantalla de victoria)
+#  Tiempo:    timestop (reloj congelado)   time10 (tope de N s, 1..98)   judge1 (gana P1 por tiempo)   draw (empate)   p2win (gana P2 por tiempo)
+#  Banderas del menu de debug (word de estado + bits en hex):  dbg0=0x..  dbg1=0x..  dbg2=0x..
+#  Ejemplo:   dbg1=0x0C000000   (QUICK FREE + SAVING FREE: sin efecto medible)
+#
+# --- Bits de las banderas del menu de debug (suma los que quieras en cada dbgN) ----------------------
+# dbg0 (0x8C35AB38):
+#   0x1 MUTEKI, 0x2 No Life, 0x4 Death, 0x8 Undead, 0x10 Time Stop, 0x20 Time Down, 0x40 Time Over, 0x80 Wait
+#   0x100 Pause, 0x200 Still, 0x400 CP, 0x800 Rect, 0x1000 P Recovery, 0x2000 P Max, 0x4000 S Max
+#   0x8000 Seq Stop, 0x10000 Watch, 0x20000 Soft Reset, 0x40000 Vs Reset, 0x80000 Cpu Select
+#   0x100000 Stage Select, 0x200000 Sound Test, 0x400000 Hori, 0x800000 Status, 0x2000000 COMMAND BUFF
+#   0x4000000 F PARA Disp, 0x80000000 Debug Disp0
+# dbg1 (0x8C35AB3C):
+#   0x1 ACTION TOOL, 0x2 CONVERSION, 0x4 COKPIT OFF, 0x8 DIST ON, 0x10 TASK ON, 0x20 SEQ DISP, 0x40 SEQ TOOL
+#   0x80 PAL TOOL, 0x100 FRONT DISP, 0x200 SHUTTER OFF, 0x800000 SURVIVAL, 0x1000000 SHADOW
+#   0x2000000 MEM VIEW, 0x4000000 QUICK FREE, 0x8000000 SAVING FREE, 0x10000000 NET ST DISP
+#   0x20000000 L CMD FREE, 0x40000000 MODE TIMEOFF, 0x80000000 DIR SPRITE
+# dbg2 (0x8C35AB40):
+#   0x1 PS GAI, 0x2 PS HAYATE, 0x4 PS ADELHIDE, 0x8 PS SILBER, 0x10 PS JAZU, 0x20 PS SHION, 0x40 PS MAGAKI
+#   0x80 PS SAME, 0x100 DAMAGE, 0x200 BILINAER 1P, 0x400 BILINAER 2P, 0x800 BEAR REVISE, 0x1000 PIYO MUTEKI
+#   0x2000 GRAD MUTEKI, 0x4000 FIX OFF, 0x8000 COMMAND DISP, 0x10000 COMMAND LIST
+# (Soft Reset y Vs Reset, g0 0x20000/0x40000, no hacen nada medible; Time Stop, L CMD FREE, PS xxx y PS SAME tienen token propio.)

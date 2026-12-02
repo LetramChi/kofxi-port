@@ -1,0 +1,66 @@
+version = 1
+seed = 1
+duration_frames = 360
+boot_timeout_frames = 12000
+
+# R02 airthrow normal: ambos en el aire y cerca; C + izquierda (direccion != arriba).
+# Base: escenario PASS r02-gate-233-air-grab, sin el motion 63214,63214+E.
+[p1]
+team = ["duck-king", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["kula", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[[resource_controls]]
+player = 1
+at = 20
+first = 336
+second = 336
+[[resource_controls]]
+player = 2
+at = 20
+first = 336
+second = 336
+
+# P1 se acerca caminando para entrar en rango de agarre.
+[[actions]]
+player = 1
+at = 40
+frames = 44
+buttons = ["right"]
+
+# Ambos saltan: P1 hacia delante, P2 hacia P1.
+[[actions]]
+player = 1
+at = 90
+frames = 11
+buttons = ["up", "right"]
+[[actions]]
+player = 2
+at = 92
+frames = 11
+buttons = ["up", "left"]
+
+# Airthrow normal: hp (C) + izquierda.
+[[actions]]
+player = 1
+at = 122
+frames = 4
+buttons = ["hp", "left"]
+
+[[captures]]
+at = 118
+label = "before-press"
+[[captures]]
+at = 122
+label = "press"
+[[captures]]
+at = 126
+label = "after-press"
+[[captures]]
+at = 150
+label = "window-end"

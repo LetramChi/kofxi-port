@@ -1,0 +1,16 @@
+version = 1
+seed = 1
+duration_frames = 20
+boot_timeout_frames = 40000
+
+# R03: escenario minimo para obtener el mapeo runtime de Sec10 (base del
+# registro anim40/seq0) sin acciones ni capturas.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["kim", "terry", "ryo"]
+order = "ABC"
+leader = 1

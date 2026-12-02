@@ -1,0 +1,79 @@
+Keep the presented frame's size and its pixel source from the same frame.
+
+present() refreshes shown (the size handed to the presenter) only inside the two branches
+that described or decoded a frame. On a frame where neither succeeds it keeps showing the
+previous picture, which is intended. What was not: the source was then chosen from the
+*current* frame's from_renderer, so the stale 640x480 size could be paired with the decoded
+pixels vector, which held a smaller frame. The copy read past the end of that vector and the
+windowed build died with 0xC0000005 the moment the guest's framebuffer became 2x1 (KOF XI's
+Test Menu). shown_from_renderer now travels with shown, so the size and the buffer always
+belong to the same frame. The same pairing is used by the F12 screenshot and by the capture
+report's 'source:' line.
+
+Presentation only: no guest timing, ordering, device access, audio or failure condition
+changes, and the pixels shown are the same ones as before on every frame that used to work.
+
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -442,12 +442,14 @@
+                 shown.width = offscreen.width();
+                 shown.height = offscreen.height();
+                 have_frame = true;
++                shown_from_renderer = true;
+             } else if (described && fb.enabled &&
+                        dream::render::decode_framebuffer(fb, memory_.vram(),
+                                                          dream::mem::DcMemory::kVramSize, pixels)) {
+                 shown = fb;
+                 have_frame = true;
+                 ++decoded_frames;
++                shown_from_renderer = false;
+             }
+             if (!have_frame)
+                 return true;  // nothing displayable yet: the window keeps its cleared background
+@@ -474,7 +476,13 @@
+             }
+         }
+         { PresentStageTiming stage_timing{*this, 3};
+-            const std::uint32_t* source = from_renderer ? offscreen.pixels() : pixels.data();
++            // The size and the source have to describe the same frame. shown is only refreshed in
++            // the two branches above, so a frame where neither succeeded keeps the earlier size;
++            // asking the *current* from_renderer here would then pair that old size with a freshly
++            // chosen buffer and read past the end of whichever is smaller. shown_from_renderer
++            // travels with shown for exactly that reason.
++            const std::uint32_t* source =
++                shown_from_renderer ? offscreen.pixels() : pixels.data();
+             // Composited into the frame as it is handed to the GPU, so it costs no extra copy of the
+             // picture. Deliberately not into the buffers screenshot() and capture() read: F12 and F11
+             // are meant to produce the game's own pixels, which is what makes one comparable with
+@@ -776,7 +784,7 @@
+         if (!f)
+             return;
+         std::fprintf(f, "P6\n%u %u\n255\n", shown.width, shown.height);
+-        const std::uint32_t* src = from_renderer ? offscreen.pixels() : pixels.data();
++        const std::uint32_t* src = shown_from_renderer ? offscreen.pixels() : pixels.data();
+         const std::size_t n = static_cast<std::size_t>(shown.width) * shown.height;
+         for (std::size_t i = 0; i < n; ++i) {
+             const std::uint32_t p = src[i];
+@@ -825,7 +833,8 @@
+             std::fprintf(f, "textures refreshed after guest VRAM writes: %u\n",
+                          renderer.textures().guest_updates);
+             std::fprintf(f, "display: %s\n", shown.describe().c_str());
+-            std::fprintf(f, "source: %s\n", from_renderer ? "the renderer" : "video memory");
++            std::fprintf(f, "source: %s\n",
++                         shown_from_renderer ? "the renderer" : "video memory");
+             std::fprintf(f, "parameter words: %zu\n", last_stream.size());
+             std::fclose(f);
+         }
+@@ -893,7 +902,11 @@
+     std::uint64_t render_samples = 0, present_samples = 0;
+     bool writeback = false;       // --framebuffer-writeback
+     bool shot_presented = false;  // --screenshot-presented
+-    bool have_frame = false, from_renderer = false, reported_error = false;
++    // from_renderer is where this frame's pixels came from; shown_from_renderer is where the frame
++    // currently on screen came from, which is what the size in shown belongs to. They differ on a
++    // frame that could not be described or decoded and left the previous picture up.
++    bool have_frame = false, from_renderer = false, shown_from_renderer = false,
++         reported_error = false;
+ 
+ private:
+     dream::mem::DcMemory& memory_;

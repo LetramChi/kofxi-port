@@ -1,0 +1,17 @@
+# Compilaciones
+build/
+cache/
+# Servidor de partidas
+server/kofxi-match/node_modules/
+server/kofxi-match/.wrangler/
+# Datos del juego: NUNCA se suben (cada uno los saca de su propia ROM)
+recomp/games/kofxi/extracted/
+roms/
+decrypted/
+fs_extracted/
+*.fmem1.dec
+# Varios
+__pycache__/
+*.pyc
+COMMIT.txt
+SHA256.txt

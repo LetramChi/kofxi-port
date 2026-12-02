@@ -1,0 +1,95 @@
+version = 1
+seed = 1
+duration_frames = 360
+boot_timeout_frames = 12000
+
+# Control de seleccion de 233 (whiff): mismo input que r02-gate-233-air-grab.toml
+# pero P2 NO salta (queda en el suelo). Sirve para aislar la condicion
+# "ambos en el aire y en rango".
+[p1]
+team = ["duck-king", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["kula", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[[resource_controls]]
+player = 1
+at = 20
+first = 336
+second = 336
+[[resource_controls]]
+player = 2
+at = 20
+first = 336
+second = 336
+
+# Sin caminar: P1 salta neutro desde la distancia inicial.
+[[actions]]
+player = 1
+at = 90
+frames = 11
+buttons = ["up"]
+
+[[actions]]
+player = 1
+at = 100
+frames = 2
+buttons = ["right"]
+[[actions]]
+player = 1
+at = 102
+frames = 2
+buttons = ["down", "right"]
+[[actions]]
+player = 1
+at = 104
+frames = 2
+buttons = ["down"]
+[[actions]]
+player = 1
+at = 106
+frames = 2
+buttons = ["down", "left"]
+[[actions]]
+player = 1
+at = 108
+frames = 2
+buttons = ["left"]
+[[actions]]
+player = 1
+at = 110
+frames = 2
+buttons = ["right"]
+[[actions]]
+player = 1
+at = 112
+frames = 2
+buttons = ["down", "right"]
+[[actions]]
+player = 1
+at = 114
+frames = 2
+buttons = ["down"]
+[[actions]]
+player = 1
+at = 116
+frames = 2
+buttons = ["down", "left"]
+[[actions]]
+player = 1
+at = 118
+frames = 2
+buttons = ["left"]
+[[actions]]
+player = 1
+at = 120
+frames = 4
+buttons = ["blowback"]
+
+[[captures]]
+at = 122
+label = "after-e"

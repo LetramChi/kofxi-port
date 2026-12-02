@@ -1,0 +1,58 @@
+version = 1
+seed = 1
+duration_frames = 480
+boot_timeout_frames = 12000
+
+# A/B simétrico del estudio de llamadas (17-Oct-2026).
+# A: P1 humano activo, P2 CPU desde el frame 60. Los inputs de P1 son los
+# mismos que B aplica a P2; el objetivo es comparar la cadena de llamadas, no
+# declarar equivalencia de IA.
+[p1]
+team = ["ash", "oswald", "shen-woo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["oswald", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[cpu]]
+player = 2
+at = 60
+
+[[actions]]
+player = 1
+at = 120
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 122
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 200
+frames = 4
+buttons = ["hp"]
+
+[[actions]]
+player = 1
+at = 280
+frames = 4
+buttons = ["lk"]
+
+[[actions]]
+player = 1
+at = 282
+frames = 3
+buttons = ["lp"]
+
+[[actions]]
+player = 1
+at = 360
+frames = 4
+buttons = ["hp"]

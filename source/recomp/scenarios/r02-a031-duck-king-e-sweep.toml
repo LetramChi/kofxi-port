@@ -1,0 +1,499 @@
+version = 1
+seed = 1
+duration_frames = 2800
+boot_timeout_frames = 12000
+
+# R02 sweep: motions with E (c) for Duck King 233/A031.
+[p1]
+team = ["duck-king", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["kula", "athena", "oswald"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 120
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 123
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 126
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 129
+frames = 4
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 309
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 312
+frames = 3
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 315
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 318
+frames = 4
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 498
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 501
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 504
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 507
+frames = 4
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 687
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 690
+frames = 3
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 693
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 696
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 699
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 702
+frames = 4
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 882
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 885
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 888
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 891
+frames = 3
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 894
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 897
+frames = 4
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 1077
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 1080
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 1083
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 1086
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 1089
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 1092
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 1095
+frames = 4
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 1275
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 1278
+frames = 3
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 1281
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 1284
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 1287
+frames = 3
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 1290
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 1293
+frames = 4
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 1473
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 1476
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 1479
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 1482
+frames = 3
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 1485
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 1488
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 1491
+frames = 4
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 1671
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 1674
+frames = 3
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 1677
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 1680
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 1683
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 1686
+frames = 4
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 1866
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 1869
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 1872
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 1875
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 1878
+frames = 3
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 1881
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 1884
+frames = 4
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 2064
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 2067
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 2070
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 2073
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 2076
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 2079
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 2082
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 2085
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 2088
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 2091
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 2094
+frames = 4
+buttons = ["blowback"]
+
+[[actions]]
+player = 1
+at = 2274
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 2277
+frames = 3
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 2280
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 2283
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 2286
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 2289
+frames = 3
+buttons = ["left"]
+
+[[actions]]
+player = 1
+at = 2292
+frames = 3
+buttons = ["down", "left"]
+
+[[actions]]
+player = 1
+at = 2295
+frames = 3
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 2298
+frames = 3
+buttons = ["down", "right"]
+
+[[actions]]
+player = 1
+at = 2301
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 2304
+frames = 4
+buttons = ["blowback"]
+
+[[captures]]
+at = 2304
+label = "sweep-end"

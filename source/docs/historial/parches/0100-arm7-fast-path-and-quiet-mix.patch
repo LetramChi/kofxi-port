@@ -1,0 +1,102 @@
+diff -ruN a/runtime/src/aica/arm7.cpp b/runtime/src/aica/arm7.cpp
+--- a/runtime/src/aica/arm7.cpp	2026-11-26 18:02:56.589713509 -0300
++++ b/runtime/src/aica/arm7.cpp	2026-11-26 18:02:56.622338547 -0300
+@@ -124,6 +124,12 @@
+ }
+ }  // namespace
+ 
++// Ronda 9c: puntero a la memoria de sonido guardado una vez (antes, una llamada virtual a
++// bus_.aram() en cada lectura de instruccion y cada acceso). Hay un solo ARM7 por proceso.
++namespace {
++std::uint8_t* g_arm_aram = nullptr;
++}
++
+ Arm7::Arm7(ArmBus& bus) noexcept : bus_(bus) { arm7_stats_init(); }
+ 
+ template <typename T>
+@@ -138,7 +144,7 @@
+     }
+     if (addr < 0x800000u) {
+         T v;
+-        std::memcpy(&v, bus_.aram() + (addr & (kAramMask - (sizeof(T) - 1))), sizeof(T));
++        std::memcpy(&v, g_arm_aram + (addr & (kAramMask - (sizeof(T) - 1))), sizeof(T));
+         if (sizeof(T) == 4 && (addr & 3u)) {  // unaligned word loads rotate, as on the ARM7
+             const unsigned sf = (addr & 3u) * 8;
+             const std::uint32_t w = static_cast<std::uint32_t>(v);
+@@ -160,7 +166,7 @@
+             ++g_reg_writes;
+     }
+     if (addr < 0x800000u) {
+-        std::memcpy(bus_.aram() + (addr & (kAramMask - (sizeof(T) - 1))), &value, sizeof(T));
++        std::memcpy(g_arm_aram + (addr & (kAramMask - (sizeof(T) - 1))), &value, sizeof(T));
+         return;
+     }
+     bus_.arm_reg_write(addr & 0x7FFFu, static_cast<std::uint32_t>(value), sizeof(T));
+@@ -168,7 +174,7 @@
+ 
+ std::uint32_t Arm7::fetch(std::uint32_t addr) {
+     std::uint32_t v;
+-    std::memcpy(&v, bus_.aram() + (addr & kAramMask & ~3u), 4);
++    std::memcpy(&v, g_arm_aram + (addr & kAramMask & ~3u), 4);
+     return v;
+ }
+ 
+@@ -412,7 +418,19 @@
+     if (!enabled_)
+         return;
+     static Watch watch;
++    g_arm_aram = bus_.aram();
+     ticks_ -= cycles;
++    if (!g_stats_on && !g_dump_on && watch.left <= 0) {
++        // Camino normal, sin las herramientas de diagnostico en el bucle.
++        while (ticks_ < 0 && enabled_) {
++            if (r_[INTR_PEND].I)
++                fiq();
++            r_[15].I = r_[R15_ARM_NEXT].I + 8;
++            ++instructions;
++            step();
++        }
++        return;
++    }
+     while (ticks_ < 0 && enabled_) {
+         if (r_[INTR_PEND].I)
+             fiq();
+diff -ruN a/runtime/src/aica/mixer.cpp b/runtime/src/aica/mixer.cpp
+--- a/runtime/src/aica/mixer.cpp	2026-11-26 18:02:56.598991552 -0300
++++ b/runtime/src/aica/mixer.cpp	2026-11-26 18:03:04.553435447 -0300
+@@ -10,6 +10,7 @@
+ #include <cstring>
+ 
+ namespace dream::aica {
++extern bool g_mixer_quiet;
+ 
+ namespace {
+ using u32 = std::uint32_t;
+@@ -626,6 +627,19 @@
+         return true;
+     }
+     void step_mix(SampleType& mixl, SampleType& mixr) {
++        if (g_mixer_quiet) {
++            // Re-simulacion (ronda 9c): el canal avanza (envolventes, posicion, LFO: lo que el ARM7
++            // y el juego leen), sin calcular la muestra ni el filtro, que solo se oyen.
++            if (!enabled)
++                return;
++            aeg_step();
++            if (enabled) {
++                feg_step();
++                (this->*step_stream)();
++                lfo.step_lfo();
++            }
++            return;
++        }
+         SampleType oLeft, oRight, oDsp;
+         step_channel(oLeft, oRight, oDsp);
+         *VolMix.DSPOut += oDsp;
+@@ -1112,6 +1126,7 @@
+ // Rollback: mientras se re-simulan cuadros (y en la prueba KOFXI_DSP_OFF) el DSP de efectos no
+ // corre. Su salida solo llega al sonido, y lo re-simulado no se escucha.
+ bool g_mixer_skip_dsp = false;
++bool g_mixer_quiet = false;  // canales sin mezcla durante la re-simulacion (KOFXI_MIX_QUIET=1)
+ 
+ void Mixer::sample(std::int16_t& left, std::int16_t& right) {
+     ++samples;

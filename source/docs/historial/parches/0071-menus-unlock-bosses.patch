@@ -1,0 +1,950 @@
+KOF XI: menu del host (ALL BOSSES, SAME CHARS, STAGE, VS LIMIT, vida por lado, CPU STOP, LDM ANY CHAR, TIME STOP, ROUND TIME, JUDGEMENT con empate, paginas DEBUG 1-4, RESET GAME, flash persistente y reinicio pedido por el juego, PAGE fija, selectores solo en training).
+
+--- a/render/include/dream/render/input_menu.h
++++ b/render/include/dream/render/input_menu.h
+@@ -81,25 +81,91 @@ private:
+ // The system screen: game mode, video choices and the way out. Same card and keys as the binding
+ // screen, with its own rows. Kept apart from InputMenu because a binding row is a capture state
+ // machine and these rows are plain choices.
++// Flags del menu de debug retail con algun lector en el codigo (barrido estatico del 10-nov,
++// docs/research/runtime/debug-flags-search-2026-11-10.md). `group` indexa g_dbgmenu_flags
++// (0x8C35AB38 + 4*group); `page` es la pagina del menu del host. Los flags con efecto confirmado
++// tienen fila propia en SYSTEM/CHEATS (PS xxx, PS SAME, Time Stop, L CMD FREE, Seq Stop como CPU STOP)
++// y no se repiten aqui; PAUSE tampoco (sin efecto). Los demas pueden no hacer nada.
++struct DebugFlagInfo {
++    const char* name;
++    unsigned group;
++    std::uint32_t bit;
++    unsigned page;  // 2..5 = DEBUG 1..4
++};
++inline constexpr DebugFlagInfo kDebugFlags[] = {
++    // DEBUG 1: pantalla y visuales
++    {"CP", 0, 0x00000400u, 2},           {"RECT", 0, 0x00000800u, 2},
++    {"DEBUG DISP0", 0, 0x80000000u, 2},  {"F PARA DISP", 0, 0x04000000u, 2},
++    {"COMMAND BUFF", 0, 0x02000000u, 2}, {"COMMAND DISP", 2, 0x00008000u, 2},
++    {"COMMAND LIST", 2, 0x00010000u, 2}, {"DAMAGE", 2, 0x00000100u, 2},
++    {"SEQ DISP", 1, 0x00000020u, 2},     {"FRONT DISP", 1, 0x00000100u, 2},
++    {"SHADOW", 1, 0x01000000u, 2},
++    // DEBUG 2: herramientas, flujo y bits sin nombre
++    {"STAGE SELECT", 0, 0x00100000u, 3}, {"P MAX", 0, 0x00002000u, 3},
++    {"S MAX", 0, 0x00004000u, 3},        {"ACTION TOOL", 1, 0x00000001u, 3},
++    {"SEQ TOOL", 1, 0x00000040u, 3},     {"PAL TOOL", 1, 0x00000080u, 3},
++    {"CONVERSION", 1, 0x00000002u, 3},   {"SHUTTER OFF", 1, 0x00000200u, 3},
++    {"?? G0 B24", 0, 0x01000000u, 3},    {"?? G1 B10", 1, 0x00000400u, 3},
++    {"QUICK FREE", 1, 0x04000000u, 3},   {"SAVING FREE", 1, 0x08000000u, 3},
++    // DEBUG 3: grupo 0 sin lector estatico directo (MUTEKI, tiempo, CPU, pantallas)
++    {"MUTEKI", 0, 0x00000001u, 4},       {"NO LIFE", 0, 0x00000002u, 4},
++    {"DEATH", 0, 0x00000004u, 4},        {"UNDEAD", 0, 0x00000008u, 4},
++    {"TIME DOWN", 0, 0x00000020u, 4},    {"TIME OVER", 0, 0x00000040u, 4},
++    {"WAIT", 0, 0x00000080u, 4},         {"STILL", 0, 0x00000200u, 4},
++    {"SOFT RESET", 0, 0x00020000u, 4},  {"VS RESET", 0, 0x00040000u, 4},
++    {"P RECOVERY", 0, 0x00001000u, 4},   {"WATCH", 0, 0x00010000u, 4},
++    {"CPU SELECT", 0, 0x00080000u, 4},   {"SOUND TEST", 0, 0x00200000u, 4},
++    {"HORI", 0, 0x00400000u, 4},         {"STATUS", 0, 0x00800000u, 4},
++    // DEBUG 4: grupos 1 y 2 sin lector estatico directo
++    {"COKPIT OFF", 1, 0x00000004u, 5},   {"DIST ON", 1, 0x00000008u, 5},
++    {"TASK ON", 1, 0x00000010u, 5},      {"SURVIVAL", 1, 0x00800000u, 5},
++    {"MEM VIEW", 1, 0x02000000u, 5},     {"NET ST DISP", 1, 0x10000000u, 5},
++    {"MODE TIMEOFF", 1, 0x40000000u, 5}, {"DIR SPRITE", 1, 0x80000000u, 5},
++    {"BILINEAR 1P", 2, 0x00000200u, 5},  {"BILINEAR 2P", 2, 0x00000400u, 5},
++    {"BEAR REVISE", 2, 0x00000800u, 5},  {"PIYO MUTEKI", 2, 0x00001000u, 5},
++    {"GRAD MUTEKI", 2, 0x00002000u, 5},  {"FIX OFF", 2, 0x00004000u, 5},
++};
++inline constexpr unsigned kDebugFlagCount = sizeof(kDebugFlags) / sizeof(kDebugFlags[0]);
++
+ struct SystemSettings {
+     unsigned characters[6] = {0, 1, 2, 7, 6, 9}; // P1/P2 slots, ABC, first slot leader
+     unsigned mode = 0;      // 0 arcade, 1 versus, 2 training
+     unsigned scale = 1;     // 1..3, applied on the next launch
+     bool smooth = false;    // magnify with bilinear rather than showing pixels as pixels
+     unsigned present = 0;   // 0 vsync, 1 immediate, 2 mailbox
++    unsigned master_volume = 10;  // volumen general del host, 0 (mudo) a 10; curva cuadratica
+     bool show_fps = false;
++    // Desbloquea todos los luchadores (time release + jefes), como el port AllFighters de Darksoft.
++    // Se aplica en el runtime del juego; off por defecto.
++    bool unlock_bosses = false;
++    // Etapa forzada: 0 = automatica, 1..9 = 00_CAMBODIA .. 08_BOSS2 (byte 0x8C2179A0).
++    unsigned cheat_stage = 0;
++    // Límite de victorias del versus (byte 0x8C369E13): 0 = el de los ajustes del juego, 1..5 = SIN LIMITE, 10, 20, 30
++    // o EVENT (código 4 de VS MODE: tras cada victoria se dispara el «límite alcanzado»).
++    unsigned cheat_vs_limit = 0;
++    // Bits crudos de g_dbgmenu_flags (grupos 0, 1 y 2) que el host mantiene encendidos; se editan
++    // desde las paginas DEBUG o con las claves dbg0/dbg1/dbg2 de settings.txt (hex).
++    std::uint32_t dbg[3] = {0, 0, 0};
++    // Permite repetir un personaje dentro del equipo (flag de debug PS SAME del juego).
++    bool same_chars = false;
+     // Cheats de entrenamiento: opt-in y off por defecto. Se aplican en el runtime una vez por
+     // frame; no forman parte de la aceptación del port.
+     bool cheat_health[2] = {false, false};
+     bool cheat_super[2] = {false, false};
+     bool cheat_tag[2] = {false, false};
+     bool cheat_p2_ko = false;
++    bool cheat_p1_ko = false;  // con cheat_p2_ko forma ONE HIT KILL: OFF / P1 / P2 / BOTH
++    unsigned cheat_judge = 0;        // judgement fijo: 0 off, 1 gana P1 (+90), 2 empate (0), 3 gana P2 (-90)
++    unsigned cheat_round_time = 0;   // tope del reloj de ronda en segundos; 0 = sin tope
++    bool cheat_time_stop = false;    // reloj de ronda congelado (flag de debug Time Stop)
++    bool cheat_ldm_any = false;      // LDM con cualquier personaje, no solo el líder (flag L CMD FREE)
++    bool cheat_cpu_stop = false;     // la CPU no hace nada (flag de debug Seq Stop)
+     std::string versus_spec;  // legacy settings key; diagnostic scenarios use explicit environment
+ };
+ 
+ class SystemMenu {
+ public:
+-    enum class Action { None, Changed, Exit, Close, Launch };
++    enum class Action { None, Changed, Exit, Close, Launch, Reset };
+ 
+     void open(const SystemSettings& settings, bool launcher = false);
+     void close() { open_ = false; }
+@@ -117,30 +183,47 @@ public:
+     void draw(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height) const;
+ 
+ private:
+-    enum Page : int { kSystemPage = 0, kCheatsPage, kPageCount };
++    enum Page : int { kSystemPage = 0, kCheatsPage, kDebug1Page, kDebug2Page, kDebug3Page, kDebug4Page,
++                      kPageCount };
+     enum Row : int {
+         kStartRow = 0,
+         kModeRow,
++        kUnlockBossesRow,
++        kSameCharsRow,
++        kStageRow,
++        kVsLimitRow,
+         kP1A, kP1B, kP1C, kP2A, kP2B, kP2C,
+         kScaleRow,
+         kFilterRow,
+         kPresentRow,
+         kFpsRow,
++        kVolumeRow,
+         kPageRow,
+         kExitRow,
++        kResetRow,
+         kCloseRow,
+-        kCheatP1Health,
+-        kCheatP2Health,
++        kCheatP1Life,
++        kCheatP2Life,
+         kCheatP1Super,
+         kCheatP2Super,
+         kCheatP1Tag,
+         kCheatP2Tag,
+-        kCheatP2Ko,
+-        kRowCount
++        kCheatJudge,
++        kCheatRoundTime,
++        kCheatTimeStop,
++        kCheatLdmAny,
++        kCheatCpuStop,
++        kRowCount,
++        kDbgFirst = kRowCount  // kDbgFirst + i = kDebugFlags[i]
+     };
+ 
+     // Las filas visibles dependen de la página; row_ es el índice dentro de esa lista.
+     std::vector<int> visible_rows() const;
++    // Una opcion que se acaba de activar desactiva la que se anula con ella: TIME STOP / ROUND TIME.
++    void enforce_exclusions(int changed_row);
++    // Vida por lado: 0 normal, 1 infinita, 2 un golpe (excluyentes: un lado no puede tener dos).
++    unsigned life_state(unsigned side) const;
++    void set_life_state(unsigned side, unsigned state);
+ 
+     SystemSettings settings_{};
+     Page page_ = kSystemPage;
+@@ -148,6 +231,7 @@ private:
+     bool dirty_ = false;
+     bool launcher_ = false;
+     int row_ = kModeRow;
++    bool reset_armed_ = false;  // RESET GAME pide una segunda pulsacion para confirmar
+ };
+ 
+ }  // namespace dream::render
+--- a/render/src/input_menu.cpp
++++ b/render/src/input_menu.cpp
+@@ -201,11 +201,49 @@ void InputMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height,
+ // --- the system screen ----------------------------------------------------------------------
+ 
+ std::vector<int> SystemMenu::visible_rows() const {
++    // PAGE es siempre la primera fila: cambiar de pagina no mueve el cursor.
++    if (page_ >= kDebug1Page) {
++        std::vector<int> rows{kPageRow};
++        for (unsigned i = 0; i < kDebugFlagCount; ++i)
++            if (kDebugFlags[i].page == static_cast<unsigned>(page_))
++                rows.push_back(kDbgFirst + static_cast<int>(i));
++        rows.push_back(kCloseRow);
++        return rows;
++    }
+     if (page_ == kCheatsPage)
+-        return {kPageRow, kCheatP1Health, kCheatP2Health, kCheatP1Super, kCheatP2Super,
+-                kCheatP1Tag, kCheatP2Tag, kCheatP2Ko, kCloseRow};
+-    return {kStartRow, kModeRow, kP1A, kP1B, kP1C, kP2A, kP2B, kP2C,
+-            kScaleRow, kFilterRow, kPresentRow, kFpsRow, kPageRow, kExitRow, kCloseRow};
++        return {kPageRow, kCheatP1Life, kCheatP2Life, kCheatP1Super, kCheatP2Super, kCheatP1Tag,
++                kCheatP2Tag, kCheatLdmAny, kCheatCpuStop, kCheatRoundTime, kCheatTimeStop,
++                kCheatJudge, kCloseRow};
++    std::vector<int> rows{kPageRow, kStartRow, kModeRow, kUnlockBossesRow, kSameCharsRow, kStageRow, kVsLimitRow};
++    // Los selectores de equipo solo existen en training: en versus los dos jugadores eligen libremente.
++    if (settings_.mode == 2)
++        for (int id = kP1A; id <= kP2C; ++id) rows.push_back(id);
++    for (int id : {kScaleRow, kFilterRow, kPresentRow, kFpsRow, kVolumeRow, kResetRow, kExitRow, kCloseRow})
++        rows.push_back(id);
++    return rows;
++}
++
++unsigned SystemMenu::life_state(unsigned side) const {
++    if (settings_.cheat_health[side]) return 1;
++    return (side == 0 ? settings_.cheat_p1_ko : settings_.cheat_p2_ko) ? 2u : 0u;
++}
++
++void SystemMenu::set_life_state(unsigned side, unsigned state) {
++    settings_.cheat_health[side] = state == 1;
++    (side == 0 ? settings_.cheat_p1_ko : settings_.cheat_p2_ko) = state == 2;
++}
++
++void SystemMenu::enforce_exclusions(int changed_row) {
++    switch (changed_row) {
++        case kCheatTimeStop:
++            if (settings_.cheat_time_stop) settings_.cheat_round_time = 0;
++            break;
++        case kCheatRoundTime:
++            if (settings_.cheat_round_time != 0) settings_.cheat_time_stop = false;
++            break;
++        default:
++            break;
++    }
+ }
+ 
+ void SystemMenu::open(const SystemSettings& settings, bool launcher) {
+@@ -214,12 +252,13 @@ void SystemMenu::open(const SystemSettings& settings, bool launcher) {
+     dirty_ = false;
+     launcher_ = launcher;
+     page_ = kSystemPage;
+-    row_ = launcher ? 0 : 1;  // 0 = START (launcher), 1 = MODE
++    row_ = launcher ? 1 : 2;  // 0 = PAGE, 1 = START (launcher), 2 = MODE
+ }
+ 
+ void SystemMenu::move(int delta) {
+     if (!open_ || delta == 0)
+         return;
++    reset_armed_ = false;
+     const auto rows = visible_rows();
+     const int n = static_cast<int>(rows.size());
+     if (n == 0)
+@@ -257,6 +296,12 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
+         dirty_ = true;
+         return Action::Changed;
+     }
++    if (id >= kDbgFirst && id < kDbgFirst + static_cast<int>(kDebugFlagCount)) {
++        const auto& info = kDebugFlags[id - kDbgFirst];
++        settings_.dbg[info.group] ^= info.bit;
++        dirty_ = true;
++        return Action::Changed;
++    }
+     switch (id) {
+         case kPageRow:
+             page_ = static_cast<Page>(cycle(static_cast<unsigned>(page_), kPageCount));
+@@ -278,11 +323,33 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
+         case kFpsRow:
+             settings_.show_fps = !settings_.show_fps;
+             break;
+-        case kCheatP1Health:
+-            settings_.cheat_health[0] = !settings_.cheat_health[0];
++        case kVolumeRow:
++            settings_.master_volume = static_cast<unsigned>(
++                std::clamp(static_cast<int>(settings_.master_volume) + step, 0, 10));
++            break;
++        case kUnlockBossesRow:
++            settings_.unlock_bosses = !settings_.unlock_bosses;
++            break;
++        case kSameCharsRow:
++            settings_.same_chars = !settings_.same_chars;
++            break;
++        case kStageRow:
++            settings_.cheat_stage = cycle(settings_.cheat_stage, 10);
++            break;
++        case kVsLimitRow:
++            settings_.cheat_vs_limit = cycle(settings_.cheat_vs_limit, 6);
++            break;
++        case kCheatTimeStop:
++            settings_.cheat_time_stop = !settings_.cheat_time_stop;
++            break;
++        case kCheatLdmAny:
++            settings_.cheat_ldm_any = !settings_.cheat_ldm_any;
++            break;
++        case kCheatP1Life:
++            set_life_state(0, cycle(life_state(0), 3));
+             break;
+-        case kCheatP2Health:
+-            settings_.cheat_health[1] = !settings_.cheat_health[1];
++        case kCheatP2Life:
++            set_life_state(1, cycle(life_state(1), 3));
+             break;
+         case kCheatP1Super:
+             settings_.cheat_super[0] = !settings_.cheat_super[0];
+@@ -296,12 +363,24 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
+         case kCheatP2Tag:
+             settings_.cheat_tag[1] = !settings_.cheat_tag[1];
+             break;
+-        case kCheatP2Ko:
+-            settings_.cheat_p2_ko = !settings_.cheat_p2_ko;
++        case kCheatCpuStop:
++            settings_.cheat_cpu_stop = !settings_.cheat_cpu_stop;
+             break;
++        case kCheatJudge:
++            settings_.cheat_judge = cycle(settings_.cheat_judge, 4);
++            break;
++        case kCheatRoundTime: {
++            static const unsigned kTimes[] = {0, 10, 20, 30, 60};
++            unsigned idx = 0;
++            for (unsigned i = 0; i < 5; ++i)
++                if (kTimes[i] == settings_.cheat_round_time) idx = i;
++            settings_.cheat_round_time = kTimes[cycle(idx, 5)];
++            break;
++        }
+         default:
+             return Action::None;
+     }
++    enforce_exclusions(id);
+     dirty_ = true;
+     return Action::Changed;
+ }
+@@ -321,21 +400,52 @@ SystemMenu::Action SystemMenu::activate() {
+         return Action::Exit;
+     if (id == kCloseRow)
+         return Action::Close;
++    if (id == kResetRow) {
++        if (!reset_armed_) {
++            reset_armed_ = true;  // primera pulsacion: pide confirmar
++            return Action::None;
++        }
++        reset_armed_ = false;
++        return Action::Reset;
++    }
++    reset_armed_ = false;
+     if (id == kPageRow) {
+         page_ = static_cast<Page>((static_cast<int>(page_) + 1) % kPageCount);
+         row_ = 0;
+         return Action::None;
+     }
++    if (id >= kDbgFirst && id < kDbgFirst + static_cast<int>(kDebugFlagCount)) {
++        const auto& info = kDebugFlags[id - kDbgFirst];
++        settings_.dbg[info.group] ^= info.bit;
++        dirty_ = true;
++        return Action::Changed;
++    }
+     switch (id) {
+-        case kCheatP1Health: settings_.cheat_health[0] = !settings_.cheat_health[0]; break;
+-        case kCheatP2Health: settings_.cheat_health[1] = !settings_.cheat_health[1]; break;
++        case kUnlockBossesRow: settings_.unlock_bosses = !settings_.unlock_bosses; break;
++        case kSameCharsRow: settings_.same_chars = !settings_.same_chars; break;
++        case kStageRow: settings_.cheat_stage = (settings_.cheat_stage + 1) % 10; break;
++        case kVsLimitRow: settings_.cheat_vs_limit = (settings_.cheat_vs_limit + 1) % 6; break;
++        case kCheatTimeStop: settings_.cheat_time_stop = !settings_.cheat_time_stop; break;
++        case kCheatLdmAny: settings_.cheat_ldm_any = !settings_.cheat_ldm_any; break;
++        case kCheatP1Life: set_life_state(0, (life_state(0) + 1) % 3); break;
++        case kCheatP2Life: set_life_state(1, (life_state(1) + 1) % 3); break;
+         case kCheatP1Super: settings_.cheat_super[0] = !settings_.cheat_super[0]; break;
+         case kCheatP2Super: settings_.cheat_super[1] = !settings_.cheat_super[1]; break;
+         case kCheatP1Tag: settings_.cheat_tag[0] = !settings_.cheat_tag[0]; break;
+         case kCheatP2Tag: settings_.cheat_tag[1] = !settings_.cheat_tag[1]; break;
+-        case kCheatP2Ko: settings_.cheat_p2_ko = !settings_.cheat_p2_ko; break;
++        case kCheatCpuStop: settings_.cheat_cpu_stop = !settings_.cheat_cpu_stop; break;
++        case kCheatJudge: settings_.cheat_judge = (settings_.cheat_judge + 1) % 4; break;
++        case kCheatRoundTime: {
++            static const unsigned kTimes[] = {0, 10, 20, 30, 60};
++            unsigned idx = 0;
++            for (unsigned i = 0; i < 5; ++i)
++                if (kTimes[i] == settings_.cheat_round_time) idx = i;
++            settings_.cheat_round_time = kTimes[(idx + 1) % 5];
++            break;
++        }
+         default: return Action::None;
+     }
++    enforce_exclusions(id);
+     dirty_ = true;
+     return Action::Changed;
+ }
+@@ -367,7 +477,12 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
+     fill_rect(rgba, pitch, width, height, cx + pad, cy + (banner_h - mark) / 2, mark, mark,
+               kUiWhite);
+     TextStyle banner{kUiWhite, 0, s};
+-    const char* title = launcher_ ? "KOF XI - LAUNCHER" : page_ == kCheatsPage ? "CHEATS" : "SYSTEM";
++    const char* title = launcher_ ? "KOF XI - LAUNCHER"
++                                  : page_ == kDebug1Page ? "DEBUG 1"
++                                  : page_ == kDebug2Page ? "DEBUG 2"
++                                  : page_ == kDebug3Page ? "DEBUG 3"
++                                  : page_ == kDebug4Page ? "DEBUG 4"
++                                  : page_ == kCheatsPage ? "CHEATS" : "SYSTEM";
+     draw_text(rgba, pitch, width, height, cx + pad + mark + pad, cy + pad / 2, title, banner);
+ 
+     const int left = cx + pad;
+@@ -397,42 +512,82 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
+         "WHIP", "ATHENA", "KENSOU", "MOMOKO", "VANESSA", "BLUE MARY", "RAMON", "MALIN",
+         "KASUMI", "EIJI", "K PRIME", "KULA", "MAXIMA", "KYO", "IORI", "SHINGO"};
+     static const char* const kPresent[] = {"VSYNC", "IMMEDIATE", "MAILBOX"};
+-    static const char* const kPages[] = {"SYSTEM", "CHEATS"};
++    static const char* const kPages[] = {"SYSTEM", "CHEATS", "DEBUG 1", "DEBUG 2", "DEBUG 3", "DEBUG 4"};
+     const unsigned mode = std::min(settings_.mode, 2u);
+     const unsigned present = std::min(settings_.present, 2u);
+     const unsigned page = std::min(static_cast<unsigned>(page_), static_cast<unsigned>(kPageCount - 1));
+ 
+-    if (page_ == kCheatsPage) {
++    if (page_ >= kDebug1Page) {
+         row(kPageRow, "PAGE", std::string("< ") + kPages[page] + " >");
+-        row(kCheatP1Health, "P1 HEALTH INF", settings_.cheat_health[0] ? "< ON >" : "< OFF >");
+-        row(kCheatP2Health, "P2 HEALTH INF", settings_.cheat_health[1] ? "< ON >" : "< OFF >");
++        for (unsigned i = 0; i < kDebugFlagCount; ++i) {
++            const auto& info = kDebugFlags[i];
++            if (info.page != static_cast<unsigned>(page_)) continue;
++            row(kDbgFirst + static_cast<int>(i), info.name,
++                (settings_.dbg[info.group] & info.bit) ? "< ON >" : "< OFF >");
++        }
++        y += static_cast<int>(s) * 2;
++        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
++        y += static_cast<int>(s) * 3;
++        row(kCloseRow, "CLOSE", "");
++    } else if (page_ == kCheatsPage) {
++        row(kPageRow, "PAGE", std::string("< ") + kPages[page] + " >");
++        static const char* const kLife[] = {"< NORMAL >", "< INFINITE >", "< 1 HIT >"};
++        row(kCheatP1Life, "P1 LIFE", kLife[life_state(0)]);
++        row(kCheatP2Life, "P2 LIFE", kLife[life_state(1)]);
+         row(kCheatP1Super, "P1 SUPER 224", settings_.cheat_super[0] ? "< ON >" : "< OFF >");
+         row(kCheatP2Super, "P2 SUPER 224", settings_.cheat_super[1] ? "< ON >" : "< OFF >");
+         row(kCheatP1Tag, "P1 TAG 224", settings_.cheat_tag[0] ? "< ON >" : "< OFF >");
+         row(kCheatP2Tag, "P2 TAG 224", settings_.cheat_tag[1] ? "< ON >" : "< OFF >");
+-        row(kCheatP2Ko, "P2 HEALTH = 1", settings_.cheat_p2_ko ? "< ON >" : "< OFF >");
++        row(kCheatLdmAny, "LDM ANY CHAR", settings_.cheat_ldm_any ? "< ON >" : "< OFF >");
++        row(kCheatCpuStop, "CPU STOP", settings_.cheat_cpu_stop ? "< ON >" : "< OFF >");
++        row(kCheatRoundTime, "ROUND TIME",
++            settings_.cheat_round_time == 0 ? std::string("< OFF >")
++                                            : "< " + std::to_string(settings_.cheat_round_time) + " S >");
++        row(kCheatTimeStop, "TIME STOP", settings_.cheat_time_stop ? "< ON >" : "< OFF >");
++        {
++            static const char* const kJudge[] = {"< OFF >", "< P1 WIN >", "< DRAW >", "< P2 WIN >"};
++            row(kCheatJudge, "JUDGEMENT", kJudge[std::min(settings_.cheat_judge, 3u)]);
++        }
+         y += static_cast<int>(s) * 2;
+         fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
+         y += static_cast<int>(s) * 3;
+         row(kCloseRow, "CLOSE", "");
+     } else {
++        row(kPageRow, "PAGE", std::string("< ") + kPages[page] + " >");
+         row(kStartRow, launcher_ ? "START GAME" : "MODE / TEAMS", launcher_ ? "ENTER" : "NEXT LAUNCH");
+         row(kModeRow, "MODE", "< " + std::string(kModes[mode]) + " >");
+-        for (unsigned i = 0; i < 6; ++i) {
+-            const auto id = settings_.characters[i];
+-            const std::string name = std::string(i < 3 ? "P1 " : "P2 ") + "ABC"[i % 3];
+-            row(kP1A + static_cast<int>(i), name, id < 33 ? kRoster[id] : "LOCKED");
++        row(kUnlockBossesRow, "ALL BOSSES", settings_.unlock_bosses ? "< ON >" : "< OFF >");
++        row(kSameCharsRow, "SAME CHARS", settings_.same_chars ? "< ON >" : "< OFF >");
++        {
++            static const char* const kStages[] = {"00 CAMBODIA", "01 JAPAN", "02 AMERICA", "03 RUSSIAN",
++                                                  "04 SOUTH", "05 ITALY", "06 SPAIN", "07 BOSS1", "08 BOSS2"};
++            const unsigned st = std::min(settings_.cheat_stage, 9u);
++            row(kStageRow, "STAGE", st == 0 ? std::string("< AUTO >") : "< " + std::string(kStages[st - 1]) + " >");
++        }
++        {
++            static const char* const kLimits[] = {"< AUTO >", "< NONE >", "< 10 WINS >", "< 20 WINS >", "< 30 WINS >", "< EVENT (1) >"};
++            row(kVsLimitRow, "VS LIMIT", kLimits[std::min(settings_.cheat_vs_limit, 5u)]);
++        }
++        if (settings_.mode == 2) {
++            for (unsigned i = 0; i < 6; ++i) {
++                const auto id = settings_.characters[i];
++                const std::string name = std::string(i < 3 ? "P1 " : "P2 ") + "ABC"[i % 3];
++                row(kP1A + static_cast<int>(i), name, id < 33 ? kRoster[id] : "LOCKED");
++            }
+         }
+         row(kScaleRow, "SCALE *", "< " + std::to_string(settings_.scale) + "X >");
+         row(kFilterRow, "FILTER", settings_.smooth ? "< SMOOTH >" : "< SHARP >");
+         row(kPresentRow, "PRESENT", "< " + std::string(kPresent[present]) + " >");
+         row(kFpsRow, "FPS COUNTER", settings_.show_fps ? "< ON >" : "< OFF >");
+-        row(kPageRow, "PAGE", std::string("< ") + kPages[page] + " >");
++        row(kVolumeRow, "MASTER VOLUME",
++            settings_.master_volume == 0 ? std::string("< MUTE >")
++                                         : "< " + std::to_string(std::min(settings_.master_volume, 10u) * 10) + "% >");
+ 
+         y += static_cast<int>(s) * 2;
+         fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
+         y += static_cast<int>(s) * 3;
+ 
++        row(kResetRow, "RESET GAME", reset_armed_ ? "PRESS AGAIN TO CONFIRM" : "RESTARTS THE ROM");
+         row(kExitRow, "EXIT GAME", "");
+         row(kCloseRow, "CLOSE", "");
+     }
+@@ -441,8 +596,10 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
+     draw_text(rgba, pitch, width, height, left, cy + card_h - line,
+               "ARROWS CHANGE, ENTER TOGGLES, ESC CLOSES", hint);
+     draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2,
+-              page_ == kCheatsPage ? "CHEATS ARE HOST-SIDE AND OPT-IN"
+-                                   : "* APPLIED ON THE NEXT LAUNCH", hint);
++              page_ >= kDebug1Page ? "GAME DEBUG FLAGS: MANY DO NOTHING"
++              : page_ == kCheatsPage ? "CHEATS ARE HOST-SIDE AND OPT-IN"
++                                     : settings_.mode == 2 ? "* APPLIED ON THE NEXT LAUNCH"
++                                                           : "VERSUS: BOTH PLAYERS PICK FREELY", hint);
+ }
+ 
+ }  // namespace dream::render
+--- a/runtime/boot/boot_main.cpp
++++ b/runtime/boot/boot_main.cpp
+@@ -38,6 +38,7 @@
+ #include "versus.h"
+ #include "host_sampler.h"
+ #include "kofxi_cheats.h"
++#include "kofxi_restart.h"
+ #ifdef DREAM_DEV_INTERPRETER
+ #include "dream/runtime/devinterp/interpreter.h"
+ #include "dream/runtime/devinterp/replay.h"
+@@ -72,6 +73,11 @@ void kofxi_attach_input(dream::System& sys, dream::maple::Bus& maple,
+ 
+ namespace {
+ 
++// Volumen general del host (0 a 10), lo fija el menu SYSTEM; solo afecta a lo que suena por el dispositivo.
++[[maybe_unused]] static unsigned g_master_volume = 10;
++// Mute rapido (F9 en la ventana): no cambia el volumen guardado.
++[[maybe_unused]] static bool g_host_muted = false;
++
+ struct StopRun {
+     const char* why;
+ };
+@@ -85,6 +91,7 @@ struct StopRun {
+ // build can add one without breaking an older settings file.
+ dream::render::SystemSettings load_settings(const std::string& path) {
+     dream::render::SystemSettings s{};
++    bool legacy_judge_p1 = false;
+     std::ifstream in(path);
+     std::string line;
+     while (std::getline(in, line)) {
+@@ -107,6 +114,8 @@ dream::render::SystemSettings load_settings(const std::string& path) {
+             s.present = value == "immediate" ? 1u : value == "mailbox" ? 2u : 0u;
+         else if (key == "fps")
+             s.show_fps = value == "on";
++        else if (key == "volume")
++            s.master_volume = static_cast<unsigned>(std::min(10ul, std::strtoul(value.c_str(), nullptr, 10)));
+         else if (key == "cheat_p1_health")
+             s.cheat_health[0] = value == "on";
+         else if (key == "cheat_p2_health")
+@@ -121,6 +130,30 @@ dream::render::SystemSettings load_settings(const std::string& path) {
+             s.cheat_tag[1] = value == "on";
+         else if (key == "cheat_p2_ko")
+             s.cheat_p2_ko = value == "on";
++        else if (key == "cheat_judge")
++            s.cheat_judge = static_cast<unsigned>(std::min(3ul, std::strtoul(value.c_str(), nullptr, 10)));
++        else if (key == "cheat_judge_p1")  // clave antigua: equivale a P1 WIN
++            legacy_judge_p1 = value == "on";
++        else if (key == "cheat_round_time")
++            s.cheat_round_time = static_cast<unsigned>(std::min(99ul, std::strtoul(value.c_str(), nullptr, 10)));
++        else if (key == "cheat_p1_ko")
++            s.cheat_p1_ko = value == "on";
++        else if (key == "unlock_bosses")
++            s.unlock_bosses = value == "on";
++        else if (key == "dbg0" || key == "dbg1" || key == "dbg2")
++            s.dbg[key[3] - '0'] = static_cast<std::uint32_t>(std::strtoul(value.c_str(), nullptr, 0));
++        else if (key == "cheat_vs_limit")
++            s.cheat_vs_limit = static_cast<unsigned>(std::min(5ul, std::strtoul(value.c_str(), nullptr, 10)));
++        else if (key == "cheat_stage")
++            s.cheat_stage = static_cast<unsigned>(std::min(9ul, std::strtoul(value.c_str(), nullptr, 10)));
++        else if (key == "same_chars")
++            s.same_chars = value == "on";
++        else if (key == "cheat_time_stop")
++            s.cheat_time_stop = value == "on";
++        else if (key == "cheat_ldm_any")
++            s.cheat_ldm_any = value == "on";
++        else if (key == "cheat_cpu_stop")
++            s.cheat_cpu_stop = value == "on";
+         else if (key == "versus_spec")
+             s.versus_spec = value;
+         else if (key.size() == 5 && key.compare(0, 4, "char") == 0 && key[4] >= '0' && key[4] <= '5') {
+@@ -138,6 +171,7 @@ dream::render::SystemSettings load_settings(const std::string& path) {
+             for (unsigned i = base; i < base + 3; ++i) s.characters[i] = defaults.characters[i];
+         }
+     }
++    if (legacy_judge_p1 && s.cheat_judge == 0) s.cheat_judge = 1;
+     return s;
+ }
+ 
+@@ -151,6 +185,7 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
+     out << "present=" << (s.present == 1 ? "immediate" : s.present == 2 ? "mailbox" : "vsync")
+         << '\n';
+     out << "fps=" << (s.show_fps ? "on" : "off") << '\n';
++    out << "volume=" << s.master_volume << '\n';
+     out << "cheat_p1_health=" << (s.cheat_health[0] ? "on" : "off") << '\n';
+     out << "cheat_p2_health=" << (s.cheat_health[1] ? "on" : "off") << '\n';
+     out << "cheat_p1_super=" << (s.cheat_super[0] ? "on" : "off") << '\n';
+@@ -158,6 +193,18 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
+     out << "cheat_p1_tag=" << (s.cheat_tag[0] ? "on" : "off") << '\n';
+     out << "cheat_p2_tag=" << (s.cheat_tag[1] ? "on" : "off") << '\n';
+     out << "cheat_p2_ko=" << (s.cheat_p2_ko ? "on" : "off") << '\n';
++    out << "cheat_judge=" << s.cheat_judge << '\n';
++    out << "cheat_round_time=" << s.cheat_round_time << '\n';
++    out << "cheat_p1_ko=" << (s.cheat_p1_ko ? "on" : "off") << '\n';
++    out << "unlock_bosses=" << (s.unlock_bosses ? "on" : "off") << '\n';
++    for (unsigned g = 0; g < 3; ++g)
++        out << "dbg" << g << "=0x" << std::hex << s.dbg[g] << std::dec << '\n';
++    out << "cheat_stage=" << s.cheat_stage << '\n';
++    out << "cheat_vs_limit=" << s.cheat_vs_limit << '\n';
++    out << "same_chars=" << (s.same_chars ? "on" : "off") << '\n';
++    out << "cheat_time_stop=" << (s.cheat_time_stop ? "on" : "off") << '\n';
++    out << "cheat_ldm_any=" << (s.cheat_ldm_any ? "on" : "off") << '\n';
++    out << "cheat_cpu_stop=" << (s.cheat_cpu_stop ? "on" : "off") << '\n';
+     for (unsigned i = 0; i < 6; ++i) out << "char" << i << '=' << s.characters[i] << '\n';
+     if (!s.versus_spec.empty())
+         out << "versus_spec=" << s.versus_spec << '\n';
+@@ -174,6 +221,17 @@ void apply_cheats_from_settings(const dream::render::SystemSettings& s) {
+         c.tag[i] = s.cheat_tag[i];
+     }
+     c.p2_ko = s.cheat_p2_ko;
++    c.p1_ko = s.cheat_p1_ko;
++    c.judge = s.cheat_judge;
++    c.round_time = s.cheat_round_time;
++    c.unlock_bosses = s.unlock_bosses;
++    c.same_chars = s.same_chars;
++    c.time_stop = s.cheat_time_stop;
++    c.ldm_any = s.cheat_ldm_any;
++    c.cpu_stop = s.cheat_cpu_stop;
++    c.stage = s.cheat_stage;
++    c.vs_limit = s.cheat_vs_limit;
++    for (unsigned g = 0; g < 3; ++g) c.dbg[g] = s.dbg[g];
+     kofxi::set_cheats(c);
+ }
+ 
+@@ -277,7 +335,21 @@ struct Live {
+         }
+     };
+ 
+-    Live(dream::mem::DcMemory& memory, const dream::pvr::Core& pvr) : memory_(memory), pvr_(pvr) {}
++    Live(dream::mem::DcMemory& memory, const dream::pvr::Core& pvr) : memory_(&memory), pvr_(&pvr) {}
++
++    // Reinicio del juego dentro de la misma ventana: el sistema anterior desaparece y el nuevo trae su
++    // propia VRAM y registros PVR. La ventana, el renderizador y los menus se conservan.
++    void rebind(dream::mem::DcMemory& memory, const dream::pvr::Core& pvr) {
++        memory_ = &memory;
++        pvr_ = &pvr;
++        renderer.set_memory(memory_->vram(), dream::mem::DcMemory::kVramSize,
++                            pvr_->reg_block() + 0x1000 / 4, palette_format());
++        renderer.textures().invalidate();
++        last_stream.clear();
++        have_frame = false;
++    }
++    // Antes de destruir el sistema: nada de esta clase vuelve a tocar su memoria.
++    void detach() { memory_ = nullptr; pvr_ = nullptr; }
+ 
+     // `scale` multiplies the resolution the geometry is drawn at. The frame is resampled back to
+     // the guest's own framebuffer on the way into video memory, so a higher setting sharpens the
+@@ -303,8 +375,8 @@ struct Live {
+             return false;
+         }
+         presenter.set_smooth(settings.smooth);
+-        renderer.set_memory(memory_.vram(), dream::mem::DcMemory::kVramSize,
+-                            pvr_.reg_block() + 0x1000 / 4, palette_format());
++        renderer.set_memory(memory_->vram(), dream::mem::DcMemory::kVramSize,
++                            pvr_->reg_block() + 0x1000 / 4, palette_format());
+         std::printf("window: %s, drawing at %ux%u\n", window.context().caps().device_name.c_str(),
+                     w, h);
+         return true;
+@@ -369,16 +441,16 @@ struct Live {
+         // The plane the whole frame sits on is not in the stream: the title writes it into the
+         // parameter buffer and points a register at it. Without it the screen behind the geometry
+         // is whatever the renderer cleared to.
+-        if (dream::render::add_background(decoder.frame(), pvr_.reg_block(), memory_.vram(),
++        if (dream::render::add_background(decoder.frame(), pvr_->reg_block(), memory_->vram(),
+                                           dream::mem::DcMemory::kVramSize))
+             ++backgrounds;
+         const dream::render::Frame& frame = decoder.frame();
+         // PT_ALPHA_REF: the punch-through threshold the guest chose, which changes per scene.
+-        geometry.alpha_ref = static_cast<float>(pvr_.reg(0x11C) & 0xFFu) / 255.0f;
++        geometry.alpha_ref = static_cast<float>(pvr_->reg(0x11C) & 0xFFu) / 255.0f;
+         // Palette memory is re-read every render but only invalidates the cache when it has
+         // actually changed, which is rare; dropping it every frame would decode every texture
+         // every frame.
+-        if (renderer.textures().set_palette(pvr_.reg_block() + 0x1000 / 4, palette_format()))
++        if (renderer.textures().set_palette(pvr_->reg_block() + 0x1000 / 4, palette_format()))
+             ++palette_changes;
+         if (!offscreen.render(renderer, frame, geometry)) {
+             if (!reported_error) {
+@@ -408,12 +480,12 @@ struct Live {
+     void write_back() {
+         dream::render::FramebufferInfo display;
+         std::uint32_t w = kGuestWidth, h = kGuestHeight;
+-        if (dream::render::describe_framebuffer(pvr_.reg_block(), display)) {
++        if (dream::render::describe_framebuffer(pvr_->reg_block(), display)) {
+             w = display.width;
+             h = display.height;
+         }
+         dream::render::FramebufferInfo target;
+-        if (!dream::render::describe_write_framebuffer(pvr_.reg_block(), w, h, target))
++        if (!dream::render::describe_write_framebuffer(pvr_->reg_block(), w, h, target))
+             return;
+         target_address = target.address;
+         if (!rendered_into(target.address) && targets_.size() < 8)
+@@ -421,7 +493,7 @@ struct Live {
+         if (!writeback)
+             return;
+         if (!dream::render::encode_framebuffer(target, offscreen.pixels(), offscreen.width(),
+-                                               offscreen.height(), memory_.vram(),
++                                               offscreen.height(), memory_->vram(),
+                                                dream::mem::DcMemory::kVramSize))
+             return;
+         ++written_back;
+@@ -476,7 +548,7 @@ struct Live {
+         }
+         { PresentStageTiming stage_timing{*this, 1};
+             dream::render::FramebufferInfo fb;
+-            const bool described = dream::render::describe_framebuffer(pvr_.reg_block(), fb);
++            const bool described = dream::render::describe_framebuffer(pvr_->reg_block(), fb);
+             // The guest is displaying the buffer the renderer drew into, so show what was drawn rather
+             // than a copy of it squeezed back through the guest's pixel format. This is also what makes
+             // --scale visible: the window gets the full rendered resolution.
+@@ -487,7 +559,7 @@ struct Live {
+                 shown.height = offscreen.height();
+                 have_frame = true;
+             } else if (described && fb.enabled &&
+-                       dream::render::decode_framebuffer(fb, memory_.vram(),
++                       dream::render::decode_framebuffer(fb, memory_->vram(),
+                                                          dream::mem::DcMemory::kVramSize, pixels)) {
+                 shown = fb;
+                 have_frame = true;
+@@ -563,6 +635,10 @@ struct Live {
+             show_fps = !show_fps;
+             fps_mark = {};  // start the next average fresh rather than from whenever it last ran
+         }
++        if (window.pressed(dream::render::vk::Control::Mute)) {
++            g_host_muted = !g_host_muted;
++            std::printf("audio: %s (F9)\n", g_host_muted ? "muted" : "unmuted");
++        }
+         if (window.pressed(dream::render::vk::Control::Screenshot))
+             screenshot();
+         if (window.pressed(dream::render::vk::Control::Capture))
+@@ -656,6 +732,8 @@ struct Live {
+                 const auto action = system.activate();
+                 if (action == dream::render::SystemMenu::Action::Exit)
+                     exit_from_system();
++                else if (action == dream::render::SystemMenu::Action::Reset)
++                    restart_from_system();
+                 else if (action == dream::render::SystemMenu::Action::Launch) {
+                     settings = system.settings();
+                     settings_dirty = true;
+@@ -741,6 +819,7 @@ struct Live {
+         apply_cheats_from_settings(settings);
+         presenter.set_smooth(settings.smooth);
+         show_fps = settings.show_fps;
++        g_master_volume = std::min(settings.master_volume, 10u);
+         if (settings.present != applied_present) {
+             applied_present = settings.present;
+             window.set_present_mode(present_mode_from(settings.present));
+@@ -760,6 +839,16 @@ struct Live {
+             std::fprintf(stderr, "cannot write the settings to %s\n", settings_path.c_str());
+     }
+ 
++    // Reinicia el juego desde cero dentro de esta misma ventana (RestartRequested sube hasta main, que
++    // abre una sesion nueva). Los ajustes se guardan antes; si no se puede reiniciar, la partida sigue.
++    void restart_from_system() {
++        settings = system.settings();
++        settings_dirty = true;
++        save_settings_if_dirty();
++        if (!kofxi::restart_game(guest_frame))
++            std::fprintf(stderr, "reset: no se pudo reiniciar el juego\n");
++    }
++
+     void exit_from_system() {
+         settings = system.settings();
+         settings_dirty = true;
+@@ -924,11 +1013,11 @@ struct Live {
+             }
+         }
+         if (FILE* f = std::fopen((std::string(stem) + ".vram").c_str(), "wb")) {
+-            std::fwrite(memory_.vram(), 1, dream::mem::DcMemory::kVramSize, f);
++            std::fwrite(memory_->vram(), 1, dream::mem::DcMemory::kVramSize, f);
+             std::fclose(f);
+         }
+         if (FILE* f = std::fopen((std::string(stem) + ".vram.regs").c_str(), "wb")) {
+-            std::fwrite(pvr_.reg_block(), 4, 0x2000 / 4, f);
++            std::fwrite(pvr_->reg_block(), 4, 0x2000 / 4, f);
+             std::fclose(f);
+         }
+         if (FILE* f = std::fopen((std::string(stem) + ".txt").c_str(), "w")) {
+@@ -954,7 +1043,7 @@ struct Live {
+     }
+ 
+     dream::render::PaletteFormat palette_format() const {
+-        return static_cast<dream::render::PaletteFormat>(pvr_.reg(0x108) & 3u);
++        return static_cast<dream::render::PaletteFormat>(pvr_->reg(0x108) & 3u);
+     }
+ 
+     static unsigned bytes_per_written_pixel(const dream::render::FramebufferInfo& info) {
+@@ -1030,8 +1119,8 @@ struct Live {
+     bool have_frame = false, from_renderer = false, reported_error = false;
+ 
+ private:
+-    dream::mem::DcMemory& memory_;
+-    const dream::pvr::Core& pvr_;
++    dream::mem::DcMemory* memory_;
++    const dream::pvr::Core* pvr_;
+     std::vector<std::uint32_t> targets_;  // every buffer the renderer has drawn into
+ };
+ #endif  // DREAM_WITH_RENDERER
+@@ -1437,6 +1526,8 @@ void usage(const char* argv0, std::FILE* out) {
+         "  --settings FILE        the system screen's choices (mode, teams, scale, filter, fps);\n"
+         "                         the default is settings.txt next to the bindings. F2 opens it.\n"
+         "  --vmu FILE             a 128 KB memory-card image; writes are saved back to it.\n"
++        "  --flash-persist        write the console flash back to the --flash file at the stop and\n"
++        "                         before a restart, so the test menu's SAVE&EXIT survives\n"
+         "  --flash FILE           a 128 KB console flash image; without it one is synthesised\n"
+         "                         Created, blank and formatted, if the path does not exist. A "
+         "file\n"
+@@ -1496,13 +1587,22 @@ void usage(const char* argv0, std::FILE* out) {
+         argv0);
+ }
+ 
+-int main(int argc, char** argv) {
++// Lo que sobrevive a un reinicio del juego: la ventana y su renderizador. Todo lo demas (sistema, dispositivos,
++// audio, disco) se crea de nuevo en cada sesion.
++struct SessionKeep {
++#ifdef DREAM_WITH_RENDERER
++    std::unique_ptr<Live> live;
++#endif
++};
++
++static int run_session(int argc, char** argv, SessionKeep& keep) {
+ #ifdef _WIN32
+     // Turn on the native crash reporter only when asked, so ordinary runs keep the exact default
+     // behaviour (no handler installed, nothing printed). See kofxi_crash_filter.
+     if (std::getenv("DREAM_CRASH_REPORT"))
+         ::SetUnhandledExceptionFilter(kofxi_crash_filter);
+ #endif
++    (void)keep;  // solo se usa en la build con ventana
+     unsigned launch_mode = 0;
+     unsigned launch_characters[6] = {0, 1, 2, 7, 6, 9};
+     bool mode_set = false, launch_menu = false;
+@@ -1529,6 +1629,9 @@ int main(int argc, char** argv) {
+     bool bindings_file_set = false;
+     std::string flash_dump;           // --dump-flash FILE: write the flash out at the stop, so a
+                                       // synthesised one can be compared against a reference.
++    bool flash_persist = std::getenv("KOFXI_FLASH_PERSIST") != nullptr;  // --flash-persist: write the
++                                      // flash back to the --flash file at the stop and before a restart
++    std::function<void()> save_flash;  // set once the system exists; writes the flash as asked above
+     std::string flash_image;          // --flash FILE: a 128 KB console flash image. The runtime
+                                       // synthesises one when this is absent, which is enough for
+                                       // some titles and not others: a title that reads the user's
+@@ -1656,6 +1759,8 @@ int main(int argc, char** argv) {
+             flash_image = argv[++i];
+         } else if (!std::strcmp(argv[i], "--dump-flash") && i + 1 < argc) {
+             flash_dump = argv[++i];
++        } else if (!std::strcmp(argv[i], "--flash-persist")) {
++            flash_persist = true;
+         } else if (!std::strcmp(argv[i], "--vmu") && i + 1 < argc)
+             vmu = argv[++i];
+         else if (!std::strcmp(argv[i], "--dump-ta-frame") && i + 1 < argc)
+@@ -1725,6 +1830,7 @@ int main(int argc, char** argv) {
+         settings_file = default_settings_path();
+     dream::render::SystemSettings boot_settings = load_settings(settings_file);
+     apply_cheats_from_settings(boot_settings);
++    g_master_volume = std::min(boot_settings.master_volume, 10u);
+     if (mode_set) boot_settings.mode = launch_mode;
+     else launch_mode = boot_settings.mode;
+     std::copy(boot_settings.characters, boot_settings.characters + 6, launch_characters);
+@@ -1916,6 +2022,22 @@ int main(int argc, char** argv) {
+     dream::holly::SysBlock sysblock(dmac, sys.holly, sys.memory, pvr);
+     sys.memory.map_p4(dream::sh4::Dmac::kBase, dream::sh4::Dmac::kEnd, &dmac);
+     sys.memory.map_mmio(dream::holly::SysBlock::kBase, dream::holly::SysBlock::kEnd, &sysblock);
++    // Guardar la flash: --dump-flash manda; si no, --flash-persist la devuelve al archivo cargado.
++    save_flash = [&] {
++        const std::string target = !flash_dump.empty() ? flash_dump : (flash_persist ? flash_image : std::string());
++        if (target.empty()) return;
++        std::ofstream o(target, std::ios::binary);
++        o.write(reinterpret_cast<const char*>(sys.memory.flash()), dream::hle::Flash::kSize);
++        std::fprintf(stderr, "kofxi flash: guardada en %s\n", target.c_str());
++    };
++    kofxi::set_before_restart(save_flash);
++    // El juego pide un reinicio del sistema escribiendo la clave en SB_SFRES (sale del test menu, BACKUP
++    // CLEAR...). Sin este gancho se ignoraba y la pantalla se quedaba colgada esperando.
++    sysblock.on_soft_reset = [&sys] {
++        std::fprintf(stderr, "kofxi: el juego pidio un reinicio del sistema (SB_SFRES); reiniciando\n");
++        if (!kofxi::restart_game(sys.spg.frames()))
++            std::fprintf(stderr, "kofxi: no se pudo reiniciar; el juego sigue en espera\n");
++    };
+     dream::holly::G2Dma g2(sys.sched, sys.holly, sys.memory);
+     kofxi_register_devices(sys);  // KOF XI: AW cartridge + G1 GD-DMA, mapped before the G1 stub
+     dream::mem::RegisterFile g1(0x005F7400u, 0x100 / 4), pvrdma(0x005F7C00u, 0x100 / 4),
+@@ -2046,8 +2168,22 @@ int main(int argc, char** argv) {
+     // --window: the renderer, the offscreen target and the window, hung off the same two hooks the
+     // headless run uses. Both hooks may already be taken (--dump-ta captures renders, the scripted
+     // presses run at vblank), so each is chained rather than replaced.
+-    std::unique_ptr<Live> live;
++    std::unique_ptr<Live>& live = keep.live;
++    struct LiveDetach {
++        std::unique_ptr<Live>& l;
++        ~LiveDetach() { if (l) l->detach(); }
++    } live_detach{live};
++    const bool reuse_window = window_mode && live != nullptr;
++    if (reuse_window) {
++        live->rebind(sys.memory, pvr);
++        live->settings_dirty = false;
++        live->system.close();  // el menu que pidio el reinicio no debe quedar abierto sobre el juego nuevo
++        launch_mode = live->settings.mode;
++        std::copy(live->settings.characters, live->settings.characters + 6, launch_characters);
++        std::printf("window: reiniciando el juego en la misma ventana\n");
++    }
+     if (window_mode) {
++      if (!reuse_window) {  // primera sesion: se crea la ventana; al reiniciar el juego se reutiliza
+         live = std::make_unique<Live>(sys.memory, pvr);
+         live->writeback = writeback;
+         live->show_fps = start_with_fps;
+@@ -2133,6 +2269,7 @@ int main(int argc, char** argv) {
+             launch_mode = live->settings.mode;
+             std::copy(live->settings.characters, live->settings.characters + 6, launch_characters);
+         }
++      }  // !reuse_window
+         std::printf("F1 (or a pad's select button) opens the controller bindings\n");
+         auto previous_render = std::move(pvr.on_render);
+         pvr.on_render = [&live, previous_render](const std::vector<std::uint32_t>& stream) {
+@@ -2258,8 +2395,12 @@ int main(int argc, char** argv) {
+             if (aica_profile)
+                 ++arm_pcs[aica.arm.next_pc()];
+ #ifdef DREAM_WITH_AUDIO
+-            if (want_audio)
+-                sink.push(l, r);
++            if (want_audio) {
++                // Volumen general del host (menu SYSTEM): curva cuadratica, 10 = sin cambio, 0 = mudo.
++                const int gain = g_host_muted ? 0 : static_cast<int>(g_master_volume * g_master_volume);
++                sink.push(static_cast<std::int16_t>(l * gain / 100),
++                          static_cast<std::int16_t>(r * gain / 100));
++            }
+ #endif
+             if (!wav.empty() && pcm.size() < 44100u * 2u * 600u) {  // cap at ten minutes
+                 pcm.push_back(l);
+@@ -2514,6 +2655,8 @@ int main(int argc, char** argv) {
+         }
+     } catch (const StopRun& s) {
+         stop = s.why;
++    } catch (const kofxi::RestartRequested&) {
++        stop = "game restart requested";
+     } catch (const std::exception& e) {
+         stop = "fault";
+         std::fprintf(stderr, "fault: %s (hooks at fault: %p, system: %p)\n", e.what(),
+@@ -2752,10 +2895,7 @@ int main(int argc, char** argv) {
+                 entries.c_str());
+         }
+     }
+-    if (!flash_dump.empty()) {
+-        std::ofstream o(flash_dump, std::ios::binary);
+-        o.write(reinterpret_cast<const char*>(sys.memory.flash()), dream::hle::Flash::kSize);
+-    }
++    if (save_flash) save_flash();
+     if (!dump.empty()) {  // --dump ADDR:LEN: hex dump of guest memory at stop
+         const auto colon = dump.find(':');
+         const std::uint32_t da =
+@@ -2803,3 +2943,17 @@ int main(int argc, char** argv) {
+     if (!kofxi_versus_error().empty()) rc = 2;
+     return rc;
+ }
++
++int main(int argc, char** argv) {
++    kofxi::remember_command_line(argc, argv);
++    SessionKeep keep;
++    int rc = 0;
++    // Cada vuelta es una maquina nueva (RAM, CPU, dispositivos y audio desde cero); la ventana se conserva.
++    for (;;) {
++        rc = run_session(argc, argv, keep);
++        if (!kofxi::take_restart_request()) break;
++        std::fflush(stdout);
++        std::fprintf(stderr, "kofxi: reiniciando el juego dentro del mismo proceso\n");
++    }
++    return rc;
++}

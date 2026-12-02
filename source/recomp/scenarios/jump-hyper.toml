@@ -1,0 +1,27 @@
+# Hyper hop: down 2F + up tocado 3F. Estado 4->8->17->23; altura 84, 24F.
+version = 1
+seed = 1
+duration_frames = 260
+boot_timeout_frames = 40000
+
+[p1]
+team = ["ash", "gato", "ryo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["terry", "kim", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 88
+frames = 2
+buttons = ["down"]
+
+[[actions]]
+player = 1
+at = 90
+frames = 3
+buttons = ["up"]

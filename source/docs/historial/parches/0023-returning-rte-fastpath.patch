@@ -1,0 +1,147 @@
+diff --git a/runtime/include/dream/runtime/sh4/abi.h b/runtime/include/dream/runtime/sh4/abi.h
+--- a/runtime/include/dream/runtime/sh4/abi.h
++++ b/runtime/include/dream/runtime/sh4/abi.h
+@@ -58,6 +58,10 @@
+ 
+ // Control transfers whose target is only known at run time.
+ void call_indirect(Ctx& c, ::dream::Memory& m, std::uint32_t target);
++// Actual JSR/BSR calls, unlike tail jumps, establish a native continuation. An RTE restoring
++// that exact PC, stack and GBR can return through it instead of abandoning the host stack.
++void call_guest_direct(Ctx& c, ::dream::Memory& m, std::uint32_t target, GuestFn translated);
++void call_guest_indirect(Ctx& c, ::dream::Memory& m, std::uint32_t target);
+ 
+ // Non-local returns (docs/emitter-design.md, "Non-local returns"). Emitted code calls
+ // nonlocal_return from an `rts` whose target is not its entry PR; it throws NonLocalReturn.
+@@ -81,7 +85,9 @@
+ // restored from SSR/SPC and emitted code continues through nonlocal_return(c.pc) (Katana's
+ // startup enters the first task this way). An RTE that closes the exception but resumes a
+ // different context (a task switch inside the handler) does not return: the runtime throws
+-// NonLocalReturn to SPC from inside.
++// NonLocalReturn to SPC from inside. Outside a delivered exception, restoring the active guest
++// call's continuation, stack and GBR also returns true; a different context still takes the
++// non-local transfer path.
+ bool rte(Ctx& c, ::dream::Memory& m);
+ 
+ // The full runtime plugs its scheduler and exception model in here (runtime/system.h). Without
+diff --git a/runtime/src/sh4/abi_bare.cpp b/runtime/src/sh4/abi_bare.cpp
+--- a/runtime/src/sh4/abi_bare.cpp
++++ b/runtime/src/sh4/abi_bare.cpp
+@@ -116,6 +116,56 @@
+         fn(c, m);
+     else
+         translated(c, m);
++}
++
++namespace {
++struct GuestCallFrame;
++thread_local GuestCallFrame* guest_call_frame = nullptr;
++struct GuestCallFrame {
++    GuestCallFrame* previous;
++    const Ctx* context;
++    std::uint32_t return_pc, stack, gbr;
++    bool resumed = false;
++    explicit GuestCallFrame(const Ctx& c) noexcept
++        : previous(guest_call_frame), context(&c), return_pc(c.pr), stack(c.r[15]), gbr(c.gbr) {
++        guest_call_frame = this;
++    }
++    ~GuestCallFrame() {
++        guest_call_frame = previous;
++        if (resumed && previous && previous->context == context) previous->resumed = true;
++    }
++    void finish(Ctx& c, ::dream::Memory& m) const {
++        if (!resumed) return;
++        // The exception path resumes each caller through its entry poll. Keep the same device
++        // timing and diagnostic PC when continuing through the original native frames instead.
++        c.pc = return_pc;
++        if (c.cycles >= c.next_event) deliver_irq(c, m);
++    }
++    GuestCallFrame(const GuestCallFrame&) = delete;
++    GuestCallFrame& operator=(const GuestCallFrame&) = delete;
++};
++
++bool returning_rte(const Ctx& c) noexcept {
++    // This switch makes same-binary performance and write-hash comparisons possible.
++    static const bool enabled = std::getenv("DREAM_DISABLE_RTE_RETURN_FASTPATH") == nullptr;
++    auto* frame = guest_call_frame;
++    if (!enabled || !frame || frame->context != &c || c.pc != frame->return_pc ||
++        c.r[15] != frame->stack || c.gbr != frame->gbr) return false;
++    frame->resumed = true;
++    return true;
++}
++}  // namespace
++
++void call_guest_direct(Ctx& c, ::dream::Memory& m, std::uint32_t target, GuestFn translated) {
++    GuestCallFrame frame(c);
++    call_direct(c, m, target, translated);
++    frame.finish(c, m);
++}
++
++void call_guest_indirect(Ctx& c, ::dream::Memory& m, std::uint32_t target) {
++    GuestCallFrame frame(c);
++    call_indirect(c, m, target);
++    frame.finish(c, m);
+ }
+ 
+ namespace {
+@@ -400,12 +434,12 @@
+     if (g_hooks) {
+         const bool unwind = g_hooks->in_exception_frame();
+         g_hooks->on_rte(c, m);
+-        return unwind;
++        return unwind || returning_rte(c);
+     }
+     // The bare harness delivers no exceptions, so an RTE can only be a jump.
+     write_sr(c, c.ssr);
+     c.pc = c.spc;
+-    return false;
++    return returning_rte(c);
+ }
+ 
+ void unimplemented(Ctx& c, std::uint32_t raw, std::uint32_t pc) {
+diff --git a/translator/src/emit/emit.cpp b/translator/src/emit/emit.cpp
+--- a/translator/src/emit/emit.cpp
++++ b/translator/src/emit/emit.cpp
+@@ -856,11 +856,13 @@
+         return a;
+     }
+ 
+-    std::string call_target_expr(std::uint32_t target) const {
++    std::string call_target_expr(std::uint32_t target, bool guest_call = false) const {
+         auto it = known_.find(normalise(target));
+         if (it != known_.end())
+-            return "call_direct(c, m, " + hexu(target) + ", &" + it->second + ");";
+-        return "call_indirect(c, m, " + hexu(target) + ");";
++            return std::string(guest_call ? "call_guest_direct(c, m, " : "call_direct(c, m, ") +
++                   hexu(target) + ", &" + it->second + ");";
++        return std::string(guest_call ? "call_guest_indirect(c, m, " : "call_indirect(c, m, ") +
++               hexu(target) + ");";
+     }
+ 
+     std::string irq_check_if_backedge(std::uint32_t target, std::uint32_t pc) const {
+@@ -948,7 +950,7 @@
+                 const std::uint32_t t = sh4::pcrel_target(ins, pc);
+                 out << "        c.pr = " << hexu(pc + 4) << ";\n";
+                 emit_slot();
+-                out << "        c.pc = " << hexu(pc) << "; " << call_target_expr(t) << "\n";
++                out << "        c.pc = " << hexu(pc) << "; " << call_target_expr(t, true) << "\n";
+                 break;
+             }
+             case Op::BSRF:
+@@ -962,7 +964,7 @@
+                 if (constant && known_.count(direct)) {
+                     out << "        c.pr = " << hexu(pc + 4) << ";\n";
+                     emit_slot();
+-                    out << "        c.pc = " << hexu(pc) << "; " << call_target_expr(direct)
++                    out << "        c.pc = " << hexu(pc) << "; " << call_target_expr(direct, true)
+                         << "\n";
+                     ++result_.direct_calls;
+                     break;
+@@ -974,7 +976,7 @@
+                     out << "        const std::uint32_t target = " << R(ins.m) << ";\n";
+                 out << "        c.pr = " << hexu(pc + 4) << ";\n";
+                 emit_slot();
+-                out << "        c.pc = " << hexu(pc) << "; call_indirect(c, m, target);\n";
++                out << "        c.pc = " << hexu(pc) << "; call_guest_indirect(c, m, target);\n";
+                 break;
+             }
+             case Op::BRAF:

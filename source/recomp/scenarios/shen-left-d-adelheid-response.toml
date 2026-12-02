@@ -1,0 +1,41 @@
+# Replay input 0x240 = left + Dreamcast Y (game D); identify action before classifying grab.
+version = 1
+seed = 1
+duration_frames = 240
+boot_timeout_frames = 12000
+
+[p1]
+team = ["shen-woo", "ash", "oswald"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["adelheid", "terry", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 10
+frames = 70
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 105
+frames = 8
+buttons = ["left", "hk"]
+
+[[captures]]
+at = 120
+label = "shen-left-d"
+
+[[captures]]
+at = 160
+label = "shen-left-d-late"
+
+[[actions]]
+player = 2
+at = 109
+frames = 3
+buttons = ["hp", "hk"]

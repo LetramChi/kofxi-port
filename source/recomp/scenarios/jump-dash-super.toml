@@ -1,0 +1,45 @@
+# Dash 6,6 y 9 sostenido durante el estado 30: sale super jump F (21), altura 181.
+version = 1
+seed = 1
+duration_frames = 240
+boot_timeout_frames = 40000
+
+[p1]
+team = ["ash", "gato", "ryo"]
+order = "ABC"
+leader = 1
+
+[p2]
+team = ["terry", "kim", "ryo"]
+order = "ABC"
+leader = 1
+
+[[actions]]
+player = 1
+at = 84
+frames = 2
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 87
+frames = 3
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 90
+frames = 10
+buttons = ["right"]
+
+[[actions]]
+player = 1
+at = 100
+frames = 40
+buttons = ["right", "up"]
+
+[[actions]]
+player = 1
+at = 140
+frames = 20
+buttons = ["right"]
