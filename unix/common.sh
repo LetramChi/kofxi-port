@@ -4,12 +4,11 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD="$ROOT/build/unix"
-SOURCE_ZIP="$ROOT/sources/kofxi-port-source.zip"
-PORT_PATCH="$ROOT/unix/port.patch"
+SRC="$ROOT/source"
 BINARY="$ROOT/kofxi_boot"
 OS="$(uname -s)"
 # kofxi_boot.exe del kit para el que se hizo este port. En red, este build presenta la huella de ese
-# archivo: solo vale si las fuentes de sources/ son las que generaron ese ejecutable.
+# archivo: solo vale si las fuentes de source/ son las que generaron ese ejecutable.
 WINDOWS_EXE_SHA256="d377e3b736ae944445cde7bd777b0c1a33bdaa338be5ec874a3fa3e2ca9037d8"
 
 say() { printf '%s\n' "$*"; }
@@ -33,17 +32,6 @@ find_python() {
     return 1
 }
 
-find_gnu_patch() {
-    local p
-    for p in gpatch patch; do
-        if command -v "$p" >/dev/null 2>&1 && "$p" --version 2>/dev/null | grep -q 'GNU patch'; then
-            command -v "$p"
-            return 0
-        fi
-    done
-    return 1
-}
-
 # Comprueba lo necesario para compilar. En macOS ofrece instalarlo con Homebrew.
 check_dependencies() {
     if [ "$OS" = Darwin ]; then
@@ -51,7 +39,7 @@ check_dependencies() {
             die "Faltan las herramientas de Xcode. Ejecuta: xcode-select --install"
         command -v brew >/dev/null 2>&1 || die "Falta Homebrew (https://brew.sh)."
         local missing="" f
-        for f in cmake ninja sdl3 vulkan-headers vulkan-loader molten-vk shaderc gpatch; do
+        for f in cmake ninja sdl3 vulkan-headers vulkan-loader molten-vk shaderc; do
             brew list --versions "$f" >/dev/null 2>&1 || missing="$missing $f"
         done
         find_python >/dev/null || missing="$missing python"
@@ -71,13 +59,12 @@ check_dependencies() {
             command -v "$t" >/dev/null 2>&1 || missing="$missing $t"
         done
         command -v clang++ >/dev/null 2>&1 || command -v g++ >/dev/null 2>&1 || missing="$missing compilador-C++20"
-        find_gnu_patch >/dev/null || missing="$missing GNU-patch"
         find_python >/dev/null || missing="$missing python>=3.11"
         if [ -n "$missing" ]; then
             say "Faltan:$missing" >&2
-            say "Ubuntu/Debian recientes: sudo apt install build-essential clang cmake ninja-build patch python3 libsdl3-dev libvulkan-dev glslc" >&2
+            say "Ubuntu/Debian recientes: sudo apt install build-essential clang cmake ninja-build python3 libsdl3-dev libvulkan-dev glslc" >&2
             say "Arch: sudo pacman -S base-devel clang cmake ninja python sdl3 vulkan-headers vulkan-icd-loader shaderc" >&2
-            say "Fedora: sudo dnf install clang cmake ninja-build patch python3 SDL3-devel vulkan-loader-devel vulkan-headers glslc" >&2
+            say "Fedora: sudo dnf install clang cmake ninja-build python3 SDL3-devel vulkan-loader-devel vulkan-headers glslc" >&2
             exit 1
         fi
     fi
@@ -116,37 +103,24 @@ prepare_data() {
     fi
 }
 
-# Cambia cuando cambian las fuentes o el parche del port.
-build_stamp() { sha256_of "$SOURCE_ZIP" "$PORT_PATCH" | awk '{print $1}'; }
-
+# Hace falta compilar si falta el ejecutable o si algún archivo de source/ es más nuevo que él.
 build_needed() {
-    [ ! -x "$BINARY" ] || [ ! -f "$BUILD/stamp" ] || [ "$(cat "$BUILD/stamp")" != "$(build_stamp)" ]
+    [ ! -x "$BINARY" ] ||
+        [ -n "$(find "$SRC/engine" "$SRC/recomp" "$SRC/third_party" -type f -newer "$BINARY" -print -quit 2>/dev/null)" ]
 }
 
 build_game() {
     data_ready || die "Primero prepara los datos: ./preparar.sh /ruta/a/kofxi.zip"
     check_dependencies
-    local python patch_exe stamp src jobs
+    local python jobs
     python="$(find_python)"
-    patch_exe="$(find_gnu_patch)" || die "Hace falta GNU patch."
-    stamp="$(build_stamp)"
-    src="$BUILD/src/kofxi-port"
-    if [ ! -f "$BUILD/src/.stamp" ] || [ "$(cat "$BUILD/src/.stamp")" != "$stamp" ]; then
-        say "Extrayendo las fuentes..."
-        rm -rf "$BUILD/src" "$BUILD/cmake"
-        mkdir -p "$BUILD/src"
-        "$python" -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
-            "$SOURCE_ZIP" "$BUILD/src"
-        "$patch_exe" -d "$src" -p1 -s -i "$PORT_PATCH" || die "No se pudo aplicar unix/port.patch."
-        printf '%s' "$stamp" > "$BUILD/src/.stamp"
-    fi
-    mkdir -p "$src/recomp/games/kofxi/extracted"
-    cmp -s "$ROOT/config/extracted/kofxi_payload.bin" "$src/recomp/games/kofxi/extracted/kofxi_payload.bin" ||
-        cp "$ROOT/config/extracted/kofxi_payload.bin" "$src/recomp/games/kofxi/extracted/kofxi_payload.bin"
+    mkdir -p "$BUILD" "$SRC/recomp/games/kofxi/extracted"
+    cmp -s "$ROOT/config/extracted/kofxi_payload.bin" "$SRC/recomp/games/kofxi/extracted/kofxi_payload.bin" ||
+        cp "$ROOT/config/extracted/kofxi_payload.bin" "$SRC/recomp/games/kofxi/extracted/kofxi_payload.bin"
 
     local -a options
     options=(-DCMAKE_BUILD_TYPE=Release -DDREAM_RENDERER=ON -DDREAM_DEV_INTERPRETER=ON
-             -DDREAM_BUILD_TESTS=OFF -DDREAM_WERROR=OFF "-DPATCH_EXE=$patch_exe"
+             -DDREAM_BUILD_TESTS=OFF -DDREAM_WERROR=OFF
              "-DPython3_EXECUTABLE=$python")
     if [ "$OS" = Darwin ]; then
         options+=("-DCMAKE_PREFIX_PATH=$(brew --prefix)")
@@ -158,7 +132,7 @@ build_game() {
         jobs="$(nproc)"
     fi
     say "Configurando..."
-    cmake -S "$src/recomp" -B "$BUILD/cmake" -G Ninja "${options[@]}" > "$BUILD/configure.log" 2>&1 ||
+    cmake -S "$SRC/recomp" -B "$BUILD/cmake" -G Ninja "${options[@]}" > "$BUILD/configure.log" 2>&1 ||
         { tail -30 "$BUILD/configure.log"; die "Falló la configuración (ver $BUILD/configure.log)."; }
     # Sin estas dos líneas CMake construiría un programa sin ventana o sin sonido.
     grep -q 'Vulkan backend enabled' "$BUILD/configure.log" &&
@@ -167,7 +141,7 @@ build_game() {
     say "Compilando (la primera vez tarda varios minutos)..."
     cmake --build "$BUILD/cmake" --target kofxi_boot --parallel "$jobs" || die "Falló la compilación."
     cp "$BUILD/cmake/games/kofxi/kofxi_boot" "$BINARY"
-    printf '%s' "$stamp" > "$BUILD/stamp"
+    touch "$BINARY"
     say "Listo: $BINARY"
 }
 

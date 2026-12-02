@@ -3,13 +3,17 @@
 #include "portable_profile.h"
 #include "../devices/kofxi_net_lobby.h"
 #include "../devices/kofxi_prepare.h"
-#include "kofxi_default_toml.h"
 
+#ifdef _WIN32
+#include "kofxi_default_toml.h"
 #define NOMINMAX
 #include <windows.h>
 #include <commdlg.h>
 #include <fcntl.h>
 #include <io.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 #include <algorithm>
 #include <chrono>
 #include <cctype>
@@ -20,6 +24,7 @@
 namespace kofxi::desktop {
 namespace fs = std::filesystem;
 namespace {
+#ifdef _WIN32
 fs::path kit_root() {
     std::vector<wchar_t> path(512);
     for (;;) {
@@ -184,6 +189,30 @@ bool first_time_preparation(std::vector<std::string>& args) {
     log.clear();
     }
 }
+void put_env(const char* key, const char* value) { _putenv_s(key, value); }
+#else
+// macOS y Linux: la carpeta del juego es la del ejecutable, o la que diga KOFXI_ROOT.
+fs::path kit_root() {
+    if (const char* root = std::getenv("KOFXI_ROOT"); root && *root) return fs::path(root);
+#ifdef __APPLE__
+    std::uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::string path(size, '\0');
+    if (_NSGetExecutablePath(path.data(), &size) != 0) return {};
+#else
+    const std::string path = "/proc/self/exe";
+#endif
+    std::error_code ec;
+    const auto full = fs::canonical(path.c_str(), ec);
+    return ec ? fs::path{} : full.parent_path();
+}
+// La salida ya va a la terminal (o a donde la redirija quien lanza el juego).
+void configure_console(bool, bool) {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::setvbuf(stderr, nullptr, _IONBF, 0);
+}
+void put_env(const char* key, const char* value) { ::setenv(key, value, 1); }
+#endif
 } // namespace
 
 bool prepare_windows_launch(std::vector<std::string>& args) {
@@ -211,6 +240,7 @@ bool prepare_windows_launch(std::vector<std::string>& args) {
     std::erase(args, "--console");
     std::erase(args, "--no-console");
     if (!portable) return true;
+#ifdef _WIN32
     if (!fs::is_regular_file("config/kofxi.toml")) {
         // Solo son ajustes: si se borro, se vuelve a crear con los valores de fabrica (fase 10.5).
         std::error_code ec;
@@ -230,10 +260,31 @@ bool prepare_windows_launch(std::vector<std::string>& args) {
         std::fprintf(stderr, "config/kofxi.toml no estaba: creado con los valores de fabrica\n");
     }
     if (kofxi_prepare_needed(fs::current_path()) && !first_time_preparation(args)) return false;
+#else
+    // macOS y Linux: los datos los prepara ./preparar.sh; config/kofxi.toml viene en el kit.
+    for (const char* file : {"config/kofxi.toml", "data/prepared.flag"}) {
+        if (!fs::is_regular_file(file)) {
+            std::fprintf(stderr, "Falta %s. Prepara los datos con ./preparar.sh <kofxi.zip>.\n", file);
+            return false;
+        }
+    }
+#endif
     fs::create_directories("saves");
-    if (!std::getenv("KOFXI_DECRYPTED_DIR")) _putenv_s("KOFXI_DECRYPTED_DIR", "data");
-    if (!std::getenv("KOFXI_SAVE_DIR")) _putenv_s("KOFXI_SAVE_DIR", "saves");
-    if (!std::getenv("KOFXI_C_FUNCS")) _putenv_s("KOFXI_C_FUNCS", "none");
+    if (!std::getenv("KOFXI_DECRYPTED_DIR")) put_env("KOFXI_DECRYPTED_DIR", "data");
+    if (!std::getenv("KOFXI_SAVE_DIR")) put_env("KOFXI_SAVE_DIR", "saves");
+    if (!std::getenv("KOFXI_C_FUNCS")) put_env("KOFXI_C_FUNCS", "none");
+#ifndef _WIN32
+    // Contra un rival en Windows la sala presenta la huella de su kofxi_boot.exe (ver
+    // kofxi_net_lobby.cpp); la copia va junto a este ejecutable.
+    if (!std::getenv("KOFXI_NET_PEER_EXE") && fs::is_regular_file("kofxi_boot.exe"))
+        put_env("KOFXI_NET_PEER_EXE", "kofxi_boot.exe");
+#ifdef __APPLE__
+    // SDL no busca en /opt/homebrew/lib el cargador de Vulkan.
+    if (!std::getenv("SDL_VULKAN_LIBRARY"))
+        for (const char* lib : {"/opt/homebrew/lib/libvulkan.1.dylib", "/usr/local/lib/libvulkan.1.dylib"})
+            if (fs::exists(lib)) { put_env("SDL_VULKAN_LIBRARY", lib); break; }
+#endif
+#endif
     const auto add = [&](const char* key,const char* value) {
         if (!has(key)) { args.emplace_back(key); args.emplace_back(value); }
     };
@@ -268,14 +319,14 @@ bool prepare_windows_launch(std::vector<std::string>& args) {
             std::fflush(stderr);
             return false;
         }
-        _putenv_s("KOFXI_SAVE_DIR", "saves_red");
+        put_env("KOFXI_SAVE_DIR", "saves_red");
         drop_flash(false);
         if (fs::is_regular_file("saves_red/console.bin")) add("--flash", "saves_red/console.bin");
         net_session = true;
     } else if (const char* dir = std::getenv("KOFXI_NET_SESSION"); dir && *dir) {
         // Relanzado desde el menu NETPLAY: la sala ya corrio en el proceso anterior y dejo las
         // partidas guardadas de la sesion en esa carpeta.
-        _putenv_s("KOFXI_SAVE_DIR", dir);
+        put_env("KOFXI_SAVE_DIR", dir);
         const std::string flash = std::string(dir) + "/console.bin";
         drop_flash(false);
         if (fs::is_regular_file(flash)) add("--flash", flash.c_str());

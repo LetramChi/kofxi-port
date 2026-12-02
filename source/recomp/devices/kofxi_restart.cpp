@@ -15,7 +15,14 @@
 #include <windows.h>
 #include <process.h>
 #else
+#include <fcntl.h>
 #include <unistd.h>
+#endif
+#ifndef _WIN32
+#include <filesystem>
+#endif
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
 #endif
 
 namespace kofxi {
@@ -44,6 +51,20 @@ void remember_command_line(int argc, char** argv) {
     g_command.clear();
     for (int i = 0; i < argc; ++i)
         if (argv[i]) g_command.emplace_back(argv[i]);
+#ifndef _WIN32
+    // El arranque cambia de carpeta: argv[0] relativo dejaria de servir para relanzar.
+#ifdef __APPLE__
+    std::uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::string path(size, '\0');
+    if (_NSGetExecutablePath(path.data(), &size) != 0) return;
+#else
+    const std::string path = "/proc/self/exe";
+#endif
+    std::error_code ec;
+    const auto full = std::filesystem::canonical(path.c_str(), ec);
+    if (!ec && !g_command.empty()) g_command.front() = full.string();
+#endif
 }
 
 const std::vector<std::string>& restart_command() { return g_command; }
@@ -140,6 +161,10 @@ bool restart_process() {
     std::vector<char*> argv;
     for (auto& arg : g_command) argv.push_back(arg.data());
     argv.push_back(nullptr);
+    // exec conserva los descriptores abiertos: el puerto UDP de la sesion quedaria ocupado en el
+    // proceso nuevo y no se podria volver a jugar en red. Se cierran todos al ejecutar.
+    for (int fd = 3, last = static_cast<int>(::sysconf(_SC_OPEN_MAX)); fd < last && fd < 4096; ++fd)
+        ::fcntl(fd, F_SETFD, FD_CLOEXEC);
     execvp(g_command.front().c_str(), argv.data());
 #endif
     std::perror("kofxi restart");

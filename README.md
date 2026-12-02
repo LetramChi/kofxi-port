@@ -134,7 +134,7 @@ To bring your Flycast unlocks, put **kofxi.zip.nvmem** and **kofxi.zip.nvmem2** 
 
 ## macOS and Linux
 
-The Windows files stay as they are. On macOS and Linux the same kit builds a native `kofxi_boot` from `sources/` on your machine, because the build translates the program from your own ROM. Tested on macOS 26 (Apple M2 Pro). **The Linux path has not been compiled or tested yet.**
+The Windows files stay as they are. On macOS and Linux the same kit builds a native `kofxi_boot` from `source/` on your machine, because the build translates the program from your own ROM. Tested on macOS 26 (Apple M2 Pro). **The Linux path has not been compiled or tested yet.**
 
 ~~~sh
 ./jugar.sh /path/to/kofxi.zip   # first run: prepares the data, builds (a few minutes) and plays
@@ -152,11 +152,11 @@ On macOS you can also double-click **KOF_XI.command**. Without a path, and with 
 | `diagnostics/repetir_sesion.ps1` | `./diagnostics/repetir_sesion.sh <file.inputs>` |
 | (shipped already built) | `./compilar.sh [--limpio]` |
 
-**Requirements.** macOS: Xcode command line tools and [Homebrew](https://brew.sh); the scripts offer to install the missing packages (`cmake ninja sdl3 vulkan-headers vulkan-loader molten-vk shaderc gpatch python`). Linux: a C++20 compiler (clang preferred), CMake 3.24+, Ninja, GNU patch, Python 3.11+, SDL3, the Vulkan loader and headers, and `glslc`.
+**Requirements.** macOS: Xcode command line tools and [Homebrew](https://brew.sh); the scripts offer to install the missing packages (`cmake ninja sdl3 vulkan-headers vulkan-loader molten-vk shaderc python`). Linux: a C++20 compiler (clang preferred), CMake 3.24+, Ninja, Python 3.11+, SDL3, the Vulkan loader and headers, and `glslc`.
 
 On a Mac keyboard the function keys may need **Fn** (for example **Fn + F2**); macOS also uses F11 for the desktop, so use **Option + Enter** for fullscreen.
 
-The port changes are in **unix/port.patch**, applied to a copy of the sources under **build/unix**.
+The macOS/Linux port lives directly in **source/** (guarded with `#ifdef _WIN32`/`__APPLE__`, mainly in `source/recomp/windows_ui/portable_win.cpp` and `source/recomp/devices/`). The build output goes under **build/unix**.
 
 ### Netplay between a Mac or Linux PC and Windows
 

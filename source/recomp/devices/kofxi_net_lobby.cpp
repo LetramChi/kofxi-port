@@ -37,11 +37,16 @@ static void close_sock(sock_t s) { closesocket(s); }
 static constexpr sock_t kBad = INVALID_SOCKET;
 #else
 #include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 using sock_t = int;
 static void close_sock(sock_t s) { close(s); }
 static constexpr sock_t kBad = -1;
@@ -157,10 +162,26 @@ fs::path own_exe() {
     wchar_t buf[MAX_PATH * 2];
     const DWORD n = GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(std::size(buf)));
     return fs::path(std::wstring(buf, n));
+#elif defined(__APPLE__)
+    std::uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::string buf(size, '\0');
+    if (_NSGetExecutablePath(buf.data(), &size) != 0) return {};
+    return fs::path(buf.c_str());
 #else
     std::error_code ec;
     return fs::read_symlink("/proc/self/exe", ec);
 #endif
+}
+
+// La huella del ejecutable que se presenta al otro lado. Un build de otra plataforma (macOS) nunca
+// puede ser byte a byte igual al kofxi_boot.exe del rival: KOFXI_NET_PEER_EXE apunta a una copia de
+// ESE ejecutable y se presenta su huella. Es una declaracion de compatibilidad (mismas fuentes y
+// parches), no una prueba: la sincronia la vigila la comparacion de memoria cada 120 cuadros.
+fs::path fingerprint_exe() {
+    const char* peer = std::getenv("KOFXI_NET_PEER_EXE");
+    if (peer && *peer) return fs::path(peer);
+    return own_exe();
 }
 
 std::uint64_t data_hash() {
@@ -950,6 +971,23 @@ std::string kofxi_net_local_ips() {
     WSADATA wsa;
     WSAStartup(MAKEWORD(2, 2), &wsa);
 #endif
+#ifndef _WIN32
+    // En macOS el nombre del equipo no siempre resuelve a sus direcciones: se leen las interfaces.
+    // Incluye las de una VPN (Tailscale, ZeroTier...), que es la direccion util para jugar lejos.
+    ifaddrs* list = nullptr;
+    if (getifaddrs(&list) == 0) {
+        for (auto* a = list; a; a = a->ifa_next) {
+            if (!a->ifa_addr || a->ifa_addr->sa_family != AF_INET || !(a->ifa_flags & IFF_UP)) continue;
+            char ip[64] = {};
+            inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(a->ifa_addr)->sin_addr, ip, sizeof ip);
+            const std::string t = ip;
+            if (t.rfind("127.", 0) == 0 || t.rfind("169.254.", 0) == 0) continue;
+            out += (out.empty() ? "" : " ") + t;
+        }
+        freeifaddrs(list);
+    }
+    return out.empty() ? "SEE IFCONFIG" : out;
+#else
     char host[256] = {};
     if (gethostname(host, sizeof host) == 0) {
         addrinfo hints{}, *res = nullptr;
@@ -967,6 +1005,7 @@ std::string kofxi_net_local_ips() {
         }
     }
     return out.empty() ? "SEE IPCONFIG" : out;
+#endif
 }
 
 bool kofxi_net_lobby_wanted() {
@@ -986,7 +1025,13 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
     error_ui("");
     say("CHECKING THE GAME FILES...", "calculando la huella del ejecutable y de los datos...");
     std::uint64_t exe_h = 0xCBF29CE484222325ull;
-    if (!hash_file(own_exe(), exe_h)) exe_h = 0;
+    const fs::path exe_path = fingerprint_exe();
+    if (!hash_file(exe_path, exe_h)) {
+        error = "no se pudo leer el ejecutable para la huella: " + exe_path.string();
+        return false;
+    }
+    if (const char* peer = std::getenv("KOFXI_NET_PEER_EXE"); peer && *peer)
+        say("build de otra plataforma: se presenta la huella de %s (compatibilidad declarada)", peer);
     const std::uint64_t data_h = data_hash();
     say("", "ejecutable %016llx, datos %016llx (%.1f s)", (unsigned long long)exe_h, (unsigned long long)data_h,
         secs_since(t0));

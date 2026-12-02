@@ -824,7 +824,7 @@ add_test(NAME kofxi.devices COMMAND kofxi_devices_tests)
 target_compile_definitions(dream_runtime PUBLIC DREAM_SCHEDULER_DEADLINE_CACHE=1)
 
 if(TARGET dream::render_vk)
-  if(WIN32 OR KOFXI_TEST_WINDOWS_UI)
+  if(WIN32 OR UNIX OR KOFXI_TEST_WINDOWS_UI)
     add_subdirectory(windows_ui)
   endif()
   add_executable(kofxi_render_capture tools/render_capture.cpp)
