@@ -66,6 +66,10 @@ target_include_directories(kofxi_devices PRIVATE ../decomp/kofxi/include ../deco
 target_link_libraries(kofxi_devices PUBLIC dream::runtime gekkonet)
 # Preparacion sin Python (fase 10.5): el descompresor de miniz, que ya viene con libchdr.
 target_link_libraries(kofxi_devices PRIVATE miniz)
+if(NOT WIN32)
+  find_package(CURL REQUIRED)
+  target_link_libraries(kofxi_devices PRIVATE CURL::libcurl)
+endif()
 target_include_directories(kofxi_devices PRIVATE ${DREAM_ROOT_SUB}/third_party/libchdr/deps/miniz-3.1.2)
 # Repeticiones (fase 11): copia propia de miniz con compresor y nombres prefijados.
 target_include_directories(kofxi_devices PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz_kofxi)

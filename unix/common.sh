@@ -58,13 +58,14 @@ check_dependencies() {
         for t in cmake ninja glslc; do
             command -v "$t" >/dev/null 2>&1 || missing="$missing $t"
         done
+        command -v curl-config >/dev/null 2>&1 || [ -f /usr/include/curl/curl.h ] || missing="$missing libcurl-dev"
         command -v clang++ >/dev/null 2>&1 || command -v g++ >/dev/null 2>&1 || missing="$missing compilador-C++20"
         find_python >/dev/null || missing="$missing python>=3.11"
         if [ -n "$missing" ]; then
             say "Faltan:$missing" >&2
-            say "Ubuntu/Debian recientes: sudo apt install build-essential clang cmake ninja-build python3 libsdl3-dev libvulkan-dev glslc" >&2
-            say "Arch: sudo pacman -S base-devel clang cmake ninja python sdl3 vulkan-headers vulkan-icd-loader shaderc" >&2
-            say "Fedora: sudo dnf install clang cmake ninja-build python3 SDL3-devel vulkan-loader-devel vulkan-headers glslc" >&2
+            say "Ubuntu/Debian recientes: sudo apt install build-essential clang cmake ninja-build python3 libsdl3-dev libvulkan-dev glslc libcurl4-openssl-dev" >&2
+            say "Arch: sudo pacman -S base-devel clang cmake ninja python sdl3 vulkan-headers vulkan-icd-loader shaderc curl" >&2
+            say "Fedora: sudo dnf install clang cmake ninja-build python3 SDL3-devel vulkan-loader-devel vulkan-headers glslc libcurl-devel" >&2
             exit 1
         fi
     fi
