@@ -1,8 +1,10 @@
 # Plan: latencia virtual para netplay (offline 0 cuadros, online "se pierden" los ocultos)
 
-> **Estado:** plan, no se ha implementado ni medido nada de lo de abajo. Las cifras citadas salen del
-> README, de `tests/RESULTS.md` y de un `startup.log` de una Mac M2 Pro del 2026-12-01. Todo lo demás
-> son hipótesis y está marcado como tal.
+> **Estado (2026-12-01):** Fase A medida solo en parte (costo por componente) y H2 probada en un escenario
+> limitado. Resultados y límites en `tests/RESULTS-latencia-virtual.md`. Las cifras citadas salen del
+> README, de `tests/RESULTS.md` y de `startup.log` de una Mac M2 Pro. Lo demás son hipótesis y está
+> marcado como tal. Pendiente principal: repetir lo medido con repeticiones de **dos jugadores humanos**
+> (sección 11).
 >
 > Relacionado: `plan-input-lag-dreamcast.md` (otro tema: lag del port de Dreamcast frente a Atomiswave).
 > Aquí se habla del port nativo de Atomiswave.
@@ -146,7 +148,81 @@ Decidir al final de cada fase, por escrito, en la tabla de la sección 9.
 | C | | | | |
 | D | | | | |
 
-## 10. Primer paso propuesto
+## 10. Avance hasta ahora
 
-Fase A, medida de costo por componente (AICA, PVR/TA, CPU) en la M2 Pro. Es lo que cierra H1, la
-hipótesis de la que depende todo el resto.
+| Qué | Resultado | Dónde |
+|---|---|---|
+| H1: costo por componente (M2 Pro, modo attract) | el AICA es ~44% del trabajo de un cuadro; el juego traducido ~17% | `tests/RESULTS-latencia-virtual.md` |
+| H2: cuadros adelantados con sonido liviano | 0 diferencias en CPU, RAM y VRAM en ~6280 ráfagas, niveles 1 y 2, k = 1 a 4 | idem |
+| Ahorro de tiempo del modo liviano | ~20–25% por ráfaga (indicativo, ruidoso; el ARM7 sigue corriendo) | idem |
+| Costo fijo de guardar y cargar estado | ~1.2 ms por ráfaga, copia toda la RAM y VRAM; no depende de k | idem |
+| Hallazgo sin explicar | 8 bytes de RAM difieren entre dos ejecuciones idénticas con ventana (`0x8c38c510`, `0x8c38db78`) | idem |
+
+**Qué cambió respecto al plan original**
+
+- H2 sale a favor, pero solo con entradas del jugador 1 contra la CPU: **no hay dos humanos**.
+- El costo fijo de guardar y cargar estado (~1.2 ms) no estaba en el plan y pesa tanto como un cuadro
+  especulativo. Se añade como línea de trabajo (C6, sección 11).
+- El código de estudio vive en `kofxi_idle.cpp`, solo con variables de entorno: `KOFXI_RA_LITE` (1 sin
+  DSP, 2 sin DSP ni mezcla), `KOFXI_RA_DUAL=1` (cada ráfaga dos veces y comparar), `KOFXI_RA_N` (k, máx 4),
+  `KOFXI_RA_HASH` (huella por ráfaga). No cambia el juego normal. Los niveles livianos aún **no** están
+  conectados al run-ahead normal ni a netplay.
+
+## 11. Estudio con repeticiones de dos jugadores (propuesto, pendiente)
+
+**Por qué:** el efecto del run-ahead y de la predicción solo se ve con entradas de ambos lados, y esos dos
+jugadores pueden estar offline u online. Mi prueba de H2 usó solo el jugador 1 con un guion de botones.
+Las repeticiones reales permiten medir sin juntar a dos personas cada vez.
+
+**Qué ya existe:** el juego guarda cada pelea sola en `replays/` (`.kxr`), offline y en red, con el estado
+inicial y los botones de ambos lados (README, "Replays"). `--verificar-replays` y `tests/replay_sim`
+las reproducen.
+
+**Qué hace falta**
+
+1. **Recoger repeticiones.** Pablo y el dueño del repo juegan varias partidas y copian los `.kxr` a una
+   carpeta compartida. Sirven solo las de tipo **VS** y **NET** (dos humanos); las de **CPU** no.
+   Idealmente de varios pings y de ambas plataformas.
+2. **Modo de estudio para reproducirlas con run-ahead.** Hoy el run-ahead se apaga al reproducir una
+   repetición (`!kofxi_replay_playing()` en `runahead_step`). Para el estudio se saltaría esa condición
+   con una variable de entorno, sin tocar el juego normal.
+3. **Registrar la red de cada sesión** (ping, jitter, retraso D, rollbacks por minuto, ventana) junto a la
+   repetición, por ejemplo en `startup.log`. Una repetición guarda las entradas ya confirmadas, no cuándo
+   llegaron; sin esto no se puede evaluar rollback real.
+
+**Qué se mediría con ellas**
+
+| Hipótesis | Medida sobre las repeticiones |
+|---|---|
+| H2 (otra vez) | modo doble (`KOFXI_RA_DUAL=1`) sobre las entradas de dos humanos: ¿siguen en 0 las diferencias? |
+| H8 (predictor) | porcentaje de cuadros donde "repetir el último input" falla, y cuántos rollbacks daría para cada D y cada ventana, comparado con un predictor mejor |
+| H5 (rollback más k) | costo por cuadro con la ventana de rollback más k, usando las entradas reales |
+| C6 | tiempo de guardar y cargar estado antes y después de seguir solo las páginas que cambian |
+
+**Riesgos del estudio**
+
+- Pocas repeticiones o de un solo estilo de juego sesgan las cifras; conviene un mínimo acordado (por
+  ejemplo 20 peleas, de al menos dos pares de jugadores).
+- Las repeticiones contienen los nombres de los jugadores; conviene acordarlo con ellos antes de
+  compartirlas.
+- Una repetición guarda lo confirmado: los casos de "el rival hizo algo distinto de lo predicho" salen
+  de recalcular la predicción, no de lo que vivieron los jugadores.
+
+**Nuevo prototipo C6 (costo fijo de estado):** el guardado copia ~6656 páginas por cuadro aunque casi
+todas no cambian. Seguir solo las páginas modificadas podría bajar el ~1.2 ms fijo por ráfaga. Se mide
+primero (cuántas páginas cambian de verdad por cuadro) antes de escribir nada.
+
+## 12. Pendientes para el dueño del repo
+
+| # | Pendiente | Decisión |
+|---|---|---|
+| 1 | Aprobar o ajustar los criterios numéricos de la sección 7 (13 ms, 20% de rollbacks) | |
+| 2 | Coordinar con Pablo la recogida de repeticiones VS y NET (sección 11) | |
+| 3 | Decidir si el estudio con repeticiones va antes de conectar el modo liviano al run-ahead normal | |
+| 4 | Investigar los 8 bytes de RAM no deterministas entre ejecuciones con ventana | |
+| 5 | Decidir si C6 (estado incremental) se hace aunque H8 no se cumpla | |
+
+## 13. Primer paso propuesto
+
+H1 y H2 ya tienen primera respuesta (sección 10). El siguiente paso es la sección 11: recoger
+repeticiones VS y NET de dos humanos y repetir H2 y H8 sobre ellas.
