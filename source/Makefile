@@ -559,7 +559,7 @@ update-test:
 	  printf 'licencia' > kit/KOFXI_9.9.2_Windows_x64/licenses/nueva.txt && printf 'x' > kit/KOFXI_9.9.2_Windows_x64/saves/console.bin && \
 	  rm -f kit.zip && cd kit && zip -qr ../kit.zip KOFXI_9.9.2_Windows_x64
 	cc -O2 -w -Iengine/third_party/libchdr/deps/miniz-3.1.2 -c engine/third_party/libchdr/deps/miniz-3.1.2/miniz.c -o build/update-test/miniz.o
-	c++ -std=c++20 -O1 -Irecomp/devices -Iengine/third_party/libchdr/deps/miniz-3.1.2 recomp/tests/test_update.cpp recomp/devices/kofxi_update.cpp recomp/devices/kofxi_prepare.cpp recomp/devices/kofxi_http.cpp build/update-test/miniz.o -o build/update-test/test
+	c++ -std=c++20 -O1 -Irecomp/devices -Iengine/third_party/libchdr/deps/miniz-3.1.2 recomp/tests/test_update.cpp recomp/devices/kofxi_update.cpp recomp/devices/kofxi_prepare.cpp recomp/devices/kofxi_http.cpp build/update-test/miniz.o -o build/update-test/test $(if $(findstring Windows,$(OS)),,-lcurl)
 	cd build/update-test && ./test kit.zip $$(sha256sum kit.zip | cut -d' ' -f1)
 .PHONY: update-test
 

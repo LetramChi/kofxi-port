@@ -124,9 +124,7 @@ void kofxi_attach_input(dream::System& sys, dream::maple::Bus& maple,
 #ifdef KOFXI_WINDOWS_UI
 #include "player_display.h"
 #include "portable_profile.h"
-#ifdef _WIN32
 #include "portable_win.h"
-#endif
 #endif
 #endif
 
@@ -3295,7 +3293,7 @@ void usage(const char* argv0, std::FILE* out) {
     std::fprintf(
         out,
         "usage: %s [--config GAME.toml] [options]\n"
-#if defined(_WIN32) && defined(KOFXI_WINDOWS_UI)
+#if defined(KOFXI_WINDOWS_UI)
         "  No arguments: play using config/kofxi.toml next to the portable kit.\n"
         "  --console | --no-console   show or hide the game console for this run\n"
 #endif
@@ -5018,7 +5016,7 @@ int main(int argc, char** argv) {
     // le agregue --config/--flash/...: asi el proceso nuevo pasa por el mismo arranque que uno abierto
     // a mano (y la sesion en red elige sus partidas guardadas), en vez de heredar las del anterior.
     kofxi::remember_command_line(argc, argv);
-#if defined(_WIN32) && defined(KOFXI_WINDOWS_UI)
+#if defined(KOFXI_WINDOWS_UI)
     std::vector<std::string> launch_args(argv, argv + argc);
     try {
         if (!kofxi::desktop::prepare_windows_launch(launch_args)) return 2;

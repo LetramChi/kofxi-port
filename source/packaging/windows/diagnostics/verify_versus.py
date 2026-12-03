@@ -18,7 +18,7 @@ def main():
     cli.add_argument('--con-golpes', action='store_true', help='Añadir entradas de ataque de Gai y verificar el daño a Adelheid')
     opciones = cli.parse_args()
     if not (RAIZ / 'data' / 'prepared.flag').is_file():
-        cli.error('Abre kofxi_boot.exe una vez para preparar el juego.')
+        cli.error('Abre kofxi_boot.exe una vez (Windows) o ejecuta ./preparar.sh (macOS/Linux) para preparar el juego.')
     perfil = RAIZ / 'saves'
     requeridos = ('console.bin', 'aw_bios_flash.bin')
     if any(not (perfil / n).is_file() for n in requeridos):
@@ -38,7 +38,7 @@ def main():
     for nombre in ('KOFXI_CHEATS', 'KOFXI_CHEATS_FILE'):
         entorno.pop(nombre, None)
     modo = ['--no-audio'] if opciones.sin_ventana else ['--window']
-    cmd = [str(RAIZ / 'kofxi_boot.exe'), '--config', str(RAIZ / 'config' / 'kofxi.toml'),
+    cmd = [str(RAIZ / ('kofxi_boot.exe' if os.name == 'nt' else 'kofxi_boot')), '--config', str(RAIZ / 'config' / 'kofxi.toml'),
            '--rtc-seed', '1', '--max-frames', '12242', '--flash', str(copias / 'console.bin'),
            '--settings', str(copias / 'isolated.settings'), '--bindings', str(copias / 'isolated.bindings'),
            '--report', str(salida / 'report.log'), *modo]

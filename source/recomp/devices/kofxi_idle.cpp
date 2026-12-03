@@ -35,6 +35,7 @@
 #include <cstring>
 #include <chrono>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -906,13 +907,53 @@ struct RunAhead {
     double base_sum = 0, base_max = 0;  // cuadros sin run-ahead (referencia)
     std::uint64_t base_n = 0, base_over = 0;
     double t0 = 0, burst_us = 0, burst_max_us = 0;
+    // Estudio H2 (docs/plans/plan-latencia-virtual-netplay.md): cuadros adelantados con el sonido
+    // en modo liviano. KOFXI_RA_LITE=1 apaga el DSP de efectos; =2 ademas los canales avanzan sin
+    // calcular la muestra. KOFXI_RA_HASH=archivo anota la huella (CPU, RAM y VRAM, sin la memoria
+    // de sonido) del ultimo cuadro adelantado de cada rafaga, para comparar liviano contra completo.
+    unsigned lite = 0;
+    bool env_read = false;
+    std::FILE* hash = nullptr;
+    KofxiInputSnap input_before;  // solo en el estudio: el guion --press no debe filtrarse de la rafaga
+    // KOFXI_RA_DUAL=1: cada rafaga se hace dos veces desde el mismo estado (primero con el nivel de
+    // KOFXI_RA_LITE, despues completa) y se comparan CPU, RAM y VRAM en memoria. Con LITE=0 es el
+    // control: mide el ruido entre dos pasadas iguales.
+    bool dual = false;
+    unsigned pass = 0;
+    std::vector<unsigned char> ram_a, vram_a, aram_a;
+    unsigned force_n = 0;
+    std::uint64_t d_aram_bad = 0, d_aram_bytes = 0, lite_set = 0;
+    Ctx ctx_a{};
+    std::uint64_t d_bursts = 0, d_ctx_bad = 0, d_ram_bad = 0, d_vram_bad = 0, d_ram_bytes = 0, d_vram_bytes = 0;
+    std::map<std::uint32_t, std::uint64_t> d_ram_hist, d_vram_hist;  // por bloque de 16 bytes
 } RA;
 
-bool runahead_step() {
+void ra_burst_hash(Ctx& c);  // despues de state_hash
+
+void ra_lite_apply(bool on) {
+    if (RA.lite == 0) return;
+    if (on) ++RA.lite_set;
+    dream::aica::g_mixer_skip_dsp = on;
+    dream::aica::g_mixer_quiet = on && RA.lite >= 2;
+}
+
+bool runahead_step(Ctx& c) {
+    if (!RA.env_read) {
+        RA.env_read = true;
+        if (const char* v = std::getenv("KOFXI_RA_LITE"); v && *v) RA.lite = static_cast<unsigned>(std::min(std::atoi(v), 2));
+        if (const char* h = std::getenv("KOFXI_RA_HASH"); h && *h) {
+            RA.hash = std::fopen(h, "w");
+            if (RA.hash) std::fprintf(RA.hash, "# cuadro_real cuadros_adelantados huella\n");
+        }
+        if (const char* d = std::getenv("KOFXI_RA_DUAL"); d && *d == '1') RA.dual = true;
+        if (const char* n = std::getenv("KOFXI_RA_N"); n && *n) RA.force_n = static_cast<unsigned>(std::clamp(std::atoi(n), 0, 4));
+        if (RA.lite) std::fprintf(stderr, "kofxi run-ahead: sonido liviano nivel %u en los cuadros adelantados (estudio)\n", RA.lite);
+    }
     if (RA.skip_once) {  // re-entrada tras volver al estado real: sigue el cuadro real
         RA.skip_once = false;
         return true;
     }
+    if (RA.force_n) RA.want = RA.force_n;
     const bool ctx_ok = RA.want > 0 && !kofxi_net_on() && !B.on && !L.on && S.sys && !kofxi_versus_active() &&
                         !kofxi_replay_playing();  // fase 11: la repeticion va sin run-ahead
     if (!ctx_ok) {
@@ -944,7 +985,10 @@ bool runahead_step() {
         }
         RA.phase = 1;
         RA.k = 0;
+        RA.pass = 0;
         RA.resim = true;
+        if (RA.hash || RA.dual) RA.input_before = kofxi_input_capture();
+        ra_lite_apply(true);
         RA.t0 = now_us();
         RA.render = RA.n == 1;  // el adelantado 1 se dibuja si es el ultimo
         RA.present_next = RA.n == 1;
@@ -959,6 +1003,49 @@ bool runahead_step() {
         RA.present_next = next == RA.n;
         return true;
     }
+    if (RA.dual) {
+        auto& mem = S.sys->memory;
+        Ctx cc;
+        std::memcpy(static_cast<void*>(&cc), &c, sizeof(Ctx));
+        cc.pc = 0;
+        cc.next_event = 0;
+        if (RA.pass == 0) {  // termino la primera pasada (nivel pedido): se guarda y se repite completa
+            RA.ram_a.assign(mem.ram(), mem.ram() + dream::mem::DcMemory::kRamSize);
+            RA.vram_a.assign(mem.vram(), mem.vram() + dream::mem::DcMemory::kVramSize);
+            RA.aram_a.assign(mem.aram(), mem.aram() + dream::mem::DcMemory::kAramSize);
+            RA.ctx_a = cc;
+            ra_lite_apply(false);
+            kofxi_input_apply(RA.input_before);
+            if (kofxi_ring_load(*S.sys, 0)) {
+                RA.pass = 1;
+                RA.k = 0;
+                RA.skip_once = true;
+                RA.render = RA.n == 1;
+                RA.present_next = RA.n == 1;
+                kofxi_state_resume(*S.sys, kFramePointEntry);
+            }
+        }
+        if (RA.pass == 1) {  // segunda pasada terminada: comparar
+        ++RA.d_bursts;
+        if (std::memcmp(static_cast<const void*>(&RA.ctx_a), static_cast<const void*>(&cc), sizeof(Ctx)) != 0) ++RA.d_ctx_bad;
+        auto cmp = [](const unsigned char* a, const unsigned char* b, std::size_t n, std::uint64_t& bad,
+                      std::uint64_t& bytes, std::map<std::uint32_t, std::uint64_t>& hist) {
+            bool any = false;
+            for (std::size_t i = 0; i < n; i += 16) {
+                const std::size_t m = std::min<std::size_t>(16, n - i);
+                if (std::memcmp(a + i, b + i, m) == 0) continue;
+                any = true;
+                for (std::size_t j = 0; j < m; ++j) bytes += a[i + j] != b[i + j];
+                ++hist[static_cast<std::uint32_t>(i)];
+            }
+            if (any) ++bad;
+        };
+        cmp(RA.ram_a.data(), mem.ram(), RA.ram_a.size(), RA.d_ram_bad, RA.d_ram_bytes, RA.d_ram_hist);
+        cmp(RA.vram_a.data(), mem.vram(), RA.vram_a.size(), RA.d_vram_bad, RA.d_vram_bytes, RA.d_vram_hist);
+        std::map<std::uint32_t, std::uint64_t> aram_h;
+        cmp(RA.aram_a.data(), mem.aram(), RA.aram_a.size(), RA.d_aram_bad, RA.d_aram_bytes, aram_h);
+        }
+    }
     const double dt = now_us() - RA.t0;
     ++RA.bursts;
     RA.burst_us += dt;
@@ -967,6 +1054,9 @@ bool runahead_step() {
     RA.resim = false;
     RA.render = false;  // el cuadro real no se dibuja (lo que se ve sale de la rafaga)
     RA.present_next = false;
+    ra_lite_apply(false);
+    if (RA.hash) ra_burst_hash(c);
+    if (RA.hash || RA.dual) kofxi_input_apply(RA.input_before);
     if (!kofxi_ring_load(*S.sys, 0)) {
         ++RA.failed;
         return false;
@@ -975,7 +1065,29 @@ bool runahead_step() {
     kofxi_state_resume(*S.sys, kFramePointEntry);
 }
 
+void ra_dual_report() {
+    if (!RA.dual || !RA.d_bursts) return;
+    std::fprintf(stderr,
+                 "kofxi run-ahead DUAL (liviano %u contra completo): %llu rafagas; distintas: CPU %llu, RAM %llu (%llu bytes), "
+                 "VRAM %llu (%llu bytes)\n",
+                 RA.lite, (unsigned long long)RA.d_bursts, (unsigned long long)RA.d_ctx_bad, (unsigned long long)RA.d_ram_bad,
+                 (unsigned long long)RA.d_ram_bytes, (unsigned long long)RA.d_vram_bad, (unsigned long long)RA.d_vram_bytes);
+    std::fprintf(stderr, "  (control positivo) memoria de sonido distinta en %llu rafagas (%llu bytes); modo liviano aplicado %llu veces; cuadros adelantados por rafaga %u\n",
+                 (unsigned long long)RA.d_aram_bad, (unsigned long long)RA.d_aram_bytes, (unsigned long long)RA.lite_set, RA.n);
+    auto top = [](const char* name, const std::map<std::uint32_t, std::uint64_t>& h) {
+        std::vector<std::pair<std::uint64_t, std::uint32_t>> v;
+        for (auto& kv : h) v.push_back({kv.second, kv.first});
+        std::sort(v.rbegin(), v.rend());
+        for (std::size_t i = 0; i < v.size() && i < 40; ++i)
+            std::fprintf(stderr, "  %s +0x%06x: %llu rafagas\n", name, v[i].second, (unsigned long long)v[i].first);
+        std::fprintf(stderr, "  %s: %zu bloques de 16 bytes distintos en total\n", name, h.size());
+    };
+    top("RAM", RA.d_ram_hist);
+    top("VRAM", RA.d_vram_hist);
+}
+
 void runahead_report() {
+    ra_dual_report();
     if (RA.base_n)
         std::fprintf(stderr, "kofxi trabajo por cuadro sin run-ahead: prom %.1f ms, max %.1f ms, sobre 16 ms %llu de %llu\n",
                      RA.base_sum / RA.base_n, RA.base_max, (unsigned long long)RA.base_over,
@@ -1109,6 +1221,26 @@ HashPair state_hash(Ctx& c, bool want_both) {
     return {(no_ring && ring) ? h_ring : h_full, h_ring};
 }
 
+void ra_burst_hash(Ctx& c) {
+    auto& mem = S.sys->memory;
+    Ctx copy;
+    std::memcpy(static_cast<void*>(&copy), &c, sizeof(Ctx));
+    copy.pc = 0;
+    copy.next_event = 0;
+    const std::uint64_t seed = 0xCBF29CE484222325ull;
+    const std::uint64_t hc = mix(seed, reinterpret_cast<const unsigned char*>(&copy), sizeof(Ctx));
+    const std::uint64_t hr = mix(seed, mem.ram(), dream::mem::DcMemory::kRamSize);
+    const std::uint64_t hv = mix(seed, mem.vram(), dream::mem::DcMemory::kVramSize);
+    if (const char* d = std::getenv("KOFXI_RA_DUMP"); d && *d && RA.real == 5) {
+        if (FILE* f = std::fopen(d, "wb")) {
+            std::fwrite(mem.ram(), 1, dream::mem::DcMemory::kRamSize, f);
+            std::fclose(f);
+        }
+    }
+    std::fprintf(RA.hash, "%llu %u ctx=%016llx ram=%016llx vram=%016llx\n", (unsigned long long)RA.real, RA.k,
+                 (unsigned long long)hc, (unsigned long long)hr, (unsigned long long)hv);
+}
+
 void frame_hash(Ctx& c) {
     if (!S.hash_out || !S.sys) return;
     const std::uint64_t call = S.frame_calls++;
@@ -1183,7 +1315,7 @@ void kofxi_frame_point(Ctx& c, dream::Memory&) {
     // ni en la re-entrada tras volver al estado real). Puede cargar un estado y no volver.
     if (!B.on && !L.on && !RA.skip_once && !RA.resim && S.sys) kofxi_replay_frame_point(*S.sys);
     if (!B.on && lagtest_step()) return;
-    if (!B.on && runahead_step()) return;
+    if (!B.on && runahead_step(c)) return;
     if (B.on) {
         if (rollback_pre(c)) return;  // re-simulacion: fuera de la huella
         frame_hash(c);

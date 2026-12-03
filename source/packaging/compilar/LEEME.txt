@@ -1,0 +1,10 @@
+KOF XI - kit para compilar en tu PC (Windows x64)
+
+1. Extrae el ZIP en una carpeta de ruta corta, por ejemplo C:\kofxi
+2. Copia tu kofxi.zip dentro de la carpeta roms
+3. Doble clic en Preparar.cmd y espera (varios minutos la primera vez)
+4. Abre kofxi_boot.exe
+
+En red, los dos PCs deben usar el kit del mismo release y la misma ROM.
+No uses UPDATE GAME en el menu F2: reemplazaria tu version por la oficial.
+Para actualizar: extrae el release nuevo encima y vuelve a ejecutar Preparar.cmd

@@ -14,6 +14,9 @@ if(WIN32)
        CONTENT "#pragma once\n// Generado desde packaging/windows/config/kofxi.toml\nstatic const char kKofxiDefaultToml[] = R\"KOFXITOML(@KOFXI_DEFAULT_TOML@)KOFXITOML\";\n"
        @ONLY)
 endif()
+if(UNIX AND TARGET kofxi_boot)
+  target_sources(kofxi_boot PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/portable_win.cpp")
+endif()
 if(WIN32 AND TARGET kofxi_boot)
   target_sources(kofxi_boot PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/portable_win.cpp"
