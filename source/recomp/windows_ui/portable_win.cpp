@@ -274,10 +274,6 @@ bool prepare_windows_launch(std::vector<std::string>& args) {
     if (!std::getenv("KOFXI_SAVE_DIR")) put_env("KOFXI_SAVE_DIR", "saves");
     if (!std::getenv("KOFXI_C_FUNCS")) put_env("KOFXI_C_FUNCS", "none");
 #ifndef _WIN32
-    // Contra un rival en Windows la sala presenta la huella de su kofxi_boot.exe (ver
-    // kofxi_net_lobby.cpp); la copia va junto a este ejecutable.
-    if (!std::getenv("KOFXI_NET_PEER_EXE") && fs::is_regular_file("kofxi_boot.exe"))
-        put_env("KOFXI_NET_PEER_EXE", "kofxi_boot.exe");
 #ifdef __APPLE__
     // SDL no busca en /opt/homebrew/lib el cargador de Vulkan.
     if (!std::getenv("SDL_VULKAN_LIBRARY"))

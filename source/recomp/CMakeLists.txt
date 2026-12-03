@@ -799,6 +799,14 @@ if(DREAM_DEV_INTERPRETER AND TARGET kofxi_boot)
 endif()
 # Version del juego (fase 10.5): portada del menu F2, aviso de version nueva y propiedades del EXE.
 set(KOFXI_VERSION "9.9.1" CACHE STRING "Version de KOF XI que muestra el juego")
+# Version de compatibilidad en red (version + huella de las fuentes); se recalcula en cada compilacion.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_custom_target(kofxi_compat_id
+  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake_compat_id.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/.." "${CMAKE_CURRENT_BINARY_DIR}/compat/kofxi_compat_id.h" "${KOFXI_VERSION}"
+  BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/compat/kofxi_compat_id.h" VERBATIM)
+add_dependencies(kofxi_devices kofxi_compat_id)
+target_include_directories(kofxi_devices PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/compat")
 if(TARGET kofxi_boot)
   target_link_libraries(kofxi_boot PRIVATE kofxi_devices)
   target_compile_definitions(kofxi_boot PRIVATE KOFXI_VERSION="${KOFXI_VERSION}")
@@ -914,3 +922,8 @@ if(NOT TARGET kofxi_boot)
   endif()
   dream_target_defaults(kofxi_boot_check)
 endif()
+
+# Preparador de la ROM por consola, para el kit que compila en el PC del jugador.
+add_executable(kofxi_preparar tools/kofxi_preparar.cpp)
+target_include_directories(kofxi_preparar PRIVATE devices)
+target_link_libraries(kofxi_preparar PRIVATE kofxi_devices)

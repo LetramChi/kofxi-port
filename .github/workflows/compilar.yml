@@ -1,6 +1,6 @@
 # Compilacion y pruebas automaticas en cada cambio que se sube (y a mano desde la pestaña Actions).
-# No usa datos del juego: el codigo traducido de KOF XI sale de la ROM de cada uno y nunca se sube,
-# asi que aqui se compila todo lo demas y el EXE del juego se sigue armando a mano.
+# El job "kit" publica un pre-release con las fuentes y las herramientas; el EXE del juego se compila
+# en el PC de cada jugador con su ROM (Preparar.cmd).
 name: Compilar
 
 on:
@@ -60,17 +60,40 @@ jobs:
           key: kofxi-tc-llvm-mingw-20250826-sdl3-3.2.30-vk-1.3.275
       - name: Compilar para Windows
         run: bash scripts/ci/windows-cross.sh
-      - name: Juntar lo compilado
+
+  kit:
+    name: Windows · kit para compilar y release
+    if: github.event_name != 'pull_request'
+    runs-on: windows-2022
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vulkan SDK (glslc)
+        shell: pwsh
         run: |
-          mkdir -p dist
-          find build/windows-ci -type f \( -name '*.exe' -o -name '*.dll' \) -not -path '*/CMakeFiles/*' -exec cp {} dist/ \;
-          cp ~/kofxi-tc/SDL3-*/x86_64-w64-mingw32/bin/SDL3.dll dist/
-          cp ~/kofxi-tc/llvm-mingw-*/x86_64-w64-mingw32/bin/{libc++,libunwind}.dll dist/
-          ls -l dist
-      - name: Publicar para descargar
-        uses: actions/upload-artifact@v4
-        with:
-          name: kofxi-windows-herramientas-${{ github.sha }}
-          path: source/dist/
-          if-no-files-found: error
-          retention-days: 30
+          curl.exe -fsSL --retry 3 -o vulkan.exe https://sdk.lunarg.com/sdk/download/1.3.296.0/windows/VulkanSDK-1.3.296.0-Installer.exe
+          Start-Process -Wait .\vulkan.exe -ArgumentList '--root C:\VulkanSDK --accept-licenses --default-answer --confirm-command install'
+          "VULKAN_SDK=C:\VulkanSDK" >> $env:GITHUB_ENV
+      - name: Armar el kit
+        shell: bash
+        run: source/scripts/ci/empaquetar-kit.sh
+      - name: Probar el kit solo con sus herramientas
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse dist\kit C:\k
+          powershell -NoProfile -ExecutionPolicy Bypass -File C:\k\Preparar.ps1 -SoloComprobar
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Publicar el pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(cat dist/kit/VERSION.txt)
+          zip="KOFXI-kit-$version.zip"
+          (cd dist/kit && 7z a -tzip "../$zip" . >/dev/null)
+          # Pre-release y nunca "latest": el actualizador del juego oficial no debe verlo.
+          gh release create "kit-${GITHUB_RUN_NUMBER}" "dist/$zip" --prerelease --latest=false \
+            --target "$GITHUB_SHA" --title "Kit para compilar $version" \
+            --notes "Extrae, copia tu kofxi.zip en roms y abre Preparar.cmd. Sin datos del juego."

@@ -7,9 +7,6 @@ BUILD="$ROOT/build/unix"
 SRC="$ROOT/source"
 BINARY="$ROOT/kofxi_boot"
 OS="$(uname -s)"
-# kofxi_boot.exe del kit para el que se hizo este port. En red, este build presenta la huella de ese
-# archivo: solo vale si las fuentes de source/ son las que generaron ese ejecutable.
-WINDOWS_EXE_SHA256="d377e3b736ae944445cde7bd777b0c1a33bdaa338be5ec874a3fa3e2ca9037d8"
 
 say() { printf '%s\n' "$*"; }
 warn() { printf 'AVISO: %s\n' "$*" >&2; }
@@ -144,10 +141,4 @@ build_game() {
     cp "$BUILD/cmake/games/kofxi/kofxi_boot" "$BINARY"
     touch "$BINARY"
     say "Listo: $BINARY"
-}
-
-# true si kofxi_boot.exe es el del kit para el que se hizo el port.
-windows_exe_matches() {
-    [ -f "$ROOT/kofxi_boot.exe" ] &&
-        [ "$(sha256_of "$ROOT/kofxi_boot.exe" | awk '{print $1}')" = "$WINDOWS_EXE_SHA256" ]
 }

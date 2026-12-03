@@ -58,7 +58,7 @@ When a newer version is published, **F2** shows **UPDATE GAME** (TO V9.x) on the
 
 ## Netplay (LAN and internet, beta)
 
-Two PCs can play a versus match with rollback netcode ([GekkoNet](https://github.com/HeatXD/GekkoNet)), on the same home network or over the internet with a match code, without a VPN and without opening ports. Both PCs need **the same version**: the same `kofxi_boot.exe` and the same game data prepared from the same ROM. If either differs, the connection is refused with a message. Internet play has been tested between a home connection and a phone hotspot.
+Two PCs can play a versus match with rollback netcode ([GekkoNet](https://github.com/HeatXD/GekkoNet)), on the same home network or over the internet with a match code, without a VPN and without opening ports. Both PCs need **the same version**: the same compatibility version and the same game data prepared from the same ROM. If either differs, the connection is refused with a message. Internet play has been tested between a home connection and a phone hotspot.
 
 **Before you play.** Map your controls on each PC in **F2 → Controllers** as **player 1** (**Quick Remap** is the fastest way) and close the screen to save them, or use the quick remap in **Test Controller** (below). In netplay every player uses the player 1 controls of their own PC, even the one who appears as player 2. Controls are not sent to the other PC.
 
@@ -67,7 +67,7 @@ Two PCs can play a versus match with rollback netcode ([GekkoNet](https://github
 **Connecting from the menu.**
 
 1. On the host PC: **F2 → Netplay**, set **Mode** to **HOST (PLAYER 1)** and choose **WAIT FOR PLAYER 2**.
-2. On the other PC: **F2 → Netplay**, set **Mode** to **JOIN (PLAYER 2)**. The page searches the local network and lists the games waiting there with the host's name and IP: choose one and press Enter. The IP is always shown because two players may use the same name. A game marked **OTHER VERSION** has a different EXE or game data and cannot be joined.
+2. On the other PC: **F2 → Netplay**, set **Mode** to **JOIN (PLAYER 2)**. The page searches the local network and lists the games waiting there with the host's name and IP: choose one and press Enter. The IP is always shown because two players may use the same name. A game marked **OTHER VERSION** has a different compatibility version or game data and cannot be joined.
 3. If no game is listed, type the host's IP in **Host IP / Code** and choose **CONNECT**. To find it, run `ipconfig` in PowerShell on the host and look for the IPv4 address (for example `192.168.1.20`). On the keyboard, type the digits and dots, or press **Ctrl+V** to paste a copied IP. On a gamepad, press the bottom button on Host IP / Code, change each character with Up/Down, move with Left/Right and press the bottom button again to finish. The last hosts you connected to appear under **RECENT**, with their name and IP.
 4. The host sends its save memories to the guest and both games restart in netplay mode at the versus character select. The host is player 1 and the guest is player 2.
 
@@ -145,7 +145,7 @@ On macOS you can also double-click **KOF_XI.command**. Without a path, and with 
 
 | Windows | macOS / Linux |
 |---|---|
-| `Prepare_KOF_XI.cmd` | `./preparar.sh [kofxi.zip]` |
+| open `kofxi_boot.exe` (it prepares the data) | `./preparar.sh [kofxi.zip]` |
 | `kofxi_boot.exe` | `./jugar.sh` |
 | `jugar_red.ps1 -Anfitrion` | `./jugar_red.sh --anfitrion` |
 | `jugar_red.ps1 -Invitado <IP>` | `./jugar_red.sh --invitado <IP>` |
@@ -160,7 +160,7 @@ The macOS/Linux port lives directly in **source/** (guarded with `#ifdef _WIN32`
 
 ### Netplay between a Mac or Linux PC and Windows
 
-The other side uses this same kit version on Windows, unchanged, with data prepared from the same ROM. A macOS or Linux build can never be byte-identical to `kofxi_boot.exe`, so in the connection check it presents the fingerprint of the **kofxi_boot.exe** in the kit folder. That declares compatibility; it does not prove it. The memory comparison every 120 frames still reports **DESYNC DETECTED** if the two games drift apart. The scripts refuse netplay if that EXE is not the one this port was made for.
+Both sides need a build with the same **compatibility version** (version number plus a fingerprint of the sources, for example `9.9.1+1a2b3c4d`, computed at build time) and data prepared from the same ROM. Windows, macOS and Linux builds of the same sources match. The official release EXE does not have this and cannot join these builds. A matching version does not prove sync: the memory comparison every 120 frames still reports **DESYNC DETECTED** if the two games drift apart.
 
 What was checked: the macOS build replayed a 3,276-frame session recorded on Windows x64 with an earlier build and matched its RAM, VRAM, CPU and sound memory hashes at all 7 checkpoints; two macOS instances played with simulated latency without differences. **A live session against a Windows PC is still pending.** The F2 → Netplay menu has not been tried on macOS; use the script first.
 
@@ -178,6 +178,10 @@ Both sides should raise the input delay, and the host chooses the rollback limit
 ~~~powershell
 powershell -ExecutionPolicy Bypass -File .\jugar_red.ps1 -Invitado 100.64.0.10 -Retraso 3   # Windows joins
 ~~~
+
+### Windows kit that builds on your PC
+
+Every push publishes a **pre-release** named `kit-N` with `KOFXI-kit-<version>.zip`: sources, all build tools and the ROM preparer, with no game data. Extract it to a short path, put your `kofxi.zip` in `roms`, open `Preparar.cmd` and then `kofxi_boot.exe`. Both netplay PCs need the same compatibility version and ROM.
 
 ## Which files to keep
 

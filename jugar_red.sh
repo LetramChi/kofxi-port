@@ -31,8 +31,6 @@ done
 
 data_ready || prepare_data
 if build_needed; then build_game; fi
-windows_exe_matches ||
-    die "kofxi_boot.exe falta o no es el del kit de este port (SHA-256 $WINDOWS_EXE_SHA256)."
 
 cd "$ROOT"
 out="logs/red"
