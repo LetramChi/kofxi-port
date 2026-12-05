@@ -54,7 +54,7 @@ TEST_CASE("the screen is modal while it waits") {
     m.adjust(1, 2);
     m.apply_capture(Binding{BindSource::Key, "Space", 1}, false);
     CHECK(m.bindings().keyboard[PadControl::B].text() == "key:Space");
-    CHECK(m.bindings().keyboard[PadControl::A].text() == "key:Z");  // nothing else moved
+    CHECK(m.bindings().keyboard[PadControl::A].text() == "key:A");  // nothing else moved
 }
 
 TEST_CASE("a cancelled capture changes nothing") {
@@ -63,7 +63,7 @@ TEST_CASE("a cancelled capture changes nothing") {
     m.activate();
     m.apply_capture(Binding{}, true);
     CHECK_FALSE(m.awaiting());
-    CHECK(m.bindings().keyboard[PadControl::B].text() == "key:X");
+    CHECK(m.bindings().keyboard[PadControl::B].text() == "key:S");
     CHECK_FALSE(m.dirty());
 }
 
@@ -72,8 +72,8 @@ TEST_CASE("one input cannot drive two controls") {
     InputMenu m = opened();
     go_to(m, PadControl::B);
     m.activate();
-    m.apply_capture(Binding{BindSource::Key, "Z", 1}, false);  // Z is A's default
-    CHECK(m.bindings().keyboard[PadControl::B].text() == "key:Z");
+    m.apply_capture(Binding{BindSource::Key, "A", 1}, false);  // A is A's default
+    CHECK(m.bindings().keyboard[PadControl::B].text() == "key:A");
     CHECK_FALSE(m.bindings().keyboard[PadControl::A].bound());  // and visibly so
 }
 
@@ -113,7 +113,7 @@ TEST_CASE("editing follows the selected device") {
     m.activate();
     m.apply_capture(Binding{BindSource::Button, "back", 1}, false);
     CHECK(m.bindings().gamepad[PadControl::A].text() == "button:back");
-    CHECK(m.bindings().keyboard[PadControl::A].text() == "key:Z");  // the keyboard is untouched
+    CHECK(m.bindings().keyboard[PadControl::A].text() == "key:A");  // the keyboard is untouched
 }
 
 TEST_CASE("reset restores one device, not both") {
@@ -129,8 +129,8 @@ TEST_CASE("reset restores one device, not both") {
             m.back();
         m.move(1);
     }
-    CHECK(m.bindings().keyboard[PadControl::B].text() == "key:X");
-    CHECK(m.bindings().gamepad[PadControl::A].text() == "button:a");
+    CHECK(m.bindings().keyboard[PadControl::B].text() == "key:S");
+    CHECK(m.bindings().gamepad[PadControl::A].text() == "button:x");
 }
 
 TEST_CASE("drawing clips and does not care about tiny frames") {

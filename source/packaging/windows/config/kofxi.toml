@@ -38,9 +38,9 @@ trigger_ramp = 1
 version = 1
 
 [teclado_p1]
-a = 'key:Z'
-b = 'key:X'
-c = 'key:C'
+a = 'key:A'
+b = 'key:S'
+c = 'key:D'
 coin = 'key:5'
 dpad_down = 'key:Down'
 dpad_left = 'key:Left'
@@ -49,12 +49,12 @@ dpad_up = 'key:Up'
 service = ''
 start = 'key:Return'
 test = ''
-x = 'key:A'
-y = 'key:S'
+x = 'key:Z'
+y = 'key:X'
 
 [mando_p1]
 a = 'button:x'
-b = 'button:a'
+b = 'button:y'
 c = 'button:rightshoulder'
 coin = 'button:back'
 dpad_down = 'button:dpdown'
@@ -64,7 +64,7 @@ dpad_up = 'button:dpup'
 service = ''
 start = 'button:start'
 test = ''
-x = 'button:y'
+x = 'button:a'
 y = 'button:b'
 
 [teclado_p2]
@@ -83,8 +83,8 @@ x = 'key:N'
 y = 'key:M'
 
 [mando_p2]
-a = 'button:a'
-b = 'button:b'
+a = 'button:x'
+b = 'button:y'
 c = 'button:rightshoulder'
 coin = 'button:leftshoulder'
 dpad_down = 'button:dpdown'
@@ -94,8 +94,8 @@ dpad_up = 'button:dpup'
 service = ''
 start = 'button:start'
 test = ''
-x = 'button:x'
-y = 'button:y'
+x = 'button:a'
+y = 'button:b'
 
 # El ejecutable usa estos datos para cargar el juego.
 [game]

@@ -142,11 +142,11 @@ std::string Binding::label() const {
 Bindings Bindings::defaults() {
     Bindings k;
     auto key = [](const char* name) { return Binding{BindSource::Key, name, 1}; };
-    // The keyboard table the launcher has always had, so a first run with no file behaves exactly
-    // as before this existed.
-    k.keyboard[PadControl::A] = key("Z");
-    k.keyboard[PadControl::B] = key("X");
-    k.keyboard[PadControl::C] = key("C");
+    // KOF XI (9.11): disposicion oficial del arcade en dos filas, A C E arriba y B D abajo
+    // (A LP, C HP, E; B LK, D HK). Teclado: A S D arriba y Z X abajo; mando: X Y RB arriba y A B abajo.
+    k.keyboard[PadControl::A] = key("A");
+    k.keyboard[PadControl::B] = key("S");
+    k.keyboard[PadControl::C] = key("D");
     k.keyboard[PadControl::Coin] = key("5");
 #ifndef KOFXI_WINDOWS_UI
     k.keyboard[PadControl::Service] = key("F2");
@@ -155,8 +155,8 @@ Bindings Bindings::defaults() {
     // KOF XI (9.9.1): TEST y SERVICE de la placa quedan sin asignar de fabrica (un toque sin querer
     // en plena pelea abria el menu de la placa y reiniciaba el juego). Se asignan en Controllers, y
     // F2 > System > BOARD TEST entra sin tecla.
-    k.keyboard[PadControl::X] = key("A");
-    k.keyboard[PadControl::Y] = key("S");
+    k.keyboard[PadControl::X] = key("Z");
+    k.keyboard[PadControl::Y] = key("X");
     k.keyboard[PadControl::Start] = key("Return");
     k.keyboard[PadControl::Up] = key("Up");
     k.keyboard[PadControl::Down] = key("Down");
@@ -176,16 +176,16 @@ Bindings Bindings::defaults() {
     auto axis = [](const char* name, int sign) { return Binding{BindSource::Axis, name, sign}; };
     // SDL's own gamepad names, so any pad it recognises works on first plug-in with no UI visit.
     // The Dreamcast's A and B sit where a modern pad's A and B do; X and Y likewise.
-    k.gamepad[PadControl::A] = btn("a");
-    k.gamepad[PadControl::B] = btn("b");
+    k.gamepad[PadControl::A] = btn("x");
+    k.gamepad[PadControl::B] = btn("y");
     k.gamepad[PadControl::C] = btn("rightshoulder");
     k.gamepad[PadControl::Coin] = btn("leftshoulder");
 #ifndef KOFXI_WINDOWS_UI
     k.gamepad[PadControl::Service] = btn("leftstick");
     k.gamepad[PadControl::Test] = btn("rightstick");
 #endif
-    k.gamepad[PadControl::X] = btn("x");
-    k.gamepad[PadControl::Y] = btn("y");
+    k.gamepad[PadControl::X] = btn("a");
+    k.gamepad[PadControl::Y] = btn("b");
     k.gamepad[PadControl::Start] = btn("start");
     k.gamepad[PadControl::Up] = btn("dpup");
     k.gamepad[PadControl::Down] = btn("dpdown");

@@ -66,6 +66,7 @@
 #include "kofxi_replay.h"
 #include "kofxi_update.h"
 #include "kofxi_combo.h"
+#include "kofxi_framedata.h"
 #include <atomic>
 #include <mutex>
 #ifdef DREAM_DEV_INTERPRETER
@@ -128,9 +129,7 @@ void kofxi_attach_input(dream::System& sys, dream::maple::Bus& maple,
 #ifdef KOFXI_WINDOWS_UI
 #include "player_display.h"
 #include "portable_profile.h"
-#ifdef _WIN32
 #include "portable_win.h"
-#endif
 #endif
 #endif
 
@@ -632,6 +631,8 @@ dream::render::SystemSettings load_settings(const std::string& path) {
             s.replay_info = value != "off";
         } else if (key == "input_history") {
             s.input_history = value != "off";
+        } else if (key == "frame_meter") {
+            s.frame_meter = value == "on";
         } else if (key == "net_full_stats") {
             s.net_full_stats = value == "on";
         } else if (key == "net_name") {
@@ -707,6 +708,7 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
     out << "show_watchers=" << (s.show_watchers ? "on" : "off") << '\n';
     out << "replay_info=" << (s.replay_info ? "on" : "off") << '\n';
     out << "input_history=" << (s.input_history ? "on" : "off") << '\n';
+    out << "frame_meter=" << (s.frame_meter ? "on" : "off") << '\n';
     out << "save_replays=" << (s.save_replays ? "on" : "off") << '\n';
     out << "net_window=" << s.net_window << '\n';
     if (!g_net_server.empty()) out << "net_server=" << g_net_server << '\n';
@@ -1325,11 +1327,16 @@ struct Live {
 #endif
             // Con el aviso grande el juego suele estar detenido (esperando o congelado) y el cuadro no
             // se vuelve a dibujar: dibujar encima del mismo buffer oscureceria la imagen cada vez.
-            const bool net_banner = net_hud && (hud_net.remote_gone || hud_net.unstable || hud_net.recovered);
+            const bool net_banner = net_hud && (hud_net.remote_gone || hud_net.unstable || hud_net.recovered ||
+                                                hud_net.prefix || !hud_net.started);
             // Dano del combo (fase 10.3): un paso por cuadro del juego con la RAM que se ve en pantalla.
             kofxi_combo_update(memory_->ram(), frame);
             const bool combo_vis = ui_ok &&
                                    (kofxi_combo_damage(0) >= 0 || kofxi_combo_damage(1) >= 0);
+            // Medidor de cuadros: solo sin red (en red el punto de cuadro no lo alimenta) y en repeticiones.
+            kofxi_framemeter_enable(settings.frame_meter && !net_hud);
+            const FdMeterView meter_view = kofxi_framemeter_view();
+            const bool meter_vis = ui_ok && settings.frame_meter && !net_hud && meter_view.visible && meter_view.count > 0;
             // Repeticiones (fase 11): cartel, botones y avisos (unos segundos).
             const KofxiReplayStatus replay_st = kofxi_replay_status();
             if (replay_st.message_id != replay_msg_seen) {
@@ -1341,7 +1348,7 @@ struct Live {
             const bool replay_vis = ui_ok && (replay_st.playing || replay_msg_on);
             const bool quit_vis = ui_ok && window.quit_prompt();  // 9.9b: "PRESS ESC AGAIN TO EXIT"
             ui_visible = false;
-            if (ui_ok && (show_fps || net_hud || combo_vis || replay_vis || quit_vis || menu.is_open() || system.is_open())) {
+            if (ui_ok && (show_fps || net_hud || combo_vis || meter_vis || replay_vis || quit_vis || menu.is_open() || system.is_open())) {
                 // El cuadro va como sin overlay (la GPU lo copia, sin pasar por la CPU) y todo el texto
                 // va en la capa, a la resolucion con que la ventana muestra el cuadro.
                 if (shown_from_renderer)
@@ -1352,6 +1359,7 @@ struct Live {
                 const VkExtent2D le = dream::render::vk::Presenter::layer_extent(window.extent(), w, h);
                 auto draw_ui = [&](std::uint32_t* px) {
                     if (combo_vis) draw_combo(px, w, h);
+                    if (meter_vis) draw_frame_meter(px, w, h, meter_view);
                     if (replay_vis) draw_replay(px, w, h, replay_st, replay_msg_on);
                     if (show_fps) draw_counter(px, w, h);
                     if (net_hud) draw_net_hud(px, w, h);
@@ -2252,6 +2260,8 @@ struct Live {
         if (!update_started) {
             update_started = true;
             kofxi_replay_configure("replays", KOFXI_VERSION, !std::getenv("KOFXI_NO_REPLAYS"));
+            if (const char* fl = std::getenv("KOFXI_FRAME_LOG"); fl && *fl && std::strcmp(fl, "0") != 0)
+                if (!kofxi_framedata_enabled()) kofxi_framedata_enable(std::strcmp(fl, "1") == 0 ? "" : fl);
             kofxi_replay_set_record(settings.save_replays);
             {
                 std::error_code ec;
@@ -2269,7 +2279,7 @@ struct Live {
             bool restart_now = false;
             {
                 std::lock_guard<std::mutex> lock(g_update_mutex);
-                system.set_update_state(g_update_info.installable(), g_update_run.line, g_update_run.busy || g_update_run.done,
+                system.set_update_state(g_update_info.installable_here(), g_update_run.line, g_update_run.busy || g_update_run.done,
                                         g_update_run.failed);
                 restart_now = g_update_run.done && !update_restarting;
             }
@@ -2428,6 +2438,12 @@ struct Live {
         } else if (ns.recovered) {
             title = "CONNECTION RESTORED";
             band = 0xFF3CB43Cu;  // verde
+        } else if (ns.prefix || !ns.started) {
+            // Despues de la 9.11: el comienzo de la partida en red tambien va al centro (antes era una linea
+            // chica abajo a la derecha que pasaba desapercibida).
+            title = ns.prefix ? "GOING TO CHARACTER SELECT" : "WAITING FOR THE OTHER PLAYER";
+            const std::string rival(ns.peer_name);
+            detail = rival.empty() ? std::string("NETPLAY") : "NETPLAY VS " + rival;
         } else {
             return;
         }
@@ -2530,16 +2546,13 @@ struct Live {
     // Texto de estado de la partida en red: el aviso (esperando, desync, rival se fue) o, con FPS + STATS,
     // los datos de ping y rollback. `stats` es true solo para esto ultimo.
     void net_status_text(const KofxiNetStatus& ns, std::string& status, std::string& short_status, bool& stats) const {
-        if (ns.prefix) {
-            status = short_status = "NETPLAY  GOING TO CHARACTER SELECT...";
-        } else if (!ns.started) {
-            status = short_status = "NETPLAY  WAITING FOR THE OTHER PLAYER...";
+        if (ns.prefix || !ns.started) {
+            // Van en el cartel del centro (draw_net_banner).
         } else if (ns.desync) {
             status = "NETPLAY  DESYNC DETECTED (FRAME " + std::to_string(ns.desync_frame) + ")";
             short_status = "DESYNC";
         } else if (ns.remote_gone) {
-            status = "NETPLAY  " + net_gone_text(ns.remote_reason, ns.peer_name);
-            short_status = net_gone_text(ns.remote_reason);
+            // Ya esta en el cartel del centro; abajo no se repite.
         } else if (show_fps) {
             char line[64];
             // Con retrasos distintos (fase 10.3: cada uno cambia el suyo) se ven los dos: D2/3 = el propio/el del rival.
@@ -2741,6 +2754,109 @@ struct Live {
                                      static_cast<int>(dream::render::text_height(static_cast<unsigned>(s))) + 3 * s,
                                      0xB0000000u);
             dream::render::draw_text(px, w, w, h, x, y, t, dream::render::TextStyle{0xFFFFFFFFu, 0, static_cast<unsigned>(s)});
+        }
+    }
+
+    // Medidor de cuadros (paso 3, despues de la 9.11): dos filas de casillas abajo del juego, una por
+    // jugador, con el color de la fase de cada cuadro; el largo de cada tramo dentro de el y, arriba de P1 y
+    // debajo de P2, el ultimo golpe de cada uno (arranque con el primer activo incluido, como en KOF).
+    // Colores en RGBA con el rojo en el byte bajo, como el resto de la interfaz.
+    static constexpr std::uint32_t meter_rgb(unsigned r, unsigned g, unsigned b) {
+        return 0xFF000000u | (b << 16) | (g << 8) | r;
+    }
+    static std::uint32_t meter_colour(char c) {
+        const bool frozen = c >= 'a' && c <= 'z';
+        if (frozen) c = static_cast<char>(c - 'a' + 'A');
+        std::uint32_t col;
+        switch (c) {
+            case 'N': col = meter_rgb(52, 52, 60); break;     // neutro
+            case 'M': col = meter_rgb(96, 116, 146); break;   // salto, carrera, rodada
+            case 'S': col = meter_rgb(36, 196, 156); break;   // arranque
+            case 'A': col = meter_rgb(232, 56, 88); break;    // activo
+            case 'R': col = meter_rgb(48, 108, 228); break;   // recuperacion
+            case 'H': col = meter_rgb(244, 208, 40); break;   // golpeado
+            case 'G': col = meter_rgb(228, 146, 36); break;   // bloqueando
+            case 'O': col = meter_rgb(128, 98, 160); break;   // otra accion
+            default: return 0;
+        }
+        if (frozen) col = 0xFF000000u | ((col >> 1) & 0x007F7F7Fu);  // en pausa: mas oscuro
+        return col;
+    }
+
+    void draw_frame_meter(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const FdMeterView& v) {
+        using dream::render::draw_text;
+        using dream::render::fill_rect;
+        using dream::render::text_width;
+        using dream::render::TextStyle;
+        const int s = static_cast<int>(std::max(1u, h / 480u));
+        const int th = static_cast<int>(dream::render::text_height(static_cast<unsigned>(s)));
+        const int x0 = static_cast<int>(w * 4u / 100u), x1 = static_cast<int>(w * 96u / 100u);
+        const int label_w = static_cast<int>(text_width("P1", static_cast<unsigned>(s))) + 3 * s;
+        const int cw = std::max(2, (x1 - x0 - label_w) / static_cast<int>(kFdMeterCells));
+        const int cells_x = x0 + label_w;
+        const int row_h = 12 * s, gap = 3 * s;
+        const int info_h = th + 4 * s;
+        const int top = static_cast<int>(h * 742u / 1000u);  // por debajo de los personajes, encima de las barras
+        const int box_h = info_h + row_h + gap + row_h + 4 * s + info_h;
+        fill_rect(px, w, w, h, x0 - 2 * s, top - s, x1 - x0 + 4 * s, box_h + 2 * s, 0x8C000000u);  // 55%
+        const int row_y[2] = {top + info_h, top + info_h + row_h + gap};
+        for (unsigned side = 0; side < 2; ++side) {
+            draw_text(px, w, w, h, x0, row_y[side] + (row_h - th) / 2 + s, side ? "P2" : "P1",
+                      TextStyle{side ? 0xFFF0A040u : 0xFF4040F0u, 0, static_cast<unsigned>(s)});
+            for (unsigned i = 0; i < v.count; ++i) {
+                const std::uint32_t col = meter_colour(v.cell[side][i]);
+                if (col) fill_rect(px, w, w, h, cells_x + static_cast<int>(i) * cw, row_y[side], cw - (cw > 3 ? 1 : 0), row_h, col);
+            }
+            // Largo de cada tramo, dentro del tramo si cabe (no en neutro).
+            for (unsigned i = 0; i < v.count;) {
+                unsigned j = i;
+                const char c = v.cell[side][i];
+                const char up = (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c;
+                while (j < v.count && v.cell[side][j] == c) ++j;
+                const unsigned len = j - i;
+                if (up == c && up != 'N' && up != '-' && len >= 2) {  // sin numero en neutro ni en pausa
+                    const std::string t = std::to_string(len);
+                    const int tw = static_cast<int>(text_width(t, static_cast<unsigned>(s))) - s;
+                    const int span = static_cast<int>(len) * cw;
+                    if (tw + 2 * s <= span)
+                        draw_text(px, w, w, h, cells_x + static_cast<int>(i) * cw + (span - tw) / 2,
+                                  row_y[side] + (row_h - th) / 2 + s, t, TextStyle{0xFF101010u, 0, static_cast<unsigned>(s)});
+                }
+                i = j;
+            }
+        }
+        // Regla cada 10 cuadros, entre las dos filas.
+        for (unsigned i = 10; i < kFdMeterCells; i += 10)
+            fill_rect(px, w, w, h, cells_x + static_cast<int>(i) * cw - (cw > 3 ? 1 : 0), row_y[0] + row_h, s, gap, 0xFF808080u);
+        // Ultimo golpe de cada lado.
+        for (unsigned side = 0; side < 2; ++side) {
+            if (!v.has_move[side]) continue;
+            std::string t;
+            if (v.startup[side]) {
+                t = "STARTUP " + std::to_string(v.startup[side]) + "  ACTIVE " + std::to_string(v.active[side]) +
+                    "  RECOVERY " + std::to_string(v.recovery[side]);
+            } else {
+                t = "NO HITBOX";
+            }
+            std::uint32_t adv_col = 0xFFFFFFFFu;
+            std::string adv;
+            if (v.result[side] != '-') {
+                adv = v.result[side] == 'G' ? "ON BLOCK " : "ON HIT ";
+                if (v.has_adv[side]) {
+                    char b[8];
+                    std::snprintf(b, sizeof b, "%+d", v.adv[side]);
+                    adv += b;
+                    adv_col = v.adv[side] > 0 ? meter_rgb(96, 224, 96) : v.adv[side] < 0 ? meter_rgb(240, 90, 90) : 0xFFFFFFFFu;
+                } else {
+                    adv += "--";
+                }
+            }
+            const int y = side == 0 ? top + 2 * s : row_y[1] + row_h + 3 * s;
+            draw_text(px, w, w, h, cells_x, y, t, TextStyle{0xFFE0E0E0u, 0, static_cast<unsigned>(s)});
+            if (!adv.empty()) {
+                const int aw = static_cast<int>(text_width(adv, static_cast<unsigned>(s))) - s;
+                draw_text(px, w, w, h, x1 - aw, y, adv, TextStyle{adv_col, 0, static_cast<unsigned>(s)});
+            }
         }
     }
 
@@ -3054,7 +3170,8 @@ struct Live {
         const KofxiLiveInput li = kofxi_live_input();
         const unsigned players = settings.players_state();  // 0 apagado, 1 nombre, 2 nombre + marcador
         const bool net_names = net && players > 0 && ns.started && !ns.prefix && !ns.remote_gone;
-        const bool live_hist = !net && !rs.playing && li.active;  // pelea propia sin red (9.9.3)
+        // Pelea propia sin red (9.9.3) o partida en red (despues de la 9.11: cuadros ya confirmados).
+        const bool live_hist = !rs.playing && li.active;
 
         PanelData data[2];
         for (unsigned side = 0; side < 2; ++side) {
@@ -3764,7 +3881,7 @@ void usage(const char* argv0, std::FILE* out) {
     std::fprintf(
         out,
         "usage: %s [--config GAME.toml] [options]\n"
-#if defined(_WIN32) && defined(KOFXI_WINDOWS_UI)
+#if defined(KOFXI_WINDOWS_UI)
         "  No arguments: play using config/kofxi.toml next to the portable kit.\n"
         "  --console | --no-console   show or hide the game console for this run\n"
 #endif
@@ -3786,6 +3903,8 @@ void usage(const char* argv0, std::FILE* out) {
         "  --bindings FILE        controller bindings; the default is one file per user, shared\n"
         "                         by every title. Open Controllers from the F2 menu.\n"
         "  --launch-menu          open the main menu before playing (--window)\n"
+        "  --registrar-cuadros [DIR]  log both fighters frame by frame and a summary of every attack\n"
+        "                         (startup, active, recovery, advantage) to DIR (default: logs/cuadros); offline only\n"
         "  --verificar-replays [DIR]  play every replay in DIR (default: replays) at full speed and exit;\n"
         "                         the result goes to logs/verificacion-replays.txt (exit code 1 if one drifts)\n"
         "  --settings FILE        video, audio and cheats for the player menu\n"
@@ -4031,6 +4150,9 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
             }
         } else if (!std::strcmp(argv[i], "--launch-menu")) {
             launch_menu = true;
+        } else if (!std::strcmp(argv[i], "--registrar-cuadros")) {
+            // Investigacion del medidor de cuadros: CSV y resumen de golpes en logs/cuadros (sin red).
+            kofxi_framedata_enable(i + 1 < argc && std::strncmp(argv[i + 1], "--", 2) != 0 ? argv[++i] : "");
         } else if (!std::strcmp(argv[i], "--verificar-replays")) {
             g_verify_replays = true;
             if (i + 1 < argc && std::strncmp(argv[i + 1], "--", 2) != 0) g_verify_dir = argv[++i];
@@ -5512,6 +5634,8 @@ int main(int argc, char** argv) {
         std::fflush(stderr);
         std::_Exit(3);
     });
+#endif
+#if defined(KOFXI_WINDOWS_UI)
     std::vector<std::string> launch_args(argv, argv + argc);
     try {
         if (!kofxi::desktop::prepare_windows_launch(launch_args)) return 2;

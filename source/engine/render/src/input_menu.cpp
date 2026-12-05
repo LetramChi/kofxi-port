@@ -169,7 +169,7 @@ void InputMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height,
     const int rows = row_count();
     const int card_h = std::min(h - pad * 2, line * (rows + 5) + pad * 2 + static_cast<int>(s) * 6);
     const int cx = (w - card_w) / 2, cy = (h - card_h) / 2;
-    fill_rect(rgba, pitch, width, height, cx, cy, card_w, card_h, kUiWhite);
+    fill_rect(rgba, pitch, width, height, cx, cy, card_w, card_h, kUiCard);
 
     // The banner. A plain white block marks it and nothing more: an orange band with white type is
     // a palette, which nobody owns, while the console's spiral is a registered trademark and
@@ -267,9 +267,11 @@ std::vector<int> SystemMenu::visible_rows() const {
     // bajo una linea, RESET y EXIT.
     if (page_ == kHomePage) {
         // En una partida en red: sin trucos ni reinicio (desincronizarian al otro lado).
-        if (net_.state == 2) return {kResumeRow, kNetplayRow, kSystemRow, kControllersRow, kExitRow};
-        if (net_.state != 0) return {kResumeRow, kSystemRow, kControllersRow, kCheatsRow, kNetplayRow, kResetRow, kExitRow};
-        std::vector<int> rows{kResumeRow, kSystemRow, kControllersRow, kCheatsRow, kNetplayRow, kReplaysRow};
+        // Despues de la 9.11: ON-SCREEN INFO y TRAINING en el inicio. En red no hay entrenamiento ni trucos.
+        if (net_.state == 2) return {kResumeRow, kNetplayRow, kSystemRow, kControllersRow, kInfoRow, kExitRow};
+        if (net_.state != 0)
+            return {kResumeRow, kSystemRow, kControllersRow, kInfoRow, kTrainingRow, kCheatsRow, kNetplayRow, kResetRow, kExitRow};
+        std::vector<int> rows{kResumeRow, kSystemRow, kControllersRow, kInfoRow, kTrainingRow, kCheatsRow, kNetplayRow, kReplaysRow};
         if (update_row_visible()) rows.push_back(kUpdateRow);  // 9.9.1: actualizar desde GitHub
         rows.push_back(kResetRow);
         rows.push_back(kExitRow);
@@ -280,14 +282,25 @@ std::vector<int> SystemMenu::visible_rows() const {
         const int first = replay_page_ * kReplaysPerPage;
         for (int i = 0; i < kReplaysPerPage && first + i < static_cast<int>(replays_.size()); ++i)
             rows.push_back(kReplay0 + i);
-        rows.push_back(kReplayOverlayRow);
+        rows.push_back(kOvlReplayInfoRow);  // REPLAY INFO: fila directa (el mismo ajuste que LIVE INFO en red)
         rows.push_back(kCloseRow);
         return rows;
     }
     if (page_ == kPadTestPage) return {};
     if (page_ == kOverlayPage)
-        return {kOvlPlayersRow, kOvlP2NameRow, kOvlTeamsRow, kOvlInputsRow, kOvlStatsRow, kOvlFullRow,
-                kOvlWatchersRow, kOvlReplayInfoRow, kCloseRow};
+        return {
+#ifdef KOFXI_WINDOWS_UI
+            kOverlayRow,  // FRAME ART
+#endif
+            kOvlPlayersRow, kOvlP2NameRow, kOvlTeamsRow, kOvlInputsRow, kOvlStatsRow, kCloseRow};
+    if (page_ == kNetInfoPage)
+        // Solo de la partida en red: detalle de la linea de red, espectadores y el cartel al mirar en vivo.
+        return {kOvlFullRow, kOvlWatchersRow, kOvlReplayInfoRow, kCloseRow};
+    if (page_ == kTrainingPage)
+        // Herramientas de practica (sin red; el medidor tambien al ver una repeticion). Bajo una linea, las
+        // ayudas de pelea que antes estaban en CHEATS.
+        return {kOvlMeterRow, kCheatCpuStop, kCheatP1Life, kCheatP2Life, kCheatP1Super, kCheatP2Super,
+                kCheatP1Tag, kCheatP2Tag, kCheatTimeStop, kCloseRow};
     if (page_ == kNetplayPage) {
         // TEST CONTROLLER tambien mientras se espera al rival y durante la partida (fase 9.4). OVERLAY
         // en todo momento (fase 9.4b).
@@ -313,9 +326,8 @@ std::vector<int> SystemMenu::visible_rows() const {
     }
     if (page_ == kCheatsPage)
         // Arriba las reglas del juego; bajo una linea, los trucos de pelea.
-        return {kUnlockBossesRow, kSameCharsRow, kStageRow, kVsLimitRow,
-                kCheatP1Life, kCheatP2Life, kCheatP1Super, kCheatP2Super, kCheatP1Tag,
-                kCheatP2Tag, kCheatLdmAny, kCheatCpuStop, kCheatRoundTime, kCheatTimeStop,
+        // Reglas de la partida (las ayudas de pelea pasaron a TRAINING).
+        return {kUnlockBossesRow, kSameCharsRow, kCheatLdmAny, kStageRow, kVsLimitRow, kCheatRoundTime,
                 kCheatJudge, kCloseRow};
     std::vector<int> rows{
 #ifdef KOFXI_WINDOWS_UI
@@ -323,10 +335,7 @@ std::vector<int> SystemMenu::visible_rows() const {
 #endif
                           kScaleRow,
                           kFilterRow, kTspFilterRow, kPresentRow, kLatencyRow, kRunAheadRow, kGpuRow,
-#ifdef KOFXI_WINDOWS_UI
-                          kOverlayRow,
-#endif
-                          kInfoPanelsRow, kFpsRow, kVolumeRow, kCloseRow};
+                          kVolumeRow, kCloseRow};
     // 9.9.1: el menu TEST de la placa sin tecla asignada (TEST ya no tiene tecla de fabrica). Sin red.
     if (net_.state == 0 && !launcher_) rows.insert(rows.end() - 1, kBoardTestRow);
     if (launcher_) rows.insert(rows.begin(), kStartRow);
@@ -449,7 +458,11 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
         dirty_ = true;
         return Action::Changed;
     }
-    if (page_ == kReplaysPage && current_row() == kReplayOverlayRow) return Action::None;
+    if (page_ == kReplaysPage && current_row() == kOvlReplayInfoRow) {  // REPLAY INFO
+        settings_.replay_info = !settings_.replay_info;
+        dirty_ = true;
+        return Action::Changed;
+    }
     if (page_ == kReplaysPage) {  // fase 11: izquierda/derecha cambian de pagina
         const int next = std::clamp(replay_page_ + (delta > 0 ? 1 : -1), 0, replay_pages() - 1);
         if (next != replay_page_) {
@@ -503,6 +516,7 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
         case kOvlWatchersRow: settings_.show_watchers = !settings_.show_watchers; dirty_ = true; return Action::Changed;
         case kOvlReplayInfoRow: settings_.replay_info = !settings_.replay_info; dirty_ = true; return Action::Changed;
         case kOvlInputsRow: settings_.input_history = !settings_.input_history; dirty_ = true; return Action::Changed;
+        case kOvlMeterRow: settings_.frame_meter = !settings_.frame_meter; dirty_ = true; return Action::Changed;
         case kOvlTeamsRow: settings_.team_names = !settings_.team_names; dirty_ = true; return Action::Changed;
         case kNetModeRow: {
             cycle_net_mode(step);
@@ -669,8 +683,9 @@ SystemMenu::Action SystemMenu::activate() {
         replay_pick_ = replay_page_ * kReplaysPerPage + (id - kReplay0);
         return Action::ReplayPlay;
     }
-    if (id == kSystemRow || id == kCheatsRow || id == kNetplayRow) {
-        page_ = id == kSystemRow ? kSystemPage : id == kCheatsRow ? kCheatsPage : kNetplayPage;
+    if (id == kSystemRow || id == kCheatsRow || id == kNetplayRow || id == kTrainingRow) {
+        page_ = id == kSystemRow ? kSystemPage : id == kCheatsRow ? kCheatsPage
+              : id == kTrainingRow ? kTrainingPage : kNetplayPage;
         row_ = 0;
         return Action::None;
     }
@@ -689,9 +704,14 @@ SystemMenu::Action SystemMenu::activate() {
         if (!settings_.net_host && settings_.net_address.empty()) return Action::None;
         return Action::NetStart;
     }
-    if (id == kNetOverlayRow || id == kReplayOverlayRow || id == kInfoPanelsRow) {
-        overlay_from_replays_ = id == kReplayOverlayRow;
-        overlay_from_system_ = id == kInfoPanelsRow;
+    if (id == kNetOverlayRow) {  // NETPLAY INFO
+        page_ = kNetInfoPage;
+        row_ = 0;
+        return Action::None;
+    }
+    if (id == kInfoRow) {
+        overlay_from_replays_ = false;
+        overlay_from_home_ = true;
         page_ = kOverlayPage;
         // Desde REPLAYS el cursor va a lo de las repeticiones; desde NETPLAY, arriba.
         row_ = 0;
@@ -703,7 +723,8 @@ SystemMenu::Action SystemMenu::activate() {
         return Action::None;
     }
     if (id == kOvlPlayersRow || id == kOvlStatsRow || id == kOvlFullRow || id == kOvlComboRow ||
-        id == kOvlWatchersRow || id == kOvlReplayInfoRow || id == kOvlInputsRow || id == kOvlTeamsRow)
+        id == kOvlWatchersRow || id == kOvlReplayInfoRow || id == kOvlInputsRow || id == kOvlTeamsRow ||
+        id == kOvlMeterRow)
         return adjust(1);
     if (id == kNetPadTestRow) {
         page_ = kPadTestPage;
@@ -830,13 +851,14 @@ SystemMenu::Action SystemMenu::back() {
         row_ = 0;
         return Action::BackToControllers;
     }
-    if (page_ == kOverlayPage && overlay_from_system_) {
-        overlay_from_system_ = false;
-        page_ = kSystemPage;
+    if (page_ == kOverlayPage && overlay_from_home_) {
+        overlay_from_home_ = false;
+        page_ = kHomePage;
         const auto rows = visible_rows();
         row_ = 0;
         for (std::size_t i = 0; i < rows.size(); ++i)
-            if (rows[i] == kInfoPanelsRow) row_ = static_cast<int>(i);
+            if (rows[i] == kInfoRow) row_ = static_cast<int>(i);
+        armed_ = -1;
         return Action::None;
     }
     if (page_ == kOverlayPage && overlay_from_replays_) {
@@ -848,7 +870,7 @@ SystemMenu::Action SystemMenu::back() {
             if (rows[i] == kReplayOverlayRow) row_ = static_cast<int>(i);
         return Action::None;
     }
-    if (page_ == kPadTestPage || page_ == kOverlayPage) {
+    if (page_ == kPadTestPage || page_ == kOverlayPage || page_ == kNetInfoPage) {
         const int from = page_ == kPadTestPage ? kNetPadTestRow : kNetOverlayRow;
         page_ = kNetplayPage;
         const auto rows = visible_rows();
@@ -860,6 +882,7 @@ SystemMenu::Action SystemMenu::back() {
     // Vuelve a la fila de la seccion de la que salio.
     const int from = page_ == kSystemPage   ? kSystemRow
                      : page_ == kCheatsPage  ? kCheatsRow
+                     : page_ == kTrainingPage ? kTrainingRow
                      : page_ == kReplaysPage ? kReplaysRow
                                              : kNetplayRow;
     page_ = kHomePage;
@@ -927,7 +950,7 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
     const int extra = page_ == kNetplayPage ? 6 : page_ == kReplaysPage ? 4 : 0;  // red: estado; replays: equipos y la linea bajo SAVE REPLAYS
     const int card_h = std::min(h - pad * 2, line * (row_count + 6 + extra) + pad * 2);
     const int cx = (w - card_w) / 2, cy = (h - card_h) / 2;
-    fill_rect(rgba, pitch, width, height, cx, cy, card_w, card_h, kUiWhite);
+    fill_rect(rgba, pitch, width, height, cx, cy, card_w, card_h, kUiCard);
 
     const int banner_h = line + pad;
     fill_rect(rgba, pitch, width, height, cx, cy, card_w, banner_h, kUiOrange);
@@ -938,7 +961,9 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
     const char* title = page_ == kHomePage     ? "KOF XI"
                         : page_ == kSystemPage ? "SYSTEM"
                         : page_ == kCheatsPage ? "CHEATS"
-                        : page_ == kOverlayPage ? "INFO PANELS"
+                        : page_ == kOverlayPage ? "ON-SCREEN INFO"
+                        : page_ == kTrainingPage ? "TRAINING"
+                        : page_ == kNetInfoPage ? "NETPLAY INFO"
                         : page_ == kReplaysPage ? "REPLAYS"
                                                : "NETPLAY";
     draw_text(rgba, pitch, width, height, cx + pad + mark + pad, cy + pad / 2, title, banner);
@@ -981,7 +1006,9 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
         if (net_.state == 2) row(kNetplayRow, "NETPLAY", "ONLINE >");
         row(kSystemRow, "SYSTEM", ">");
         row(kControllersRow, "CONTROLLERS", ">");
+        row(kInfoRow, "ON-SCREEN INFO", ">");
         if (net_.state != 2) {
+            row(kTrainingRow, "TRAINING", ">");
             row(kCheatsRow, "CHEATS", ">");
             row(kNetplayRow, "NETPLAY", net_.state == 1 ? "CONNECTING >" : ">");
             if (net_.state == 0) row(kReplaysRow, "REPLAYS", ">");
@@ -1067,17 +1094,17 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
                                                          : "< " + std::to_string(settings_.net_delay) + " >");
                 row(kNetWindowRow, "MAX ROLLBACK", "< " + std::to_string(settings_.net_window) + " >");
             }
-            row(kNetOverlayRow, "INFO PANELS", ">");
+            row(kNetOverlayRow, "NETPLAY INFO", ">");
             row(kNetPadTestRow, "TEST CONTROLLER", ">");
             row(kNetStartRow, settings_.net_host ? "WAIT FOR PLAYER 2" : settings_.net_watch ? "WATCH THE MATCH" : "CONNECT",
                 "ENTER");
         } else if (net_.state == 1) {
-            row(kNetOverlayRow, "INFO PANELS", ">");
+            row(kNetOverlayRow, "NETPLAY INFO", ">");
             row(kNetPadTestRow, "TEST CONTROLLER", ">");
             row(kNetStartRow, net_.watching ? "STOP WATCHING" : "CANCEL", "ENTER");
         } else {
             row(kNetDelayRow, "YOUR INPUT DELAY", net_.delay < 0 ? std::string("-") : "< " + std::to_string(net_.delay) + " >");
-            row(kNetOverlayRow, "INFO PANELS", ">");
+            row(kNetOverlayRow, "NETPLAY INFO", ">");
             row(kNetPadTestRow, "TEST CONTROLLER", ">");
             row(kNetLeaveRow, "LEAVE NETPLAY", armed_ == kNetLeaveRow ? "PRESS AGAIN TO CONFIRM" : "RESTARTS OFFLINE");
         }
@@ -1113,6 +1140,9 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
             flush();
         }
     } else if (page_ == kOverlayPage) {
+#ifdef KOFXI_WINDOWS_UI
+        row(kOverlayRow, "FRAME ART", settings_.overlay ? "< ON >" : "< OFF >");
+#endif
         {
             static const char* const kPlayers[] = {"< OFF >", "< NAME >", "< NAME + SCORE >"};
             row(kOvlPlayersRow, "PLAYERS  (F7)", kPlayers[std::min(settings_.players_state(), 2u)]);
@@ -1137,9 +1167,14 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
         fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
         y += static_cast<int>(s) * 3;
         row(kOvlStatsRow, "FPS + STATS  (F10)", settings_.show_fps ? "< ON >" : "< OFF >");
+        y += static_cast<int>(s) * 2;
+        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
+        y += static_cast<int>(s) * 3;
+        row(kCloseRow, "BACK", "");
+    } else if (page_ == kNetInfoPage) {
         row(kOvlFullRow, "STATS DETAIL", settings_.net_full_stats ? "< FULL >" : "< SIMPLE >");
         row(kOvlWatchersRow, "SPECTATOR COUNT", settings_.show_watchers ? "< ON >" : "< OFF >");
-        row(kOvlReplayInfoRow, "REPLAY / LIVE INFO", settings_.replay_info ? "< ON >" : "< OFF >");
+        row(kOvlReplayInfoRow, "LIVE INFO", settings_.replay_info ? "< ON >" : "< OFF >");
         y += static_cast<int>(s) * 2;
         fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
         y += static_cast<int>(s) * 3;
@@ -1166,7 +1201,7 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
         y += static_cast<int>(s) * 2;
         fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
         y += static_cast<int>(s) * 3;
-        row(kReplayOverlayRow, "INFO PANELS", ">");
+        row(kOvlReplayInfoRow, "REPLAY INFO", settings_.replay_info ? "< ON >" : "< OFF >");
         row(kCloseRow, "BACK", "");
         // Equipos de la fila elegida, o un aviso.
         const int sel = current_row();
@@ -1178,8 +1213,10 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
             draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2, "P2 " + r.team2, TextStyle{kUiGrey, 0, s});
         }
     } else if (page_ == kCheatsPage) {
+        // Reglas de la partida.
         row(kUnlockBossesRow, "ALL BOSSES", settings_.unlock_bosses ? "< ON >" : "< OFF >");
         row(kSameCharsRow, "SAME CHARS", settings_.same_chars ? "< ON >" : "< OFF >");
+        row(kCheatLdmAny, "LDM ANY CHAR", settings_.cheat_ldm_any ? "< ON >" : "< OFF >");
         {
             static const char* const kStages[] = {"00 CAMBODIA", "01 JAPAN", "02 AMERICA", "03 RUSSIAN",
                                                   "04 SOUTH", "05 ITALY", "06 SPAIN", "07 BOSS1", "08 BOSS2"};
@@ -1190,9 +1227,24 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
             static const char* const kLimits[] = {"< AUTO >", "< NONE >", "< 10 WINS >", "< 20 WINS >", "< 30 WINS >", "< EVENT (1) >"};
             row(kVsLimitRow, "VS LIMIT", kLimits[std::min(settings_.cheat_vs_limit, 5u)]);
         }
+        row(kCheatRoundTime, "ROUND TIME",
+            settings_.cheat_round_time == 0 ? std::string("< OFF >")
+                                            : "< " + std::to_string(settings_.cheat_round_time) + " S >");
+        {
+            static const char* const kJudge[] = {"< OFF >", "< P1 WIN >", "< DRAW >", "< P2 WIN >"};
+            row(kCheatJudge, "JUDGEMENT", kJudge[std::min(settings_.cheat_judge, 3u)]);
+        }
         y += static_cast<int>(s) * 2;
         fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
         y += static_cast<int>(s) * 3;
+        row(kCloseRow, "BACK", "");
+    } else if (page_ == kTrainingPage) {
+        // Herramientas de practica y, bajo una linea, las ayudas de pelea (antes en CHEATS).
+        row(kOvlMeterRow, "FRAME METER", settings_.frame_meter ? "< ON >" : "< OFF >");
+        y += static_cast<int>(s) * 2;
+        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
+        y += static_cast<int>(s) * 3;
+        row(kCheatCpuStop, "CPU STOP", settings_.cheat_cpu_stop ? "< ON >" : "< OFF >");
         static const char* const kLife[] = {"< NORMAL >", "< INFINITE >", "< 1 HIT >"};
         row(kCheatP1Life, "P1 LIFE", kLife[life_state(0)]);
         row(kCheatP2Life, "P2 LIFE", kLife[life_state(1)]);
@@ -1200,16 +1252,7 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
         row(kCheatP2Super, "P2 SUPER 224", settings_.cheat_super[1] ? "< ON >" : "< OFF >");
         row(kCheatP1Tag, "P1 TAG 224", settings_.cheat_tag[0] ? "< ON >" : "< OFF >");
         row(kCheatP2Tag, "P2 TAG 224", settings_.cheat_tag[1] ? "< ON >" : "< OFF >");
-        row(kCheatLdmAny, "LDM ANY CHAR", settings_.cheat_ldm_any ? "< ON >" : "< OFF >");
-        row(kCheatCpuStop, "CPU STOP", settings_.cheat_cpu_stop ? "< ON >" : "< OFF >");
-        row(kCheatRoundTime, "ROUND TIME",
-            settings_.cheat_round_time == 0 ? std::string("< OFF >")
-                                            : "< " + std::to_string(settings_.cheat_round_time) + " S >");
         row(kCheatTimeStop, "TIME STOP", settings_.cheat_time_stop ? "< ON >" : "< OFF >");
-        {
-            static const char* const kJudge[] = {"< OFF >", "< P1 WIN >", "< DRAW >", "< P2 WIN >"};
-            row(kCheatJudge, "JUDGEMENT", kJudge[std::min(settings_.cheat_judge, 3u)]);
-        }
         y += static_cast<int>(s) * 2;
         fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
         y += static_cast<int>(s) * 3;
@@ -1233,13 +1276,6 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
             static const char* const kGpu[] = {"< AUTO >", "< INTEGRATED >", "< DEDICATED >"};
             row(kGpuRow, "GPU", kGpu[std::min(settings_.gpu, 2u)]);
         }
-#ifdef KOFXI_WINDOWS_UI
-        row(kOverlayRow, "FRAME ART", settings_.overlay ? "< ON >" : "< OFF >");
-#endif
-        row(kInfoPanelsRow, "INFO PANELS", ">");
-#ifdef KOFXI_WINDOWS_UI
-#endif
-        row(kFpsRow, "FPS COUNTER", settings_.show_fps ? "< ON >" : "< OFF >");
         row(kVolumeRow, "MASTER VOLUME",
             settings_.master_volume == 0 ? std::string("< MUTE >")
                                          : "< " + std::to_string(std::min(settings_.master_volume, 10u) * 10) + "% >");
@@ -1259,7 +1295,10 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
               page_ == kHomePage ? "ENTER SELECTS, ESC RESUMES"
               : name_edit_ ? "UP/DOWN LETTER, ENTER DONE"
               : page_ == kOverlayPage && current_row() == kOvlP2NameRow ? "OFFLINE ONLY. TYPE IT OR ENTER"
+              : page_ == kTrainingPage && current_row() == kOvlMeterRow ? "OFFLINE AND REPLAYS ONLY"
+              : page_ == kTrainingPage ? "OFFLINE ONLY"
               : page_ == kOverlayPage ? "IN GAME: F7 PLAYERS, F10 FPS + STATS"
+              : page_ == kNetInfoPage ? "WHAT YOU SEE DURING NETPLAY"
               : ip_edit_ ? "UP DOWN CHANGE, LEFT RIGHT MOVE"
               : name_edit_ ? "UP/DOWN LETTER, ENTER DONE"
               : on_text_row() && row_ == 0 ? "NAME: TYPE IT OR ENTER FOR THE PAD"
@@ -1323,7 +1362,7 @@ void SystemMenu::draw_pad_test(u32* rgba, unsigned pitch, unsigned width, unsign
     const int card_w = std::min(w - pad * 2, si * 250);
     const int card_h = std::min(h - pad * 2, line * 15 + pad * 2);
     const int cx = (w - card_w) / 2, cy = (h - card_h) / 2;
-    fill_rect(rgba, pitch, width, height, cx, cy, card_w, card_h, kUiWhite);
+    fill_rect(rgba, pitch, width, height, cx, cy, card_w, card_h, kUiCard);
     const int banner_h = line + pad;
     fill_rect(rgba, pitch, width, height, cx, cy, card_w, banner_h, kUiOrange);
     const int mark = banner_h / 3;
@@ -1351,7 +1390,7 @@ void SystemMenu::draw_pad_test(u32* rgba, unsigned pitch, unsigned width, unsign
     // Caja con texto centrado; encendida en naranja.
     auto box = [&](int x, int by, int bw, int bh, const char* label, bool lit) {
         fill_rect(rgba, pitch, width, height, x, by, bw, bh, lit ? kUiOrange : kUiGrey);
-        if (!lit) fill_rect(rgba, pitch, width, height, x + si, by + si, bw - si * 2, bh - si * 2, kUiWhite);
+        if (!lit) fill_rect(rgba, pitch, width, height, x + si, by + si, bw - si * 2, bh - si * 2, kUiCard);
         if (label && *label) {
             const int tw = static_cast<int>(text_width(label, s));
             draw_text(rgba, pitch, width, height, x + (bw - tw) / 2, by + (bh - static_cast<int>(text_height(s))) / 2,

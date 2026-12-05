@@ -141,7 +141,31 @@ int main() {
     const unsigned x_end = rd(S.memory.r.data(), 0x100000, 4);
     set_scene(0x0500);
     for (int i = 0; i < 10; ++i) frame(0xFFFF, 0xFFFF);
-    if (kofxi_live_input().active) { std::printf("historial en vivo: sigue activo fuera de la pelea -> MAL\n"); return 1; }
+    {   // Despues de la 9.11: el historial sigue visible fuera de la pelea (sin el lado de la CPU) y se
+        // limpia al empezar la pelea siguiente.
+        const auto out = kofxi_live_input();
+        if (!out.active || out.cpu[0] || out.cpu[1] || out.history[0].empty()) {
+            std::printf("historial en vivo: deberia seguir visible fuera de la pelea -> MAL\n");
+            return 1;
+        }
+    }
+    {   // Despues de la 9.11: historial en red (cuadros confirmados que entrega kofxi_net).
+        for (int i = 0; i < 4; ++i) kofxi_live_input_net(0xFFFE, 0xFFFF, false, false, false);  // seleccion: se anota
+        bool ok_net = kofxi_live_input().active && kofxi_live_input().history[0].front().first == 0x0001;
+        for (int i = 0; i < 10; ++i) kofxi_live_input_net(0xFFFF, 0xFFFF, true, false, false);    // neutro
+        for (int i = 0; i < 5; ++i) kofxi_live_input_net(0xFFFE, 0xFFFF, true, false, false);     // P1 un boton
+        for (int i = 0; i < 3; ++i) kofxi_live_input_net(0xFFFF, 0xFFFD, true, false, false);     // P2 otro
+        const auto li = kofxi_live_input();
+        ok_net = ok_net && li.active && li.history[0].size() == 3 && li.history[1].size() == 2 &&
+                 li.history[0][0].first == 0x0000 && li.history[0][0].second == 3 &&   // lo mas nuevo primero
+                 li.history[0][1].first == 0x0001 && li.history[0][1].second == 5 &&
+                 li.history[1][0].first == 0x0002 && li.history[1][0].second == 3 && !li.cpu[0] && !li.cpu[1];
+        kofxi_live_input_net(0xFFFF, 0xFFFF, false, false, false);  // fuera de la pelea: sigue visible
+        ok_net = ok_net && kofxi_live_input().active && kofxi_live_input().history[0].size() == 3 &&
+                 kofxi_live_input().history[0].front().second == 4;  // el neutro final se suma a la fila neutra
+        std::printf("historial en red: filas %zu/%zu -> %s\n", li.history[0].size(), li.history[1].size(), ok_net ? "ok" : "MAL");
+        if (!ok_net) return 1;
+    }
     {
         g_stub_leader[0] = g_stub_leader[1] = -1;
         const auto fv = kofxi_fight_view(S.memory.r.data());

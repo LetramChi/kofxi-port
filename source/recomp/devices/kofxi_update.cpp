@@ -17,6 +17,9 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
+#else
+#include <sys/types.h>
+#include <unistd.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -347,6 +350,16 @@ void kofxi_update_open_page(const std::string& url) {
 #ifdef _WIN32
     ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 #else
-    std::fprintf(stderr, "actualizacion: abre %s\n", url.c_str());
+    // macOS: open; Linux: xdg-open. Sin shell: la direccion va como argumento.
+    if (const pid_t pid = fork(); pid == 0) {
+#ifdef __APPLE__
+        execlp("open", "open", url.c_str(), static_cast<char*>(nullptr));
+#else
+        execlp("xdg-open", "xdg-open", url.c_str(), static_cast<char*>(nullptr));
+#endif
+        _exit(127);
+    } else if (pid < 0) {
+        std::fprintf(stderr, "actualizacion: abre %s\n", url.c_str());
+    }
 #endif
 }

@@ -21,13 +21,19 @@ namespace dream::render {
 
 // An orange, a white and a near-black that reads as ink rather than as a hole in the card. A
 // palette and a layout are not anybody's property; a logo is, so this screen carries none.
-constexpr std::uint32_t kUiOrange = 0xFF2D8BEEu;  // RGBA, red in the low byte
+// Paleta del menu: variables (no constantes) para poder cambiar el tema en vivo (despues de la 9.11).
+// kUiOrange = acento (titulo, cursor, avisos); kUiWhite = texto sobre el acento; kUiCard = fondo de la
+// tarjeta (con alfa: la tarjeta puede dejar ver el juego); kUiInk = texto; kUiGrey = texto secundario
+// y lineas. Tema "clasico oscuro" (despues de la 9.11): el naranja de siempre sobre una tarjeta carbon al
+// 85% que deja ver el juego, con letras claras.
+inline std::uint32_t kUiOrange = 0xFF2D8BEEu;  // RGBA, red in the low byte
 // SystemSettings::net_delay: el anfitrion elige el retraso de los dos lados segun el ping.
 constexpr unsigned kNetDelayAuto = 7;
-constexpr std::uint32_t kUiWhite = 0xFFFFFFFFu;
-constexpr std::uint32_t kUiInk = 0xFF241E1Cu;
-constexpr std::uint32_t kUiGrey = 0xFF8A8A8Au;
-constexpr std::uint32_t kUiShade = 0xB4000000u;  // dims the game behind the card
+inline std::uint32_t kUiWhite = 0xFFFFFFFFu;
+inline std::uint32_t kUiCard = 0xD91E1818u;   // carbon (24, 24, 30) al 85%
+inline std::uint32_t kUiInk = 0xFFECECECu;
+inline std::uint32_t kUiGrey = 0xFF968C8Cu;
+inline std::uint32_t kUiShade = 0x80000000u;  // oscurece el juego detras de la tarjeta (menos que antes: se ve)
 
 class InputMenu {
 public:
@@ -177,6 +183,9 @@ struct SystemSettings {
     bool show_watchers = true;    // "N WATCHING" / "<NOMBRE> IS WATCHING" para los jugadores
     bool replay_info = true;      // linea REPLAY/LIVE con nombres, tiempo y ayuda (OUT OF SYNC se ve igual)
     bool input_history = true;    // cuadro de direcciones y botones de cada jugador
+    // Medidor de cuadros (despues de la 9.11): arranque, activo, recuperacion y ventaja abajo, como el de
+    // Street Fighter 6. Solo sin red y al ver una repeticion.
+    bool frame_meter = false;
     // 9.9.3: los tres personajes de cada equipo en los paneles laterales (solo con WINDOW 16:9).
     bool team_names = true;
     // PLAYERS (9.9.3): nombre y marcador son una sola seccion con tres estados: 0 apagado, 1 nombre,
@@ -305,7 +314,8 @@ public:
     void draw(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height) const;
 
 private:
-    enum Page : int { kHomePage, kSystemPage, kCheatsPage, kNetplayPage, kPadTestPage, kOverlayPage, kReplaysPage };
+    enum Page : int { kHomePage, kSystemPage, kCheatsPage, kNetplayPage, kPadTestPage, kOverlayPage, kReplaysPage,
+                      kTrainingPage, kNetInfoPage };
     static constexpr int kReplaysPerPage = 10;
     int replay_pages() const noexcept {
         return std::max(1, (static_cast<int>(replays_.size()) + kReplaysPerPage - 1) / kReplaysPerPage);
@@ -366,18 +376,21 @@ private:
         kOvlWatchersRow,
         kOvlReplayInfoRow,
         kOvlInputsRow,
+        kOvlMeterRow,
         kOvlTeamsRow,
         kOvlP2NameRow,
         kReplaysRow,
         kReplaySaveRow,
         kReplayOverlayRow,
-        kReplay0, kReplay1, kReplay2, kReplay3, kReplay4, kReplay5, kReplay6, kReplay7, kReplay8, kReplay9
+        kReplay0, kReplay1, kReplay2, kReplay3, kReplay4, kReplay5, kReplay6, kReplay7, kReplay8, kReplay9,
+        kInfoRow,      // ON-SCREEN INFO en el inicio (despues de la 9.11; antes INFO PANELS dentro de SYSTEM)
+        kTrainingRow   // TRAINING en el inicio
     };
     std::vector<ReplayRow> replays_;
     int replay_page_ = 0;
     int replay_pick_ = -1;
     bool overlay_from_replays_ = false;  // INFO PANELS abierta desde REPLAYS: BACK vuelve alli
-    bool overlay_from_system_ = false;   // ... o desde SYSTEM (9.9.3)
+    bool overlay_from_home_ = false;     // ... o desde el inicio (ON-SCREEN INFO)
     std::string replay_note_;
 
     // Las filas visibles dependen de la página; row_ es el índice dentro de esa lista.

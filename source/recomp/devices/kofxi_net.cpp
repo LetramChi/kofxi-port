@@ -236,6 +236,7 @@ struct Net {
     // Entradas confirmadas de la sesion (p1 | p2 << 16 por cuadro de la sesion) y repeticion.
     std::vector<std::uint32_t> rec;
     std::vector<bool> rec_set;
+    int hist_fed = -1;  // ultimo cuadro confirmado que ya paso al historial de botones
     std::vector<std::uint32_t> replay;
     std::string replay_path;
     bool finished = false;
@@ -1166,6 +1167,21 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
                     }
                     N.rec[fi] = g_kofxi_net_inputs[0] | static_cast<std::uint32_t>(g_kofxi_net_inputs[1]) << 16;
                     N.rec_set[fi] = true;
+                }
+                // Historial de botones en red (despues de la 9.11): solo cuadros ya confirmados, los que
+                // quedaron mas atras que la ventana de rollback y el retraso (la misma regla que las
+                // repeticiones). Solo lee entradas: no toca la partida ni corre en los re-simulados.
+                if (!a.rolling_back && !N.solo && a.frame >= 0) {
+                    const int upto = a.frame - static_cast<int>(kofxi_net_unconfirmed_tail());
+                    const bool fight = (N.match_sig & 0xFFFFu) == 0x0303u;
+                    const bool cpu1 = ((N.match_sig >> 16) & 0xFu) == 2u, cpu2 = ((N.match_sig >> 20) & 0xFu) == 2u;
+                    if (N.hist_fed < upto - 120) N.hist_fed = upto - 120;  // tras un salto, solo lo reciente
+                    while (N.hist_fed < upto) {
+                        const auto ci = static_cast<std::size_t>(++N.hist_fed);
+                        if (N.hist_fed < 0 || ci >= N.rec_set.size() || !N.rec_set[ci]) continue;
+                        kofxi_live_input_net(static_cast<std::uint16_t>(N.rec[ci] & 0xFFFFu),
+                                             static_cast<std::uint16_t>(N.rec[ci] >> 16), fight, cpu1, cpu2);
+                    }
                 }
                 // Repeticiones (fase 11): un segundo despues del final ya estan confirmadas las entradas.
                 if (!a.rolling_back && !N.solo) {

@@ -633,14 +633,17 @@ void note_input(unsigned side, std::uint16_t buttons_active_low) {
 // Los botones de cada lado mientras se juega una pelea propia sin red (contra otra persona o contra la
 // CPU), para el cuadro de INPUT HISTORY. Se alimenta del mismo gancho del vblank que usa la grabacion,
 // pero no depende de que SAVE REPLAYS este encendido.
+// Despues de la 9.11: se ve en todo momento (seleccion, menus del juego, pelea) y se limpia al empezar
+// cada pelea; el lado de la CPU no tiene botones que mostrar.
 struct LiveHistory {
+    bool on = false;     // ya hay botones que mostrar (el juego corre sin red o en red)
     bool fight = false;
     bool cpu[2] = {false, false};
     std::deque<std::pair<std::uint16_t, std::uint32_t>> hist[2];
 } LH;
 
 void live_note(unsigned side, std::uint16_t buttons_active_low) {
-    if (!LH.fight) return;
+    if (!LH.on) return;
     const auto held = static_cast<std::uint16_t>(~buttons_active_low);
     auto& h = LH.hist[side];
     if (!h.empty() && h.front().first == held) {
@@ -658,9 +661,10 @@ void live_frame(const unsigned char* ram) {
         LH.hist[0].clear();
         LH.hist[1].clear();
     }
+    LH.on = true;
     LH.fight = fight;
-    LH.cpu[0] = ((sig >> 16) & 0xFu) == 2u;
-    LH.cpu[1] = ((sig >> 20) & 0xFu) == 2u;
+    LH.cpu[0] = fight && ((sig >> 16) & 0xFu) == 2u;
+    LH.cpu[1] = fight && ((sig >> 20) & 0xFu) == 2u;
 }
 
 std::uint32_t total_frames() {
@@ -1257,9 +1261,24 @@ void kofxi_live_input_reset() {
     g_leader_memo[1] = LeaderMemo{};
 }
 
+void kofxi_live_input_net(std::uint16_t p1, std::uint16_t p2, bool fight, bool cpu1, bool cpu2) {
+    // Partida en red: los botones de un cuadro ya confirmado (nunca los supuestos de GekkoNet, que un
+    // rollback puede cambiar). Mismo formato que en el vblank: activos en bajo.
+    if (fight && !LH.fight) {
+        LH.hist[0].clear();
+        LH.hist[1].clear();
+    }
+    LH.on = true;
+    LH.fight = fight;
+    LH.cpu[0] = fight && cpu1;
+    LH.cpu[1] = fight && cpu2;
+    live_note(0, p1);
+    live_note(1, p2);
+}
+
 KofxiLiveInput kofxi_live_input() {
     KofxiLiveInput v;
-    v.active = LH.fight;
+    v.active = LH.on;
     for (unsigned side = 0; side < 2; ++side) {
         v.cpu[side] = LH.cpu[side];
         v.history[side].assign(LH.hist[side].begin(), LH.hist[side].end());

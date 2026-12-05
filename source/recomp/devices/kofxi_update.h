@@ -19,6 +19,12 @@ struct KofxiUpdateInfo {
     std::string sha_url;  // adjunto SHA256.txt
     std::string page_url; // pagina del release (para descargar a mano)
     bool installable() const { return !zip_url.empty() && !sha_url.empty(); }
+    // El kit del release es de Windows: en macOS y Linux el menu ofrece solo la pagina (se compila a mano).
+#ifdef _WIN32
+    bool installable_here() const { return installable(); }
+#else
+    bool installable_here() const { return false; }
+#endif
 };
 
 // Lee la respuesta de la API de GitHub (un release, o la lista de releases: se usa el primero).

@@ -14,10 +14,7 @@
 #include <windows.h>
 #include <winhttp.h>
 #else
-#include <netdb.h>
-#include <sys/select.h>
-#include <sys/socket.h>
-#include <unistd.h>
+#include <curl/curl.h>
 #endif
 
 std::string kofxi_http_escape(const std::string& v) {
@@ -182,60 +179,43 @@ bool kofxi_http_download(const std::string&, KofxiHttpResult& out, std::size_t, 
     return false;
 }
 
-// Solo http:// (servidor local de pruebas). macOS: reemplazar por NSURLSession o libcurl para HTTPS.
+// HTTP(S) con libcurl (viene con macOS; en Linux, libcurl-dev).
+static size_t curl_sink(char* p, size_t sz, size_t n, void* user) {
+    static_cast<std::string*>(user)->append(p, sz * n);
+    return sz * n;
+}
+
 bool kofxi_http(const char* method, const std::string& url, const std::string& form, KofxiHttpResult& out,
                 int timeout_ms) {
     out = KofxiHttpResult{};
-    if (url.rfind("http://", 0) != 0) {
-        out.error = "HTTPS no implementado en este sistema (ver kofxi_http.cpp)";
+    CURL* c = curl_easy_init();
+    if (!c) {
+        out.error = "no se pudo iniciar libcurl";
         return false;
     }
-    const std::string rest = url.substr(7);
-    const auto slash = rest.find('/');
-    const std::string hostport = rest.substr(0, slash);
-    const std::string path = slash == std::string::npos ? "/" : rest.substr(slash);
-    const auto colon = hostport.rfind(':');
-    const std::string host = colon == std::string::npos ? hostport : hostport.substr(0, colon);
-    const std::string port = colon == std::string::npos ? "80" : hostport.substr(colon + 1);
-    addrinfo hints{}, *res = nullptr;
-    hints.ai_socktype = SOCK_STREAM;
-    if (getaddrinfo(host.c_str(), port.c_str(), &hints, &res) != 0 || !res) {
-        out.error = "no se encontro el servidor";
+    curl_easy_setopt(c, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, static_cast<long>(timeout_ms));
+    curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(timeout_ms));
+    curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(c, CURLOPT_USERAGENT, "kofxi");
+    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, curl_sink);
+    curl_easy_setopt(c, CURLOPT_WRITEDATA, &out.body);
+    if (std::strcmp(method, "POST") == 0) {
+        curl_easy_setopt(c, CURLOPT_POST, 1L);
+        curl_easy_setopt(c, CURLOPT_POSTFIELDS, form.c_str());
+        curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE, static_cast<long>(form.size()));
+    }
+    const CURLcode rc = curl_easy_perform(c);
+    long status = 0;
+    curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &status);
+    curl_easy_cleanup(c);
+    if (rc != CURLE_OK) {
+        out.body.clear();
+        out.error = curl_easy_strerror(rc);
         return false;
     }
-    const int s = socket(res->ai_family, SOCK_STREAM, 0);
-    timeval tv{timeout_ms / 1000, (timeout_ms % 1000) * 1000};
-    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
-    const bool ok = s >= 0 && connect(s, res->ai_addr, res->ai_addrlen) == 0;
-    freeaddrinfo(res);
-    if (!ok) {
-        if (s >= 0) close(s);
-        out.error = "no se pudo conectar";
-        return false;
-    }
-    std::string req = std::string(method) + " " + path + " HTTP/1.0\r\nHost: " + hostport + "\r\n";
-    if (!form.empty())
-        req += "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " + std::to_string(form.size()) +
-               "\r\n";
-    req += "\r\n" + form;
-    send(s, req.data(), req.size(), 0);
-    std::string all;
-    char buf[4096];
-    for (;;) {
-        const auto n = recv(s, buf, sizeof buf, 0);
-        if (n <= 0) break;
-        all.append(buf, static_cast<std::size_t>(n));
-    }
-    close(s);
-    const auto sp = all.find(' ');
-    const auto hdr_end = all.find("\r\n\r\n");
-    if (sp == std::string::npos || hdr_end == std::string::npos) {
-        out.error = "respuesta no valida";
-        return false;
-    }
-    out.status = std::atoi(all.c_str() + sp + 1);
-    out.body = all.substr(hdr_end + 4);
+    out.status = static_cast<int>(status);
     return true;
 }
 

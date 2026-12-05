@@ -44,13 +44,13 @@ TEST_CASE("an axis without a half is rejected rather than guessed") {
 
 TEST_CASE("defaults are the keyboard table the launcher always had") {
     const Bindings d = Bindings::defaults();
-    CHECK(d.keyboard[PadControl::A].text() == "key:Z");
+    CHECK(d.keyboard[PadControl::A].text() == "key:A");
     CHECK(d.keyboard[PadControl::Start].text() == "key:Return");
     CHECK(d.keyboard[PadControl::RightTrigger].text() == "key:W");
     // The d-pad drives the stick too, as the launcher used to do silently.
     CHECK(d.keyboard[PadControl::StickLeft].text() == "key:Left");
     // A pad works on first plug-in without visiting any UI.
-    CHECK(d.gamepad[PadControl::A].text() == "button:a");
+    CHECK(d.gamepad[PadControl::A].text() == "button:x");
     CHECK(d.gamepad[PadControl::RightTrigger].text() == "axis:righttrigger+");
     CHECK(d.gamepad[PadControl::StickUp].text() == "axis:lefty-");
 }
@@ -88,7 +88,7 @@ TEST_CASE("a damaged file leaves the game playable") {
         "a = key:Q\n",
         &w);
     CHECK(b.keyboard[PadControl::A].text() == "key:Space");       // the good line applied
-    CHECK(b.keyboard[PadControl::B].text() == "key:X");           // the bad one kept its default
+    CHECK(b.keyboard[PadControl::B].text() == "key:S");           // the bad one kept its default
     CHECK(b.keyboard[PadControl::Start].text() == "key:Return");  // absent lines keep theirs
     CHECK(b.deadzone_percent == 20);
     CHECK(w.find("banana") != std::string::npos);

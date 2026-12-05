@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# Scripts de macOS/Linux con fin de linea LF; el parche del port no se toca.
+*.sh text eol=lf
+*.command text eol=lf
+*.patch -text

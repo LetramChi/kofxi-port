@@ -41,7 +41,7 @@ endif()
 add_library(kofxi_devices STATIC
   devices/aw_rom.cpp devices/aw_cart.cpp devices/g1_dma.cpp devices/aw_flash.cpp devices/aw_board.cpp devices/aw_pad.cpp
   devices/register_devices.cpp devices/uni_probe.cpp devices/uni_manual.cpp devices/versus.cpp
-  devices/live_input.cpp devices/host_sampler.cpp devices/kofxi_cheats.cpp devices/kofxi_restart.cpp devices/kofxi_idle.cpp devices/kofxi_state.cpp devices/kofxi_watch.cpp devices/kofxi_net.cpp devices/kofxi_net_lobby.cpp devices/kofxi_http.cpp devices/kofxi_udp.cpp devices/kofxi_combo.cpp devices/kofxi_prepare.cpp devices/kofxi_update.cpp devices/kofxi_frameprof.cpp devices/kofxi_spectate.cpp
+  devices/live_input.cpp devices/host_sampler.cpp devices/kofxi_cheats.cpp devices/kofxi_restart.cpp devices/kofxi_idle.cpp devices/kofxi_state.cpp devices/kofxi_watch.cpp devices/kofxi_net.cpp devices/kofxi_net_lobby.cpp devices/kofxi_http.cpp devices/kofxi_udp.cpp devices/kofxi_combo.cpp devices/kofxi_framedata.cpp devices/kofxi_prepare.cpp devices/kofxi_update.cpp devices/kofxi_frameprof.cpp devices/kofxi_spectate.cpp
   devices/kofxi_replay.cpp devices/kofxi_deflate.c
   ../decomp/kofxi/src/uni.c ../decomp/kofxi/src/uni_resource_regs.c
   ../decomp/kofxi/src/uni_a029_0c6338_regs.c ../decomp/kofxi/src/uni_a029_0c6200_regs.c
@@ -66,6 +66,10 @@ target_include_directories(kofxi_devices PRIVATE ../decomp/kofxi/include ../deco
 target_link_libraries(kofxi_devices PUBLIC dream::runtime gekkonet)
 # Preparacion sin Python (fase 10.5): el descompresor de miniz, que ya viene con libchdr.
 target_link_libraries(kofxi_devices PRIVATE miniz)
+if(NOT WIN32)
+  find_package(CURL REQUIRED)
+  target_link_libraries(kofxi_devices PRIVATE CURL::libcurl)
+endif()
 target_include_directories(kofxi_devices PRIVATE ${DREAM_ROOT_SUB}/third_party/libchdr/deps/miniz-3.1.2)
 # Repeticiones (fase 11): copia propia de miniz con compresor y nombres prefijados.
 target_include_directories(kofxi_devices PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz_kofxi)
@@ -794,7 +798,15 @@ if(DREAM_DEV_INTERPRETER AND TARGET kofxi_boot)
   endif()
 endif()
 # Version del juego (fase 10.5): portada del menu F2, aviso de version nueva y propiedades del EXE.
-set(KOFXI_VERSION "9.10" CACHE STRING "Version de KOF XI que muestra el juego")
+set(KOFXI_VERSION "9.11" CACHE STRING "Version de KOF XI que muestra el juego")
+# Version de compatibilidad en red (version + huella de las fuentes); se recalcula en cada compilacion.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_custom_target(kofxi_compat_id
+  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake_compat_id.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/.." "${CMAKE_CURRENT_BINARY_DIR}/compat/kofxi_compat_id.h" "${KOFXI_VERSION}"
+  BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/compat/kofxi_compat_id.h" VERBATIM)
+add_dependencies(kofxi_devices kofxi_compat_id)
+target_include_directories(kofxi_devices PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/compat")
 if(TARGET kofxi_boot)
   target_link_libraries(kofxi_boot PRIVATE kofxi_devices)
   target_compile_definitions(kofxi_boot PRIVATE KOFXI_VERSION="${KOFXI_VERSION}")
@@ -824,7 +836,7 @@ add_test(NAME kofxi.devices COMMAND kofxi_devices_tests)
 target_compile_definitions(dream_runtime PUBLIC DREAM_SCHEDULER_DEADLINE_CACHE=1)
 
 if(TARGET dream::render_vk)
-  if(WIN32 OR KOFXI_TEST_WINDOWS_UI)
+  if(WIN32 OR UNIX OR KOFXI_TEST_WINDOWS_UI)
     add_subdirectory(windows_ui)
   endif()
   add_executable(kofxi_render_capture tools/render_capture.cpp)
@@ -910,3 +922,8 @@ if(NOT TARGET kofxi_boot)
   endif()
   dream_target_defaults(kofxi_boot_check)
 endif()
+
+# Preparador de la ROM por consola, para el kit que compila en el PC del jugador.
+add_executable(kofxi_preparar tools/kofxi_preparar.cpp)
+target_include_directories(kofxi_preparar PRIVATE devices)
+target_link_libraries(kofxi_preparar PRIVATE kofxi_devices)

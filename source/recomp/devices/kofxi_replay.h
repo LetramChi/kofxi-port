@@ -112,13 +112,17 @@ struct KofxiFightView {
 KofxiFightView kofxi_fight_view(const unsigned char* ram);
 
 // Historial de botones de la pelea propia en curso, sin red (9.9.3): contra otra persona o contra la CPU.
-// active: hay una pelea; cpu[lado]: ese lado lo juega la CPU (no tiene botones que mostrar).
+// active: hay botones que mostrar (en todo momento desde despues de la 9.11; se limpia al empezar cada
+// pelea); cpu[lado]: en la pelea, ese lado lo juega la CPU (no tiene botones que mostrar).
 struct KofxiLiveInput {
     bool active = false;
     bool cpu[2] = {false, false};
     std::vector<std::pair<std::uint16_t, std::uint32_t>> history[2];  // mas nuevo primero
 };
 KofxiLiveInput kofxi_live_input();
+// Historial en red: una vez por cuadro confirmado, con los botones de P1 y P2 de ese cuadro (activos en
+// bajo, como llegan al vblank). fight: la escena es una pelea; cpuN: ese lado lo juega la CPU.
+void kofxi_live_input_net(std::uint16_t p1, std::uint16_t p2, bool fight, bool cpu1, bool cpu2);
 void kofxi_live_input_reset();
 
 // Bufer ya preparado para un estado completo (~27 MB): evita el tiron de pedir memoria nueva en pleno

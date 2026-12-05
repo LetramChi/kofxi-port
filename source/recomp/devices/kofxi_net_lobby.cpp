@@ -8,6 +8,7 @@
 //
 //   anfitrion: host,port=7000,delay=2,window=6[,test]
 //   invitado : join=192.168.1.20:7000,port=7000,delay=2
+#include "kofxi_compat_id.h"
 #include "kofxi_net_lobby.h"
 #include "kofxi_http.h"
 
@@ -37,11 +38,16 @@ static void close_sock(sock_t s) { closesocket(s); }
 static constexpr sock_t kBad = INVALID_SOCKET;
 #else
 #include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 using sock_t = int;
 static void close_sock(sock_t s) { close(s); }
 static constexpr sock_t kBad = -1;
@@ -152,15 +158,34 @@ std::uint64_t state_key(std::uint64_t exe_h, std::uint64_t data_h, const std::ve
     return h ? h : 1;
 }
 
-fs::path own_exe() {
-#ifdef _WIN32
-    wchar_t buf[MAX_PATH * 2];
-    const DWORD n = GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(std::size(buf)));
-    return fs::path(std::wstring(buf, n));
-#else
-    std::error_code ec;
-    return fs::read_symlink("/proc/self/exe", ec);
-#endif
+// Identidad del juego que se presenta al otro lado: la version de compatibilidad grabada al compilar
+// (igual en Windows, macOS y Linux si las fuentes son las mismas). La sincronia la sigue vigilando la
+// comparacion de memoria cada 120 cuadros.
+// Variables de entorno que cambian como corre el juego (funciones en C, salto de esperas, sonido,
+// semillas de prueba). Si un PC las tiene distintas, la partida se separaria aunque la version sea la
+// misma: entran en la huella, y el registro dice cuales hay (9.11).
+constexpr const char* kSimEnv[] = {"KOFXI_C_FUNCS", "KOFXI_IDLE_SKIP", "KOFXI_DSP_OFF", "KOFXI_DSP_KEEP",
+                                   "KOFXI_MIX_QUIET", "KOFXI_RAM_POKE", "KOFXI_RESOURCE_SEED", "KOFXI_MODE_SEED",
+                                   "KOFXI_MODE_SEED_EARLY", "KOFXI_DIRECT_ENTRY"};
+
+std::string sim_env_text() {
+    std::string out;
+    for (const char* name : kSimEnv) {
+        const char* v = std::getenv(name);
+        if (!v || !*v) continue;
+        // KOFXI_C_FUNCS=none es lo normal (el arranque portable lo pone): no cuenta como cambio.
+        if (std::strcmp(name, "KOFXI_C_FUNCS") == 0 && std::strcmp(v, "none") == 0) continue;
+        out += (out.empty() ? "" : " ") + std::string(name) + "=" + v;
+    }
+    return out;
+}
+
+std::uint64_t build_hash() {
+    const char* id = KOFXI_COMPAT_ID;
+    std::uint64_t h = hash_bytes(0xCBF29CE484222325ull, reinterpret_cast<const unsigned char*>(id), std::strlen(id));
+    const std::string env = sim_env_text();
+    if (!env.empty()) h = hash_bytes(h, reinterpret_cast<const unsigned char*>(env.data()), env.size());
+    return h;
 }
 
 std::uint64_t data_hash() {
@@ -687,7 +712,7 @@ double median(std::vector<double> v) {
 const char* reject_text_en(unsigned r) {
     switch (r) {
         case kBadProto: return "DIFFERENT NETPLAY VERSION";
-        case kBadExe: return "THE GAME EXE (KOFXI_BOOT) IS NOT THE SAME ON BOTH PCS";
+        case kBadExe: return "DIFFERENT GAME VERSION (THIS PC: " KOFXI_COMPAT_ID ")";
         case kBadData: return "THE GAME DATA IS NOT THE SAME ON BOTH PCS";
         default: return "REJECTED";
     }
@@ -695,7 +720,7 @@ const char* reject_text_en(unsigned r) {
 const char* reject_text(unsigned r) {
     switch (r) {
         case kBadProto: return "version de red distinta";
-        case kBadExe: return "el ejecutable (kofxi_boot) no es el mismo en los dos PCs";
+        case kBadExe: return "version del juego distinta (este equipo: " KOFXI_COMPAT_ID ")";
         case kBadData: return "los datos del juego (carpeta data o el payload) no son iguales";
         default: return "rechazado";
     }
@@ -962,6 +987,23 @@ std::string kofxi_net_local_ips() {
     WSADATA wsa;
     WSAStartup(MAKEWORD(2, 2), &wsa);
 #endif
+#ifndef _WIN32
+    // En macOS el nombre del equipo no siempre resuelve a sus direcciones: se leen las interfaces.
+    // Incluye las de una VPN (Tailscale, ZeroTier...), que es la direccion util para jugar lejos.
+    ifaddrs* list = nullptr;
+    if (getifaddrs(&list) == 0) {
+        for (auto* a = list; a; a = a->ifa_next) {
+            if (!a->ifa_addr || a->ifa_addr->sa_family != AF_INET || !(a->ifa_flags & IFF_UP)) continue;
+            char ip[64] = {};
+            inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(a->ifa_addr)->sin_addr, ip, sizeof ip);
+            const std::string t = ip;
+            if (t.rfind("127.", 0) == 0 || t.rfind("169.254.", 0) == 0) continue;
+            out += (out.empty() ? "" : " ") + t;
+        }
+        freeifaddrs(list);
+    }
+    return out.empty() ? "SEE IFCONFIG" : out;
+#else
     char host[256] = {};
     if (gethostname(host, sizeof host) == 0) {
         addrinfo hints{}, *res = nullptr;
@@ -979,6 +1021,7 @@ std::string kofxi_net_local_ips() {
         }
     }
     return out.empty() ? "SEE IPCONFIG" : out;
+#endif
 }
 
 bool kofxi_net_lobby_wanted() {
@@ -997,8 +1040,10 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
     g_cancel = false;
     error_ui("");
     say("CHECKING THE GAME FILES...", "calculando la huella del ejecutable y de los datos...");
-    std::uint64_t exe_h = 0xCBF29CE484222325ull;
-    if (!hash_file(own_exe(), exe_h)) exe_h = 0;
+    const std::uint64_t exe_h = build_hash();
+    say("", "version de compatibilidad %s", KOFXI_COMPAT_ID);
+    if (const std::string env = sim_env_text(); !env.empty())
+        say("", "opciones que cambian la simulacion (deben ser iguales en los dos PCs): %s", env.c_str());
     const std::uint64_t data_h = data_hash();
     say("", "ejecutable %016llx, datos %016llx (%.1f s)", (unsigned long long)exe_h, (unsigned long long)data_h,
         secs_since(t0));
@@ -1292,12 +1337,12 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                 const std::string why = reply_get(r.body, "error");
                 error = why == "not_found" ? "no hay ninguna partida esperando con el codigo " + pretty_code(code) +
                                                  " (revisa el codigo; vence si el anfitrion cancela)"
-                        : why == "version" ? std::string("el anfitrion tiene otra version del juego (EXE o datos distintos)")
+                        : why == "version" ? std::string("el anfitrion tiene otra version o datos distintos (este equipo: " KOFXI_COMPAT_ID ")")
                         : why == "busy"    ? std::string("esa partida ya tiene un invitado")
                                            : "el servidor de partidas respondio " + std::to_string(r.status) + " " + why;
                 error_ui(why == "not_found" ? "NO MATCH IS WAITING WITH CODE " + pretty_code(code) +
                                                   " (CHECK THE CODE; IT ENDS IF THE HOST CANCELS)"
-                         : why == "version" ? std::string("THE HOST HAS ANOTHER VERSION OF THE GAME (DIFFERENT EXE OR DATA)")
+                         : why == "version" ? std::string("HOST HAS ANOTHER VERSION OR DATA (THIS PC: " KOFXI_COMPAT_ID ")")
                          : why == "busy"    ? std::string("THAT MATCH ALREADY HAS A PLAYER 2")
                                             : "THE MATCH SERVER ANSWERED " + std::to_string(r.status));
                 return false;
@@ -1540,14 +1585,7 @@ unsigned kofxi_net_suggest_delay(double rtt_ms) {
 std::vector<KofxiNetHost> kofxi_net_discover(unsigned short port, int wait_ms) {
     std::vector<KofxiNetHost> found;
     // Huellas propias (una vez): para marcar las partidas de otra version.
-    static std::uint64_t my_exe = 0, my_data = 0;
-    static bool hashed = false;
-    if (!hashed) {
-        my_exe = 0xCBF29CE484222325ull;
-        if (!hash_file(own_exe(), my_exe)) my_exe = 0;
-        my_data = data_hash();
-        hashed = true;
-    }
+    static const std::uint64_t my_exe = build_hash(), my_data = data_hash();
     Socket sock;
     if (!sock.open(0)) return found;
     int yes = 1;
@@ -1682,8 +1720,8 @@ bool kofxi_state_file_write(const std::string& path, std::uint64_t key, std::uin
 
 // Huella de ejecutable y datos de este PC, como la escribe la sala en "fp=" (espectadores, 9.9.2).
 std::string kofxi_net_fingerprint() {
-    std::uint64_t exe_h = 0xCBF29CE484222325ull;
-    if (!hash_file(own_exe(), exe_h)) exe_h = 0;
+    // Version de compatibilidad (no los bytes del ejecutable): igual en Windows, macOS y Linux.
+    const std::uint64_t exe_h = build_hash();
     const std::uint64_t data_h = data_hash();
     char t[40];
     std::snprintf(t, sizeof t, "%016llx%016llx", (unsigned long long)exe_h, (unsigned long long)data_h);
@@ -1795,8 +1833,8 @@ bool kofxi_net_watch_lookup(const std::string& code_in, const std::string& name,
         error_en = "THE MATCH SERVER IS TURNED OFF (KOFXI_MATCH_SERVER=OFF)";
         return false;
     }
-    std::uint64_t exe_h = 0xCBF29CE484222325ull;
-    if (!hash_file(own_exe(), exe_h)) exe_h = 0;
+    // Version de compatibilidad (no los bytes del ejecutable): igual en Windows, macOS y Linux.
+    const std::uint64_t exe_h = build_hash();
     const std::uint64_t data_h = data_hash();
     char version[64];
     std::snprintf(version, sizeof version, "k%u-%016llx-%016llx", static_cast<unsigned>(kProto),
