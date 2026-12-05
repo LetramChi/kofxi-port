@@ -26,6 +26,7 @@ void kofxi_state_load_portable(dream::System& sys, const std::vector<std::uint8_
 [[noreturn]] void kofxi_state_resume(dream::System& sys, std::uint32_t pc);
 std::uint32_t kofxi_match_signature(const unsigned char* ram);
 void kofxi_team_ids(const unsigned char* ram, unsigned side, unsigned out[3]);
+int kofxi_team_leader(const unsigned char* ram, unsigned side);
 const char* kofxi_char_name(unsigned id);
 bool kofxi_versus_active();
 
@@ -39,7 +40,7 @@ constexpr std::uint32_t kMaxFrames = 60u * 60u * 20u;  // una pelea de mas de 20
 constexpr std::uint32_t kSceneFight = 0x0303u;
 constexpr std::size_t kRoundClock = 0x27CB78u;  // u16, 99 al empezar cada round
 constexpr std::size_t kFlashSize = 128u << 10;
-constexpr std::size_t kHistory = 12;
+constexpr std::size_t kHistory = 28;
 
 struct Config {
     std::string dir = "replays";
@@ -314,6 +315,46 @@ bool kofxi_replay_read_file(const std::string& path, KofxiReplayFile& f, bool he
     return true;
 }
 
+namespace {
+// El juego borra la marca de lider del equipo que pierde un KO: se recuerda la ultima vista mientras el
+// equipo siga siendo el mismo (se olvida al cambiar de personajes o al reiniciar el juego).
+struct LeaderMemo {
+    int slot = -1;
+    unsigned ids[3] = {0xFFu, 0xFFu, 0xFFu};
+} g_leader_memo[2];
+}  // namespace
+
+KofxiFightView kofxi_fight_view(const unsigned char* ram) {
+    KofxiFightView v;
+    if (!ram) return v;
+    const std::uint32_t sig = kofxi_match_signature(ram);
+    v.in_fight = (sig & 0xFFFFu) == kSceneFight;
+    // Fuera de la pelea (tambien la pausa de KO entre personajes) no se olvida: el juego ya puede haber
+    // borrado la marca del equipo que perdio, y al volver a pelear se sigue mostrando el mismo lider.
+    if (!v.in_fight) return v;
+    v.cpu[0] = ((sig >> 16) & 0xFu) == 2u;
+    v.cpu[1] = ((sig >> 20) & 0xFu) == 2u;
+    for (unsigned side = 0; side < 2; ++side) {
+        unsigned ids[3];
+        kofxi_team_ids(ram, side, ids);
+        for (unsigned i = 0; i < 3; ++i) {
+            const char* n = kofxi_char_name(ids[i]);
+            if (n) v.team[side][i] = n;
+        }
+        LeaderMemo& memo = g_leader_memo[side];
+        const bool same_team = memo.ids[0] == ids[0] && memo.ids[1] == ids[1] && memo.ids[2] == ids[2];
+        const int now = kofxi_team_leader(ram, side);
+        if (now >= 0) {
+            memo.slot = now;
+            for (unsigned i = 0; i < 3; ++i) memo.ids[i] = ids[i];
+        } else if (!same_team) {
+            memo = LeaderMemo{};
+        }
+        v.leader[side] = memo.slot;
+    }
+    return v;
+}
+
 std::uint32_t kofxi_replay_ram_hash(const unsigned char* ram, std::int64_t frame, unsigned set) {
     return ram_hash(ram, frame, set);
 }
@@ -491,7 +532,61 @@ struct Player {
     std::uint32_t desync_frame = 0;
     std::uint16_t last_in[2] = {0, 0};
     std::deque<std::pair<std::uint16_t, std::uint32_t>> hist[2];
+    bool live = false;        // espectador: los cuadros siguen llegando (9.9.2)
+    bool live_ended = false;  // ya no llegan mas
 } P;
+
+// Repeticion en vivo (9.9.2): lo que deja el hilo del espectador, que el hilo del juego recoge en el
+// punto de cuadro (o en el vblank mientras espera cuadros).
+constexpr std::uint32_t kLiveMargin = 120;  // unos 2 s
+struct LiveFeed {
+    std::mutex m;
+    bool has_file = false;
+    KofxiReplayFile file;
+    std::vector<std::uint32_t> inputs, hashes;
+    bool ended = false;
+} LF;
+std::atomic<int> g_live_state{0};
+std::atomic<std::uint32_t> g_live_buffered{0};
+
+std::uint32_t live_buffered() {
+    return P.k < P.f.inputs.size() ? static_cast<std::uint32_t>(P.f.inputs.size() - P.k) : 0u;
+}
+
+// Hilo del juego: recoge un archivo nuevo y los cuadros que llegaron.
+void live_merge() {
+    std::lock_guard<std::mutex> lock(LF.m);
+    if (LF.has_file && P.st == St::Off && !kofxi_net_on()) {
+        P.f = std::move(LF.file);
+        LF.file = KofxiReplayFile{};
+        LF.has_file = false;
+        P.live = true;
+        P.live_ended = false;
+        P.k = 0;
+        P.st = St::Pending;
+        g_live_state = 1;
+        std::fprintf(stderr, "espectador: estado recibido (cuadro %lld), esperando %u cuadros de margen\n",
+                     static_cast<long long>(P.f.f0), kLiveMargin);
+    }
+    if (P.live) {
+        P.f.inputs.insert(P.f.inputs.end(), LF.inputs.begin(), LF.inputs.end());
+        P.f.hashes.insert(P.f.hashes.end(), LF.hashes.begin(), LF.hashes.end());
+        if (LF.ended && !P.live_ended) {
+            P.live_ended = true;
+            std::fprintf(stderr, "espectador: no llegan mas cuadros (%zu en total)\n", P.f.inputs.size());
+        }
+    }
+    LF.inputs.clear();
+    LF.hashes.clear();
+    if (P.live) g_live_buffered = live_buffered();
+}
+
+// Velocidad del vivo: x1 con unos 2 s de margen; mas atras, x2 o x4 hasta volver a ese margen.
+unsigned live_speed() {
+    if (P.live_ended) return 1;
+    const std::uint32_t b = live_buffered();
+    return b > kLiveMargin * 2 ? 4u : b > kLiveMargin + kLiveMargin / 3 ? 2u : 1u;
+}
 
 // Verificacion (9.9b, --verificar-replays): reproduce una lista de repeticiones a toda velocidad,
 // sin mostrar casi nada, y anota cuales se separan de lo grabado.
@@ -534,6 +629,40 @@ void note_input(unsigned side, std::uint16_t buttons_active_low) {
     while (h.size() > kHistory) h.pop_back();
 }
 
+// ---------------------------------------------------------------- historial en vivo (9.9.3)
+// Los botones de cada lado mientras se juega una pelea propia sin red (contra otra persona o contra la
+// CPU), para el cuadro de INPUT HISTORY. Se alimenta del mismo gancho del vblank que usa la grabacion,
+// pero no depende de que SAVE REPLAYS este encendido.
+struct LiveHistory {
+    bool fight = false;
+    bool cpu[2] = {false, false};
+    std::deque<std::pair<std::uint16_t, std::uint32_t>> hist[2];
+} LH;
+
+void live_note(unsigned side, std::uint16_t buttons_active_low) {
+    if (!LH.fight) return;
+    const auto held = static_cast<std::uint16_t>(~buttons_active_low);
+    auto& h = LH.hist[side];
+    if (!h.empty() && h.front().first == held) {
+        ++h.front().second;
+        return;
+    }
+    h.emplace_front(held, 1u);
+    while (h.size() > kHistory) h.pop_back();
+}
+
+void live_frame(const unsigned char* ram) {
+    const std::uint32_t sig = kofxi_match_signature(ram);
+    const bool fight = (sig & 0xFFFFu) == kSceneFight;
+    if (fight && !LH.fight) {  // empieza una pelea: la lista parte limpia
+        LH.hist[0].clear();
+        LH.hist[1].clear();
+    }
+    LH.fight = fight;
+    LH.cpu[0] = ((sig >> 16) & 0xFu) == 2u;
+    LH.cpu[1] = ((sig >> 20) & 0xFu) == 2u;
+}
+
 std::uint32_t total_frames() {
     return static_cast<std::uint32_t>(P.f.kind == 1 ? P.f.inputs.size() : P.f.hashes.size());
 }
@@ -548,6 +677,11 @@ void restore_after(dream::System& sys) {
     g_kofxi_net_inputs[1] = P.ret_net_inputs[1];
     P.flash_suspended = false;
     P.st = St::Off;
+    if (P.live) {
+        P.live = false;
+        g_live_state = 3;
+        g_live_buffered = 0;
+    }
     give_buffer(std::move(P.ret));
     P.f = KofxiReplayFile{};
     (void)sys;
@@ -604,7 +738,9 @@ void start_playback(dream::System& sys) {
     P.last_clock = read16(sys.memory.ram(), kRoundClock);
     P.hist[0].clear();
     P.hist[1].clear();
-    std::fprintf(stderr, "repeticion: reproduciendo (%u cuadros)\n", total_frames());
+    if (P.live) g_live_state = 2;
+    std::fprintf(stderr, P.live ? "espectador: mirando (%u cuadros de margen)\n" : "repeticion: reproduciendo (%u cuadros)\n",
+                 total_frames());
     kofxi_state_resume(sys, kFramePointEntry);
 }
 
@@ -666,6 +802,11 @@ void play_frame(dream::System& sys) {
     if (P.skipping && ((kofxi_match_signature(ram) & 0xFFFFu) != kSceneFight || clock > P.last_clock)) P.skipping = false;
     P.last_clock = clock;
     ++P.k;
+    if (P.live) {
+        g_live_buffered = live_buffered();
+        if (P.live_ended && P.k >= total_frames()) P.st = St::Stopping;
+        return;  // sin cuadros nuevos todavia: el vblank espera (kofxi_replay_hold_vblank)
+    }
     if (P.k >= total_frames()) P.st = St::Stopping;  // vuelve en el proximo cuadro
 }
 
@@ -745,6 +886,20 @@ void verify_step() {
 }  // namespace
 
 void kofxi_replay_frame_point(dream::System& sys) {
+    live_merge();
+    if (P.live && P.st == St::Pending) {
+        if (P.f.inputs.size() < kLiveMargin && !P.live_ended) {
+            local_record(sys);  // el juego propio sigue mientras llega el margen
+            return;
+        }
+        if (P.f.inputs.empty()) {  // se corto antes de empezar
+            P.live = false;
+            P.st = St::Off;
+            P.f = KofxiReplayFile{};
+            g_live_state = 3;
+            return;
+        }
+    }
     switch (P.st) {
         case St::Pending: local_abort("empieza una repeticion"); start_playback(sys); return;
         case St::Stopping:
@@ -759,6 +914,7 @@ void kofxi_replay_frame_point(dream::System& sys) {
         if (P.st == St::Pending) kofxi_replay_frame_point(sys);  // empieza ya, en este mismo punto
         return;
     }
+    live_frame(sys.memory.ram());
     local_record(sys);
 }
 
@@ -773,6 +929,7 @@ void kofxi_replay_vblank_p2(std::uint64_t vblank, std::uint16_t& buttons) {
         return;
     }
     if (P.st != St::Off) return;
+    live_note(1, buttons);
     local_vblank(vblank, buttons, true);
 }
 
@@ -787,6 +944,7 @@ void kofxi_replay_vblank_p1(std::uint64_t vblank, std::uint16_t& buttons) {
         return;
     }
     if (P.st != St::Off) return;
+    live_note(0, buttons);
     local_vblank(vblank, buttons, false);
 }
 
@@ -935,21 +1093,26 @@ void kofxi_replay_stop() {
     else if (P.st == St::Pending) {
         P.st = St::Off;
         P.f = KofxiReplayFile{};
+        if (P.live) {
+            P.live = false;
+            g_live_state = 3;
+        }
     }
     P.paused = false;
 }
 
 void kofxi_replay_toggle_pause() {
-    if (P.st != St::Playing) return;
+    if (P.st != St::Playing || P.live) return;
     P.paused = !P.paused;
     P.steps = 0;
 }
 
 void kofxi_replay_step() {
-    if (P.st == St::Playing && P.paused) ++P.steps;
+    if (P.st == St::Playing && P.paused && !P.live) ++P.steps;
 }
 
 void kofxi_replay_change_speed(int delta) {
+    if (P.live) return;
     static const unsigned kSpeeds[] = {1, 2, 4};
     int i = P.speed >= 4 ? 2 : P.speed >= 2 ? 1 : 0;
     i = std::clamp(i + delta, 0, 2);
@@ -957,7 +1120,7 @@ void kofxi_replay_change_speed(int delta) {
 }
 
 void kofxi_replay_skip_round() {
-    if (P.st != St::Playing) return;
+    if (P.st != St::Playing || P.live) return;
     P.skipping = true;
     P.paused = false;
 }
@@ -965,6 +1128,10 @@ void kofxi_replay_skip_round() {
 bool kofxi_replay_playing() { return P.st != St::Off; }
 
 bool kofxi_replay_hold_vblank() {
+    if (P.live && P.st == St::Playing) {
+        live_merge();  // mientras espera no hay punto de cuadro: los cuadros se recogen aqui
+        return P.k >= P.f.inputs.size() && !P.live_ended;
+    }
     if (P.st != St::Playing || !P.paused) return false;
     if (P.steps > 0) {
         --P.steps;
@@ -976,17 +1143,57 @@ bool kofxi_replay_hold_vblank() {
 unsigned kofxi_replay_speed_now() {
     if (V.active) return 0;  // verificacion: a toda velocidad, tambien entre una y otra
     if (P.st != St::Playing) return 1;
+    if (P.live) return live_speed();
     return P.skipping ? 0u : P.speed;
 }
 
 bool kofxi_replay_should_present(std::uint64_t vblank) {
     if (V.active) return vblank % 30 == 0;
     if (P.st != St::Playing) return true;
+    if (P.live) return live_speed() <= 1 || vblank % live_speed() == 0;
     if (P.skipping) return false;
     return P.speed <= 1 || vblank % P.speed == 0;
 }
 
-bool kofxi_replay_quiet() { return V.active || (P.st == St::Playing && (P.skipping || P.speed > 1)); }
+bool kofxi_replay_quiet() {
+    return V.active || (P.st == St::Playing && (P.live ? live_speed() > 1 : (P.skipping || P.speed > 1)));
+}
+
+std::vector<std::uint8_t> kofxi_replay_state_buffer() { return take_buffer(); }
+void kofxi_replay_state_buffer_return(std::vector<std::uint8_t>&& b) { give_buffer(std::move(b)); }
+
+bool kofxi_replay_live_begin(KofxiReplayFile&& f) {
+    std::lock_guard<std::mutex> lock(LF.m);
+    if (LF.has_file || g_live_state == 1 || g_live_state == 2) return false;
+    LF.file = std::move(f);
+    LF.file.kind = 1;
+    LF.has_file = true;
+    LF.inputs.clear();
+    LF.hashes.clear();
+    LF.ended = false;
+    g_live_state = 1;
+    return true;
+}
+
+void kofxi_replay_live_feed(const std::vector<std::uint32_t>& inputs, const std::vector<std::uint32_t>& hashes) {
+    std::lock_guard<std::mutex> lock(LF.m);
+    LF.inputs.insert(LF.inputs.end(), inputs.begin(), inputs.end());
+    LF.hashes.insert(LF.hashes.end(), hashes.begin(), hashes.end());
+}
+
+void kofxi_replay_live_end() {
+    std::lock_guard<std::mutex> lock(LF.m);
+    LF.ended = true;
+    if (LF.has_file) {  // nunca empezo
+        LF.has_file = false;
+        LF.file = KofxiReplayFile{};
+        g_live_state = 3;
+    }
+}
+
+int kofxi_replay_live_state() { return g_live_state.load(); }
+std::uint32_t kofxi_replay_live_buffered() { return g_live_buffered.load(); }
+bool kofxi_replay_live_desync() { return P.live && P.desync; }
 
 bool kofxi_replay_verify_start(const std::string& dir) {
     if (V.active || V.done) return false;
@@ -1036,11 +1243,28 @@ KofxiReplayStatus kofxi_replay_status() {
     s.desync = P.desync;
     s.desync_frame = P.desync_frame;
     const std::string kind = meta_of(P.f, "kind");
-    s.kind = kind == "net" ? "NET" : kind == "vs" ? "VS" : "CPU";
+    s.kind = P.live ? "LIVE" : kind == "net" ? "NET" : kind == "vs" ? "VS" : "CPU";
     s.p1 = meta_of(P.f, "p1");
     s.p2 = meta_of(P.f, "p2");
     for (unsigned side = 0; side < 2; ++side) s.history[side].assign(P.hist[side].begin(), P.hist[side].end());
     return s;
+}
+
+// Maquina nueva (reinicio del juego): el historial de la pelea anterior no sigue en pantalla.
+void kofxi_live_input_reset() {
+    LH = LiveHistory{};
+    g_leader_memo[0] = LeaderMemo{};
+    g_leader_memo[1] = LeaderMemo{};
+}
+
+KofxiLiveInput kofxi_live_input() {
+    KofxiLiveInput v;
+    v.active = LH.fight;
+    for (unsigned side = 0; side < 2; ++side) {
+        v.cpu[side] = LH.cpu[side];
+        v.history[side].assign(LH.hist[side].begin(), LH.hist[side].end());
+    }
+    return v;
 }
 
 bool kofxi_replay_flash_suspended() { return P.flash_suspended; }

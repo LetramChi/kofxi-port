@@ -39,8 +39,8 @@ jobs:
         # render.unit, translator.programs y dcdisc.pytest son pruebas del DreamRecomp original que no
         # se pusieron al dia con los cambios de KOF XI (menus, controles, discos de Dreamcast).
         run: ctest --output-on-failure -E "render.unit|translator.programs|dcdisc.pytest"
-      - name: Pruebas del menu F2, la actualizacion y las repeticiones
-        run: make system-menu-test update-test replay-sim-test
+      - name: Pruebas del menu F2, la ventana, la actualizacion, las repeticiones y los espectadores
+        run: make system-menu-test update-test replay-sim-test spectate-test
 
   windows:
     name: Windows · compilar (LLVM-MinGW)

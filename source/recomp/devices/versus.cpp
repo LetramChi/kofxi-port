@@ -1222,6 +1222,18 @@ std::uint32_t kofxi_scene_word(const unsigned char* ram) { return read(ram, 0x27
 void kofxi_team_ids(const unsigned char* ram, unsigned side, unsigned out[3]) {
     for (unsigned slot = 0; slot < 3; ++slot) out[slot] = read(ram, kTeam + side * kStride + 0x150 + slot * 0x20, 1);
 }
+// Lider del equipo (9.9.3): miembro 0..2, o -1 si no se sabe. Primero el bit 7 del byte de posicion de cada
+// miembro (kTeam + 0x15C + 0x20 * miembro, el que escriben los equipos directos de prueba), luego team+0x51.
+int kofxi_team_leader(const unsigned char* ram, unsigned side) {
+    const unsigned team = kTeam + side * kStride;
+    for (unsigned slot = 0; slot < 3; ++slot)
+        if (read(ram, team + 0x15C + slot * 0x20, 1) & 0x80) return static_cast<int>(slot);
+    // 9.9.3: en el juego real el bit anterior no aparece. El indice del lider (0..2, en el orden en que se
+    // eligieron los personajes) esta en team+0x51: comprobado en peleas con el lider en las tres posiciones
+    // contra el anillo verde de la pantalla de orden, y sigue igual despues de un KO.
+    const unsigned slot = read(ram, team + 0x51, 1);
+    return slot < 3 ? static_cast<int>(slot) : -1;
+}
 const char* kofxi_char_name(unsigned id) {
     static const char* const kNames[] = {
         "ASH", "OSWALD", "SHEN WOO", "ELISABETH", "DUO LON", "BENIMARU", "TERRY", "KIM",

@@ -20,6 +20,21 @@ void kofxi_net_lobby_set_status(std::function<void(const std::string&)> fn);
 std::string kofxi_net_lobby_internet();
 // Pide cortar la sala en curso (vuelve con error "cancelado").
 void kofxi_net_lobby_cancel();
+// Huella de ejecutable y datos de este PC (32 hex), la misma que la sala pasa en "fp=". Tarda ~0,2 s.
+std::string kofxi_net_fingerprint();
+// ---- Espectadores por internet (9.9.2, etapa 2) ----
+// Anfitrion, en el proceso de la partida: consulta la sala del servidor (code/token que paso la sala en
+// "mcode="/"mtok=") mientras dura la partida y entrega los espectadores que pidieron mirar.
+void kofxi_net_watch_beacon_start(const std::string& code, const std::string& token);
+void kofxi_net_watch_beacon_stop();  // cierra el codigo en el servidor (bloquea hasta ~4 s)
+bool kofxi_net_watch_beacon_take(std::vector<std::string>& addrs, std::string& name);
+std::string kofxi_net_watch_code();  // "ABC-DEF" mientras el codigo sirve; vacio si no
+// Espectador: busca la partida por su codigo. Elige un puerto propio (port), mira su direccion publica
+// por STUN y pide mirar; devuelve las direcciones del anfitrion. Bloquea unos segundos.
+bool kofxi_net_watch_lookup(const std::string& code, const std::string& name, unsigned short& port,
+                            std::vector<std::string>& addrs, std::string& host_name, std::string& error_en);
+// Repite el ultimo pedido (si el anfitrion no abrio paso a tiempo).
+bool kofxi_net_watch_repeat();
 // IPv4 de este PC en la red local (sin 127.x ni 169.254.x), separadas por espacios.
 std::string kofxi_net_local_ips();
 

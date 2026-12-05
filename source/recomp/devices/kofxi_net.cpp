@@ -21,6 +21,7 @@
 #include "kofxi_replay.h"
 #include "kofxi_net_lobby.h"
 #include "kofxi_udp.h"
+#include "kofxi_spectate.h"
 
 #include <algorithm>
 #include <atomic>
@@ -149,6 +150,8 @@ struct Net {
     unsigned short port = 7000;
     std::string peer = "127.0.0.1:7001";
     std::string my_name, peer_name;  // nombres de los jugadores (fase 9.4), los pone la sala
+    std::string match_code, match_token;  // codigo de internet (9.9.2): espectadores por codigo
+    std::string fingerprint;         // huella de ejecutable y datos (9.9.2, "fp="): la comparan los espectadores
     // Red simulada.
     bool sim = false;
     unsigned lat_ms = 0, jitter_ms = 0;
@@ -219,7 +222,7 @@ struct Net {
     double last_rx_us = 0, unstable_since_us = 0, recovered_at_us = 0;
     bool unstable = false, bye_sent = false;
     int remote_reason = 0;
-    unsigned disconnect_ms = 6000;
+    unsigned disconnect_ms = 12000;
     std::uint64_t unstable_events = 0;
     std::uint32_t match_sig = 0xFFFFFFFFu;
     // Marcador de la sesion (fase 9.4b): victorias por lado (P1, P2), solo en peleas versus (los dos
@@ -317,8 +320,9 @@ GekkoNetResult** sim_receive(int* length) {
     for (int i = 0; r && i < *length; ++i) {
         GekkoNetResult* res = r[i];
         const auto* d = static_cast<const unsigned char*>(res->data);
-        if (res->data_len >= 6 && std::memcmp(d, kControlMagic, 4) == 0) {
-            handle_control(d, res->data_len);
+        const bool spectator = kofxi_spect_host_packet(res->addr.data, res->addr.size, d, res->data_len);
+        if (spectator || (res->data_len >= 6 && std::memcmp(d, kControlMagic, 4) == 0)) {
+            if (!spectator) handle_control(d, res->data_len);
             N.base->free_data(res->addr.data);
             N.base->free_data(res->data);
             N.base->free_data(res);
@@ -438,6 +442,9 @@ void init() {
         else if (k == "skey") N.state_key = std::strtoull(v.c_str(), nullptr, 16);
         else if (k == "state") N.state_want = std::strtoull(v.c_str(), nullptr, 16);
         else if (k == "sfile") N.state_file = v;
+        else if (k == "fp") N.fingerprint = v;
+        else if (k == "mcode") N.match_code = v;
+        else if (k == "mtok") N.match_token = v;
     });
     N.prefix_active = N.prefix;
     g_stamp = stamp_now();
@@ -468,7 +475,16 @@ void init() {
         netlog("kofxi red: modo solo (entradas en el punto de cuadro, retraso %u, sin red)%s%s\n",
                      N.delay, N.prefix ? ", arranque hasta la seleccion" : "", N.test ? ", entradas de prueba" : "");
     else
-        netlog("kofxi red: configuracion: %s\n", e);
+    {
+        // La clave del servidor de partidas (mtok) no va al registro.
+        std::string shown = e;
+        const std::size_t at = shown.find(",mtok=");
+        if (at != std::string::npos) {
+            const std::size_t end = shown.find(',', at + 1);
+            shown.erase(at, end == std::string::npos ? std::string::npos : end - at);
+        }
+        netlog("kofxi red: configuracion: %s\n", shown.c_str());
+    }
     {
         const char* fl = std::getenv("KOFXI_NET_FLASH");
         const char* sd = std::getenv("KOFXI_SAVE_DIR");
@@ -521,7 +537,39 @@ void start_session() {
     }
     gekko_set_local_delay(N.sess, N.player, static_cast<unsigned char>(N.delay));
     gekko_set_input_prediction_window(N.sess, static_cast<unsigned char>(N.window));
-    // Desconexion automatica a los 6 s sin datos (el aviso de conexion inestable sale a los 0,75 s).
+    // Espectadores (9.9.2): se conectan al anfitrion por este mismo puerto.
+    if (N.player == 0 && !N.solo) {
+        KofxiSpectHostSource src;
+        // Un cuadro ya no cambia cuando quedo atras de lo que puede corregir un rollback (ventana mas los
+        // retrasos de los dos controles), con margen.
+        src.confirmed = [] {
+            const long long tail = static_cast<long long>(N.window) + std::max(N.delay, N.rival_delay) + 6;
+            return static_cast<int>(static_cast<long long>(N.new_frames) - 1 - tail);
+        };
+        src.frame = [](int f, std::uint32_t& in, std::uint32_t& hash) {
+            const auto i = static_cast<std::size_t>(f);
+            if (f < 0 || i >= N.rec_set.size() || !N.rec_set[i]) return false;
+            in = N.rec[i];
+            hash = i < N.trace_set.size() && N.trace_set[i] ? N.trace[i] : 0u;
+            return true;
+        };
+        src.trace_now = [](int f) -> std::uint32_t {
+            const auto i = static_cast<std::size_t>(f);
+            return f >= 0 && i < N.trace_set.size() && N.trace_set[i] ? N.trace[i] : 0u;
+        };
+        src.link = [](double& ping_ms, double& silent_s) {
+            ping_ms = 0;
+            silent_s = N.last_rx_us > 0 ? (now_us() - N.last_rx_us) / 1e6 : 0.0;
+            if (!N.sess || !N.started) return;
+            GekkoNetworkStats ns{};
+            gekko_network_stats(N.sess, 1 - N.player, &ns);
+            ping_ms = ns.last_ping;
+        };
+        kofxi_spect_host_init(N.base, N.fingerprint, N.my_name, N.peer_name, std::move(src));
+        // Por internet (etapa 2): el codigo de la sala sigue abierto para que entren por codigo.
+        if (!N.match_code.empty()) kofxi_net_watch_beacon_start(N.match_code, N.match_token);
+    }
+    // Desconexion automatica a los 12 s (9.9.2; antes 6) sin datos (el aviso de conexion inestable sale a los 0,75 s).
     gekko_set_disconnect_timeout(N.sess, N.disconnect_ms);
     netlog(
                  "kofxi red: jugador %d (%s), puerto %u, rival %s (%s), retraso %u, rollback hasta %u cuadros%s\n",
@@ -724,6 +772,13 @@ bool kofxi_net_status(KofxiNetStatus& out) {
     out.side_mode[1] = static_cast<unsigned char>((N.match_sig >> 20) & 0xFu);
     out.wins[0] = N.wins[0];
     out.wins[1] = N.wins[1];
+    out.spectators = kofxi_spect_host_count();
+    std::snprintf(out.watch_code, sizeof out.watch_code, "%s", kofxi_net_watch_code().c_str());
+    {
+        double ago = 0;
+        const std::string who = kofxi_spect_host_last_join(ago);
+        if (!who.empty() && ago < 4.0) std::snprintf(out.spectator_joined, sizeof out.spectator_joined, "%s", who.c_str());
+    }
     if (N.sess && N.started) {
         GekkoNetworkStats ns{};
         gekko_network_stats(N.sess, 1 - N.player, &ns);
@@ -1029,6 +1084,7 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
             case GekkoAdvanceEvent: {
                 auto& a = e->data.adv;
                 apply_inputs(a.inputs, a.input_len);
+                if (!a.rolling_back && N.player == 0 && !N.solo) kofxi_spect_host_frame(sys, a.frame, N.started);
                 // Modo arcade, como Fightcade (etapa 3c): el ganador sigue contra la CPU y el perdedor
                 // vuelve solo si mete su moneda y pulsa START. Ya no hay revancha automatica
                 //. El registro de escenas sigue para diagnostico.
@@ -1276,6 +1332,8 @@ void kofxi_net_finish() {
     if (!N.on || N.finished) return;
     N.finished = true;
     if (!N.remote_gone) kofxi_net_goodbye(2);
+    kofxi_spect_host_shutdown();
+    kofxi_net_watch_beacon_stop();
     kofxi_net_linger(1500);
     kofxi_net_report();
     // Repeticiones (fase 11): la pelea que quedo a medias se guarda hasta el ultimo cuadro confirmado.
@@ -1338,6 +1396,7 @@ void kofxi_net_report() {
                                          : N.state_want  ? "normal (no se pudo cargar el estado acordado)"
                                                          : "normal");
     netlog("kofxi red: marcador final (solo peleas versus): P1 %u - %u P2\n", N.wins[0], N.wins[1]);
+    kofxi_spect_host_report();
     netlog("kofxi red: comprobacion de sincronia: %llu resumenes, %s\n",
                  (unsigned long long)N.checksums,
                  N.desyncs ? "HUBO DESINCRONIZACION" : "sin diferencias");

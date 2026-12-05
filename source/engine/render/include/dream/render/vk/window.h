@@ -85,6 +85,17 @@ public:
     void start_fullscreen(bool enabled) noexcept { initial_fullscreen_ = enabled; }
     bool fullscreen() const noexcept;
     bool set_fullscreen(bool enabled);
+    // Forma de la ventana (9.9.3): 16:9 (juego 4:3 al centro, marco a los lados) o 4:3. start_ fija la
+    // forma con que se crea; set_ pide un cambio y apply_ lo hace cuando la ventana es ventana (en
+    // pantalla completa espera a salir de ella). Se llama cada cuadro y no hace nada sin cambio pendiente.
+    void start_windowed_wide(bool wide) noexcept { wide_target_ = wide; }
+    void set_windowed_wide(bool wide) noexcept {
+        if (wide != wide_target_) {
+            wide_target_ = wide;
+            shape_pending_ = true;
+        }
+    }
+    void apply_windowed_shape();
     // Desde el cambio de modo hasta que la swapchain nueva quedo hecha (o 20 cuadros si no hizo
     // falta rehacerla). Quien toca audio lo usa para pausar limpio durante esa ventana.
     // Incluye los cuadros que siguen a la swapchain nueva hasta que el ritmo se normaliza: en Intel,
@@ -260,6 +271,7 @@ private:
     std::uint64_t quit_armed_ms_ = 0;
 #ifdef KOFXI_WINDOWS_UI
     bool initial_fullscreen_ = false, block_return_ = false;
+    bool wide_target_ = true, shape_pending_ = false;
     std::array<kofxi::desktop::ArcadeButtons, 2> arcade_buttons_{};
     bool desktop_button(SDL_Gamepad* g, int code) const;
     bool desktop_key(const bool* keys, int code) const;

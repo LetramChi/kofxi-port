@@ -867,6 +867,10 @@ struct HostReg {
     unsigned gen = 0;  // sube cada vez que llegan direcciones nuevas del invitado
     std::string guest_name;
     std::vector<Addr> guest;
+    // Espectadores (9.9.2): el codigo sigue sirviendo durante la partida. Al empezar se le pasa al
+    // proceso del juego en red y la sala del servidor no se cierra (keep).
+    std::string code, token;
+    std::atomic<bool> keep{false};
 };
 
 void sleep_unless(const std::shared_ptr<HostReg>& reg, double secs) {
@@ -897,6 +901,11 @@ void host_register(std::shared_ptr<HostReg> reg, std::string server, std::string
                 continue;
             }
             warned = false;
+            {
+                std::lock_guard<std::mutex> lock(reg->m);
+                reg->code = code;
+                reg->token = token;
+            }
             std::fprintf(stderr, "kofxi sala: internet: codigo de partida %s\n", pretty_code(code).c_str());
             set_inet("INTERNET CODE: " + pretty_code(code));
         }
@@ -907,6 +916,9 @@ void host_register(std::shared_ptr<HostReg> reg, std::string server, std::string
         if (r.status == 410 || r.status == 403) {
             // La sala vencio (por ejemplo, el PC se suspendio): se pide un codigo nuevo.
             code.clear();
+            std::lock_guard<std::mutex> lock(reg->m);
+            reg->code.clear();
+            reg->token.clear();
             continue;
         }
         if (r.status != 200 || reply_get(r.body, "state") != "matched") continue;
@@ -919,7 +931,7 @@ void host_register(std::shared_ptr<HostReg> reg, std::string server, std::string
         reg->guest_name = clean_name(reply_get(r.body, "name"));
         ++reg->gen;
     }
-    if (!code.empty()) {
+    if (!code.empty() && !reg->keep) {
         KofxiHttpResult r;
         kofxi_http("POST", server + "/v1/close", "code=" + code + "&token=" + token, r, 2000);
     }
@@ -1015,6 +1027,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
     std::snprintf(version, sizeof version, "k%u-%016llx-%016llx", static_cast<unsigned>(kProto),
                   (unsigned long long)exe_h, (unsigned long long)data_h);
     std::string peer_text;
+    std::string match_code, match_token;  // anfitrion con codigo de internet: sigue para los espectadores
     const std::string my_name = c.name.empty() ? clean_name(computer_name()) : c.name;
     std::string peer_name;
     unsigned window = c.window;
@@ -1114,7 +1127,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                 error = heard_n <= 1
                     ? "el invitado llego pero no recibe nuestras respuestas (revisa el firewall del invitado)"
                     : "se perdio la conexion con el invitado durante la preparacion";
-                error_ui(heard_n <= 1 ? "PLAYER 2 ARRIVED BUT DOES NOT GET OUR REPLIES (CHECK PLAYER 2'S FIREWALL)"
+                error_ui(heard_n <= 1 ? "PLAYER 2 ARRIVED BUT DOES NOT GET OUR REPLIES (CHECK THE FIREWALL OF PLAYER 2)"
                                       : "LOST THE CONNECTION WITH PLAYER 2 WHILE PREPARING");
                 return false;
             }
@@ -1231,6 +1244,14 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
             }
         }
         c.delay = chosen_delay;
+        if (reg) {
+            std::lock_guard<std::mutex> lock(reg->m);
+            if (!reg->code.empty()) {
+                match_code = reg->code;
+                match_token = reg->token;
+                reg->keep = true;
+            }
+        }
         std::error_code ec;
         fs::remove_all(session_dir, ec);
         if (!write_saves(session_dir, raw, sizes)) {
@@ -1264,7 +1285,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
             KofxiHttpResult r;
             if (!kofxi_http("POST", server + "/v1/join", form, r)) {
                 error = "no se pudo contactar al servidor de partidas (" + r.error + ")";
-                error_ui("COULD NOT REACH THE MATCH SERVER (CHECK THIS PC'S INTERNET CONNECTION)");
+                error_ui("COULD NOT REACH THE MATCH SERVER (CHECK THE INTERNET ON THIS PC)");
                 return false;
             }
             if (r.status != 200) {
@@ -1475,6 +1496,12 @@ error_ui("THE SAVE DATA ARRIVED DAMAGED");
                       ",player=" + (c.host ? "0" : "1") + ",delay=" + std::to_string(c.delay) +
                       ",window=" + std::to_string(window) + ",prefix" + (test ? ",test" : "") +
                       ",me=" + my_name + ",them=" + peer_name;
+    {
+        // Huella de ejecutable y datos (9.9.2): el anfitrion la compara con la de cada espectador.
+        char t[48];
+        std::snprintf(t, sizeof t, ",fp=%016llx%016llx", (unsigned long long)exe_h, (unsigned long long)data_h);
+        net += t;
+    }
     if (skey) {
         char t[96];
         std::snprintf(t, sizeof t, ",skey=%016llx", (unsigned long long)skey);
@@ -1485,8 +1512,11 @@ error_ui("THE SAVE DATA ARRIVED DAMAGED");
         }
         net += ",sfile=" + state_path;
     }
+    // El codigo queda en el registro; la clave del servidor (mtok) no se escribe en ningun log.
+    const std::string shown = net + (match_code.empty() ? "" : ",mcode=" + match_code);
+    if (!match_code.empty()) net += ",mcode=" + match_code + ",mtok=" + match_token;
     set_env("KOFXI_NET", net);
-    say("READY. STARTING THE MATCH...", "listo en %.1f s: %s", secs_since(t0), net.c_str());
+    say("READY. STARTING THE MATCH...", "listo en %.1f s: %s", secs_since(t0), shown.c_str());
     return true;
 }
 
@@ -1648,4 +1678,202 @@ bool kofxi_state_file_write(const std::string& path, std::uint64_t key, std::uin
         fs::rename(tmp, final_path, ec);
     }
     return !ec;
+}
+
+// Huella de ejecutable y datos de este PC, como la escribe la sala en "fp=" (espectadores, 9.9.2).
+std::string kofxi_net_fingerprint() {
+    std::uint64_t exe_h = 0xCBF29CE484222325ull;
+    if (!hash_file(own_exe(), exe_h)) exe_h = 0;
+    const std::uint64_t data_h = data_hash();
+    char t[40];
+    std::snprintf(t, sizeof t, "%016llx%016llx", (unsigned long long)exe_h, (unsigned long long)data_h);
+    return t;
+}
+
+// ---- Espectadores por internet (9.9.2, etapa 2) ----
+namespace {
+
+// Anfitrion: durante la partida consulta la sala con live=1 y entrega los espectadores nuevos.
+struct WatchBeacon {
+    std::thread th;
+    std::atomic<bool> stop{false};
+    std::mutex m;
+    std::vector<std::pair<std::string, std::vector<std::string>>> pending;  // nombre, direcciones
+    std::string code;
+} g_beacon;
+
+void beacon_run(std::string server, std::string code, std::string token) {
+    std::vector<std::string> seen_ids;
+    bool warned = false, first = true;
+    while (!g_beacon.stop) {
+        KofxiHttpResult r;
+        if (kofxi_http("GET", server + "/v1/poll?code=" + code + "&token=" + token + "&live=1", "", r, 3000)) {
+            if (r.status == 410 || r.status == 403 || r.status == 404) {
+                std::fprintf(stderr, "espectadores: el codigo %s ya no esta en el servidor (%d); por internet no se puede entrar\n",
+                             pretty_code(code).c_str(), r.status);
+                return;
+            }
+            if (r.status == 200) {
+                if (first) {
+                    std::fprintf(stderr, "espectadores: codigo %s abierto para mirar por internet\n", pretty_code(code).c_str());
+                    first = false;
+                }
+                warned = false;
+                const int n = std::min(16, std::atoi(reply_get(r.body, "watchers").c_str()));
+                for (int i = 0; i < n; ++i) {
+                    const std::string e = reply_get(r.body, "w" + std::to_string(i));
+                    std::vector<std::string> f;
+                    std::size_t at = 0;
+                    for (int k = 0; k < 5; ++k) {
+                        const std::size_t bar = e.find('|', at);
+                        f.push_back(e.substr(at, bar == std::string::npos ? std::string::npos : bar - at));
+                        at = bar == std::string::npos ? e.size() : bar + 1;
+                    }
+                    if (f[0].empty() || std::find(seen_ids.begin(), seen_ids.end(), f[0]) != seen_ids.end()) continue;
+                    seen_ids.push_back(f[0]);
+                    if (seen_ids.size() > 64) seen_ids.erase(seen_ids.begin());
+                    const std::string body = "lan=" + f[2] + "\npub=" + f[3] + "\nv6=" + f[4] + "\n";
+                    std::vector<std::string> addrs;
+                    for (const auto& a : reply_endpoints(body)) addrs.push_back(addr_text(a));
+                    if (addrs.empty()) continue;
+                    std::fprintf(stderr, "espectadores: %s pide mirar por internet (%zu direcciones)\n",
+                                 clean_name(f[1]).c_str(), addrs.size());
+                    std::lock_guard<std::mutex> lock(g_beacon.m);
+                    g_beacon.pending.emplace_back(clean_name(f[1]), std::move(addrs));
+                }
+            }
+        } else if (!warned) {
+            std::fprintf(stderr, "espectadores: el servidor de partidas no responde (%s); se reintenta\n", r.error.c_str());
+            warned = true;
+        }
+        for (int i = 0; i < 25 && !g_beacon.stop; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    // Fin de la partida: el codigo deja de servir.
+    KofxiHttpResult r;
+    kofxi_http("POST", server + "/v1/close", "code=" + code + "&token=" + token, r, 1500);
+}
+
+// Espectador: el ultimo pedido, para repetirlo si el anfitrion no abrio paso a tiempo.
+std::string g_watch_form;
+
+}  // namespace
+
+void kofxi_net_watch_beacon_start(const std::string& code, const std::string& token) {
+    const std::string server = match_server();
+    if (server.empty() || code.empty() || token.empty() || g_beacon.th.joinable()) return;
+    g_beacon.stop = false;
+    g_beacon.code = pretty_code(code);
+    g_beacon.th = std::thread(beacon_run, server, code, token);
+}
+
+void kofxi_net_watch_beacon_stop() {
+    if (!g_beacon.th.joinable()) return;
+    g_beacon.stop = true;
+    g_beacon.th.join();
+}
+
+bool kofxi_net_watch_beacon_take(std::vector<std::string>& addrs, std::string& name) {
+    std::lock_guard<std::mutex> lock(g_beacon.m);
+    if (g_beacon.pending.empty()) return false;
+    name = g_beacon.pending.front().first;
+    addrs = std::move(g_beacon.pending.front().second);
+    g_beacon.pending.erase(g_beacon.pending.begin());
+    return true;
+}
+
+std::string kofxi_net_watch_code() { return g_beacon.th.joinable() ? g_beacon.code : std::string(); }
+
+bool kofxi_net_watch_lookup(const std::string& code_in, const std::string& name, unsigned short& port,
+                            std::vector<std::string>& addrs, std::string& host_name, std::string& error_en) {
+    const std::string code = clean_code(code_in);
+    if (code.empty()) {
+        error_en = "THE MATCH CODE HAS 6 LETTERS AND NUMBERS (NO 0, O, 1 OR I)";
+        return false;
+    }
+    const std::string server = match_server();
+    if (server.empty()) {
+        error_en = "THE MATCH SERVER IS TURNED OFF (KOFXI_MATCH_SERVER=OFF)";
+        return false;
+    }
+    std::uint64_t exe_h = 0xCBF29CE484222325ull;
+    if (!hash_file(own_exe(), exe_h)) exe_h = 0;
+    const std::uint64_t data_h = data_hash();
+    char version[64];
+    std::snprintf(version, sizeof version, "k%u-%016llx-%016llx", static_cast<unsigned>(kProto),
+                  (unsigned long long)exe_h, (unsigned long long)data_h);
+    // Puerto propio fijo (7001-7099) para que STUN vea el mismo que despues usa el espectador.
+    Socket sock;
+    port = 0;
+    const unsigned start = 7001u + static_cast<unsigned>(std::rand() % 99);
+    for (unsigned k = 0; k < 99 && !port; ++k) {
+        const auto p = static_cast<unsigned short>(7001u + (start - 7001u + k) % 99u);
+        if (sock.open(p)) port = p;
+        else sock.close();
+    }
+    if (!port) {
+        error_en = "COULD NOT OPEN A NETWORK PORT";
+        return false;
+    }
+    stun_probe(sock.s);
+    std::string v6;
+    const std::string form = "code=" + code + "&name=" + kofxi_http_escape(clean_name(name)) + "&ver=" + version + "&" +
+                             own_endpoints_form(sock, port, v6);
+    sock.close();
+    std::fprintf(stderr, "espectador: buscando la partida %s en el servidor (puerto propio %u)\n", pretty_code(code).c_str(), port);
+    KofxiHttpResult r;
+    if (!kofxi_http("POST", server + "/v1/watch", form, r)) {
+        std::fprintf(stderr, "espectador: no se pudo contactar al servidor de partidas (%s)\n", r.error.c_str());
+        error_en = "COULD NOT REACH THE MATCH SERVER (CHECK THE INTERNET ON THIS PC)";
+        return false;
+    }
+    if (r.status != 200) {
+        const std::string why = reply_get(r.body, "error");
+        std::fprintf(stderr, "espectador: el servidor respondio %d %s\n", r.status, why.c_str());
+        error_en = why == "not_found"     ? "NO MATCH WITH CODE " + pretty_code(code) + " (CHECK THE CODE)"
+                   : why == "not_started" ? std::string("THAT MATCH HAS NOT STARTED YET: TRY AGAIN IN A MOMENT")
+                   : why == "version"     ? std::string("THE HOST HAS A DIFFERENT GAME VERSION OR FILES")
+                   : why == "busy"        ? std::string("TOO MANY PEOPLE ARE JOINING THAT MATCH: TRY AGAIN")
+                                          : "THE MATCH SERVER ANSWERED " + std::to_string(r.status);
+        return false;
+    }
+    host_name = clean_name(reply_get(r.body, "name"));
+    addrs.clear();
+    // Si el anfitrion sale a internet por otra IP publica, esta en otra casa: sus direcciones de red local
+    // no son suyas aqui (prueba 2b: las dos casas usaban 192.168.100.x y el saludo llego al juego del
+    // invitado en este mismo PC).
+    std::string body = r.body;
+    const std::string host_pub = reply_get(r.body, "pub");
+    if (g_stun.ok && !host_pub.empty()) {
+        char mine[64] = {};
+        inet_ntop(AF_INET, &g_stun.mapped.sin_addr, mine, sizeof mine);
+        const std::string mine_ip = std::string(mine) + ":";
+        if (host_pub.rfind(mine_ip, 0) != 0) {
+            std::string out;
+            std::size_t at = 0;
+            while (at < body.size()) {
+                std::size_t nl = body.find('\n', at);
+                if (nl == std::string::npos) nl = body.size();
+                const std::string line = body.substr(at, nl - at);
+                if (line.rfind("lan=", 0) != 0) out += line + "\n";
+                at = nl + 1;
+            }
+            body = out;
+            std::fprintf(stderr, "espectador: el anfitrion esta en otra red; se usan solo sus direcciones de internet\n");
+        }
+    }
+    for (const auto& a : reply_endpoints(body)) addrs.push_back(addr_text(a));
+    if (addrs.empty()) {
+        error_en = "THE HOST DID NOT PUBLISH ANY ADDRESS";
+        return false;
+    }
+    std::fprintf(stderr, "espectador: anfitrion %s con %zu direcciones\n", host_name.c_str(), addrs.size());
+    g_watch_form = form;
+    return true;
+}
+
+bool kofxi_net_watch_repeat() {
+    const std::string server = match_server();
+    if (server.empty() || g_watch_form.empty()) return false;
+    KofxiHttpResult r;
+    return kofxi_http("POST", server + "/v1/watch", g_watch_form, r, 4000) && r.status == 200;
 }

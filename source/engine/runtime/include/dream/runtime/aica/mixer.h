@@ -29,6 +29,10 @@ public:
     // RBP/RBL (0x2804) changed; DSP programme memory (0x3400..0x3BFF) changed.
     void ring_buffer_written();
     void dsp_program_written();
+    // Tras cargar un estado guardado en otro proceso: los punteros que dependen de los registros
+    // (decodificador de cada canal, tabla del LFO de tono, salida al DSP) se vuelven a calcular desde
+    // los registros cargados. Devuelve cuantos canales tenian alguno distinto.
+    unsigned rebind_after_load();
     // Refreshes the monitor registers (MIBUF at 0x2808, EG/SGC/LP at 0x2810, CA at 0x2814) before
     // a read of `offset` (0x2808..0x2817).
     void common_reg_read(unsigned offset, bool byte);

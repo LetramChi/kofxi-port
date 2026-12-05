@@ -128,6 +128,10 @@ struct SystemSettings {
     // menu y manda sobre mostrar_overlay del perfil.
     bool overlay = true;
     bool overlay_set = false;
+    // Forma de la ventana (9.9.3): true = 16:9, con el juego 4:3 al centro y el marco (overlay) a los
+    // lados; false = 4:3, el cuadro del juego solo. Es la forma con que se abre la ventana y a la que
+    // vuelve al salir de pantalla completa; arrastrar el borde la cambia a mano sin tocar este ajuste.
+    bool window_wide = true;
     // Desbloquea todos los luchadores (time release + jefes), como el port AllFighters de Darksoft.
     // Se aplica en el runtime del juego; off por defecto.
     bool unlock_bosses = false;
@@ -152,6 +156,7 @@ struct SystemSettings {
     bool cheat_cpu_stop = false;     // la CPU no hace nada (flag de debug Seq Stop)
     // NETPLAY (fase 9.3): lo ultimo que se uso, para no escribirlo cada vez.
     bool net_host = true;            // anfitrion (jugador 1) o invitado (jugador 2)
+    bool net_watch = false;          // con net_host apagado: mirar como espectador (9.9.2) en vez de jugar
     std::string net_address;         // IP del anfitrion, para unirse
     unsigned net_delay = kNetDelayAuto;  // retraso de entrada: 0..6, o automatico segun el ping (anfitrion)
     unsigned net_window = 6;         // rollback maximo en cuadros, 4..8 (lo decide el anfitrion)
@@ -160,13 +165,27 @@ struct SystemSettings {
     // Nombre del jugador en red (fase 9.4): hasta 24 caracteres A-Z 0-9 espacio - . | (boot_main pone
     // el del PC si esta vacio).
     std::string net_name;
+    std::string p2_name;          // 9.9.3: nombre del jugador 2 sin red (vacio: PLAYER 2)
     // Overlay de la partida en red (fase 9.4b), como las opciones de Fightcade: nombres, marcador y el
     // detalle de la linea de FPS y red (que se enciende con show_fps / F10).
     bool net_show_names = true;   // F7
     bool net_show_score = true;
     bool net_full_stats = false;  // segunda linea: variacion del ping y rollback
-    bool combo_damage = true;     // dano del combo bajo HIT COMBO (fase 10.3), sin red y en red
+    bool combo_damage = true;     // dano del combo bajo HIT COMBO (fase 10.3): parte del juego, siempre visible
     bool save_replays = true;     // SAVE REPLAYS (9.9): graba cada pelea en replays/ (sin red y en red)
+    // 9.9.2: lo que se ve encima al mirar una repeticion o una partida en vivo, y el aviso de quien mira.
+    bool show_watchers = true;    // "N WATCHING" / "<NOMBRE> IS WATCHING" para los jugadores
+    bool replay_info = true;      // linea REPLAY/LIVE con nombres, tiempo y ayuda (OUT OF SYNC se ve igual)
+    bool input_history = true;    // cuadro de direcciones y botones de cada jugador
+    // 9.9.3: los tres personajes de cada equipo en los paneles laterales (solo con WINDOW 16:9).
+    bool team_names = true;
+    // PLAYERS (9.9.3): nombre y marcador son una sola seccion con tres estados: 0 apagado, 1 nombre,
+    // 2 nombre + marcador. Se guardan como los dos ajustes de siempre (net_show_names / net_show_score).
+    unsigned players_state() const noexcept { return !net_show_names ? 0u : net_show_score ? 2u : 1u; }
+    void set_players_state(unsigned state) noexcept {
+        net_show_names = state != 0;
+        net_show_score = state == 2;
+    }
 };
 
 // Partida encontrada en la red local (boot_main la busca mientras NETPLAY esta abierto en JOIN).
@@ -178,6 +197,7 @@ struct NetFoundHost {
 // Lo que el menu muestra de la red; lo llena el anfitrion de la ventana (boot_main).
 struct NetMenuStatus {
     int state = 0;           // 0 sin red, 1 conectando, 2 en partida
+    bool watching = false;   // con state 1: mirando como espectador (9.9.2)
     int delay = -1;          // en partida: retraso del control propio (fase 10.3), se cambia desde el menu
     std::string line1, line2, line3;
     std::vector<NetFoundHost> found;  // hasta 4
@@ -267,7 +287,7 @@ public:
     void set_remap(int step, const std::string& last) { remap_step_ = step; remap_last_ = last; }
     void set_remap_hold(float progress) noexcept { remap_hold_ = progress; }
     bool wants_discovery() const noexcept {
-        return open_ && page_ == kNetplayPage && net_.state == 0 && !settings_.net_host;
+        return open_ && page_ == kNetplayPage && net_.state == 0 && !settings_.net_host && !settings_.net_watch;
     }
     void close() { open_ = false; }
     bool is_open() const noexcept { return open_; }
@@ -301,6 +321,7 @@ private:
         kStageRow,
         kVsLimitRow,
         kDisplayModeRow,
+        kWindowShapeRow,
         kScaleRow,
         kFilterRow,
         kTspFilterRow,
@@ -337,22 +358,31 @@ private:
         kNetPadTestRow,
         kNetNameRow,
         kNetOverlayRow,
-        kOvlNamesRow,
-        kOvlScoreRow,
+        kOvlPlayersRow,
+        kInfoPanelsRow,
         kOvlStatsRow,
         kOvlFullRow,
         kOvlComboRow,
+        kOvlWatchersRow,
+        kOvlReplayInfoRow,
+        kOvlInputsRow,
+        kOvlTeamsRow,
+        kOvlP2NameRow,
         kReplaysRow,
         kReplaySaveRow,
+        kReplayOverlayRow,
         kReplay0, kReplay1, kReplay2, kReplay3, kReplay4, kReplay5, kReplay6, kReplay7, kReplay8, kReplay9
     };
     std::vector<ReplayRow> replays_;
     int replay_page_ = 0;
     int replay_pick_ = -1;
+    bool overlay_from_replays_ = false;  // INFO PANELS abierta desde REPLAYS: BACK vuelve alli
+    bool overlay_from_system_ = false;   // ... o desde SYSTEM (9.9.3)
     std::string replay_note_;
 
     // Las filas visibles dependen de la página; row_ es el índice dentro de esa lista.
     std::vector<int> visible_rows() const;
+    void cycle_net_mode(int step);
     bool update_row_visible() const;
     int current_row() const {
         const auto r = visible_rows();
@@ -390,6 +420,8 @@ private:
     float remap_hold_ = 0;  // 0..1 mientras se mantiene START para empezar el remapeo
     // NAME con mando o flechas: igual que HOST IP, con letras.
     bool name_edit_ = false;
+    bool name_p2_ = false;  // se edita P2 NAME (INFO PANELS) en vez de NAME (NETPLAY)
+    std::string& name_ref() { return name_p2_ ? settings_.p2_name : settings_.net_name; }
     std::size_t name_cursor_ = 0;
     void name_edit_end();
     void draw_pad_test(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height) const;

@@ -79,11 +79,14 @@ extern const std::size_t kMixerChannelBytes;  // mixer.cpp (parche 0085)
 }
 
 void kofxi_idle_state_reset();  // kofxi_idle.cpp
+void kofxi_idle_new_session();
 
 namespace {
 
 using Bytes = std::vector<std::uint8_t>;
 
+// Sube con cada maquina nueva (reinicio del juego en el mismo proceso): lo que apunta a la anterior se rehace.
+unsigned g_state_session = 0;
 std::vector<std::pair<std::size_t, const char*>> g_marks;  // secciones del ultimo guardado
 
 struct Writer {
@@ -389,7 +392,10 @@ void add_unique(std::vector<T*>& v, T* p) {
 
 Registry& registry(dream::System& sys) {
     static Registry reg;
-    if (reg.built) return reg;
+    static unsigned built_for = 0;
+    if (reg.built && built_for == g_state_session) return reg;
+    reg = Registry{};  // los dispositivos de la sesion anterior ya no existen
+    built_for = g_state_session;
     reg.built = true;
     std::set<dream::mem::MmioHandler*> seen;
     auto visit = [&](const std::vector<dream::mem::DcMemory::Range>& table) {
@@ -559,6 +565,17 @@ inline std::uint8_t* page_ptr(std::size_t p) {
 }
 
 }  // namespace
+
+// 9.9.3: reiniciar el juego crea una maquina nueva dentro del mismo proceso. El anillo y la lista de
+// dispositivos apuntaban a la memoria de la anterior (ya liberada) y el primer guardado del run-ahead
+// leia de ahi: el juego se cerraba solo al reiniciar con RUN-AHEAD encendido.
+void kofxi_state_new_session() {
+    ++g_state_session;
+    R = Ring{};
+    g_marks.clear();
+    kofxi_idle_state_reset();
+    kofxi_idle_new_session();
+}
 
 // Guarda el estado en la ranura `slot` del anillo (de `count` ranuras).
 bool kofxi_ring_save(dream::System& sys, unsigned slot, unsigned count) {
@@ -736,7 +753,16 @@ void kofxi_state_load_portable(dream::System& sys, const std::vector<std::uint8_
         throw;
     }
     g_portable = false;
-    for (auto* a : registry(sys).aicas) a->mixer.dsp_.dirty = true;
+    // 9.9.2: los punteros de los canales de sonido que dependen de los registros quedaban con los
+    // del proceso que carga (el modo portatil conserva las direcciones propias). Con otro sonido
+    // sonando en ese momento el canal decodificaba con otro formato y la partida se separaba unos
+    // cuadros despues (espectador: OUT OF SYNC en el cuadro 18).
+    unsigned fixed = 0;
+    for (auto* a : registry(sys).aicas) {
+        a->mixer.dsp_.dirty = true;
+        fixed += a->mixer.rebind_after_load();
+    }
+    if (fixed) std::fprintf(stderr, "kofxi state: %u canales de sonido reajustados al cargar\n", fixed);
     kofxi_idle_state_reset();
 }
 

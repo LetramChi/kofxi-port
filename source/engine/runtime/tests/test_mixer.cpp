@@ -3,6 +3,7 @@
 // idles on an empty programme, and the mix is deterministic.
 #include <cstdint>
 #include <cstdlib>
+#include <vector>
 
 #include "dream/runtime/aica/aica.h"
 #include "dream/runtime/system.h"
@@ -119,4 +120,20 @@ TEST_CASE("mixer: identical inputs give identical output") {
         b.aica.sample_tick();
         REQUIRE(a.aica.last_left == b.aica.last_left);
     }
+}
+
+TEST_CASE("mixer: after a load from another process the channel pointers follow the loaded registers") {
+    // 9.9.2 (espectadores): el estado portatil conserva los punteros del proceso que carga; si ese
+    // proceso tenia otro formato en un canal, el decodificador quedaba mal hasta rebind_after_load().
+    std::vector<std::uint8_t> regs(0x8000, 0), aram(2u << 20, 0);
+    dream::aica::Mixer m(regs.data(), aram.data());
+    CHECK(m.rebind_after_load() == 0);  // recien armado: todo sale de los registros
+    // Registros cargados por debajo (sin pasar por las escrituras): ruido con bucle, PLFOS 7, ISEL 5.
+    const std::uint16_t ctrl = (1u << 10) | (1u << 9);
+    regs[0] = static_cast<std::uint8_t>(ctrl);
+    regs[1] = static_cast<std::uint8_t>(ctrl >> 8);
+    regs[0x1C] = 7u << 5;  // PLFOS en el registro de LFO (bits 5-7)
+    regs[0x20] = 5;        // ISEL
+    CHECK(m.rebind_after_load() == 1);
+    CHECK(m.rebind_after_load() == 0);
 }

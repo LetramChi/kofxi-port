@@ -172,6 +172,8 @@ void report() {
     S.hash2_out = nullptr;
 }
 
+bool g_idle_rebind = false;  // maquina nueva: S.sys se vuelve a tomar de los ganchos
+
 void initialize() {
     S.init = true;
     if (const char* v = std::getenv("KOFXI_IDLE_SKIP"); v && *v) S.mode = std::atoi(v);
@@ -324,6 +326,10 @@ bool cross_events(Ctx& c, dream::Memory& m, std::uint64_t head) {
 // Cabecera del bucle de la tarea (0x8C02324C).
 bool kofxi_idle_head(Ctx& c, dream::Memory& m) {
     if (!S.init) initialize();
+    else if (g_idle_rebind) {
+        g_idle_rebind = false;
+        S.sys = dynamic_cast<dream::System*>(dream::sh4::hooks());
+    }
     if (!S.sys) return false;
     ++S.heads;
     const std::uint32_t sp = c.r[15];
@@ -416,6 +422,8 @@ void kofxi_ring_report();
 void kofxi_state_load(dream::System& sys, const std::vector<std::uint8_t>& in);
 [[noreturn]] void kofxi_state_resume(dream::System& sys, std::uint32_t pc);
 const char* kofxi_state_section_at(std::size_t offset);
+
+void kofxi_idle_new_session() { g_idle_rebind = true; }
 
 void kofxi_idle_state_reset() {
     S.prev_valid = false;
@@ -1161,6 +1169,10 @@ void kofxi_hash_record(Ctx& c, std::int64_t frame) {
 
 void kofxi_frame_point(Ctx& c, dream::Memory&) {
     if (!S.init) initialize();
+    else if (g_idle_rebind) {
+        g_idle_rebind = false;
+        S.sys = dynamic_cast<dream::System*>(dream::sh4::hooks());
+    }
     if (c.pr != kFramePointPr) return;
     if (kofxi_net_on() && S.sys) {
         kofxi_net_frame_point(c, *S.sys);

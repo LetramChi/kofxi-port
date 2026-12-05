@@ -10,7 +10,9 @@
 #include <functional>
 #include <algorithm>
 #include <chrono>
+#include <csignal>
 #include <cstdio>
+#include <exception>
 #include <cstdlib>
 #include <cstring>
 #if defined(__APPLE__) || defined(__linux__)
@@ -59,6 +61,7 @@
 #include "kofxi_net.h"
 #include "kofxi_net_lobby.h"
 #include "kofxi_frameprof.h"
+#include "kofxi_spectate.h"
 #include "kofxi_http.h"
 #include "kofxi_replay.h"
 #include "kofxi_update.h"
@@ -117,6 +120,7 @@ void kofxi_attach_input(dream::System& sys, dream::maple::Bus& maple,
 #include "dream/render/framebuffer.h"
 #include "dream/render/input_menu.h"
 #include "dream/render/overlay.h"
+#include "dream/render/screen_layout.h"
 #include "dream/render/vk/offscreen.h"
 #include "dream/render/vk/present.h"
 #include "dream/render/vk/renderer.h"
@@ -541,6 +545,8 @@ dream::render::SystemSettings load_settings(const std::string& path) {
             s.overlay = value == "on";
             s.overlay_set = true;
         }
+        else if (key == "window")
+            s.window_wide = value != "4:3";  // 9.9.3: 16:9 por defecto
         else if (key == "volume")
             s.master_volume = static_cast<unsigned>(std::min(10ul, std::strtoul(value.c_str(), nullptr, 10)));
         else if (key == "cheat_p1_health")
@@ -579,8 +585,10 @@ dream::render::SystemSettings load_settings(const std::string& path) {
             s.cheat_ldm_any = value == "on";
         else if (key == "cheat_cpu_stop")
             s.cheat_cpu_stop = value == "on";
-        else if (key == "net_mode")
-            s.net_host = value != "join";
+        else if (key == "net_mode") {
+            s.net_host = value != "join" && value != "watch";
+            s.net_watch = value == "watch";
+        }
         else if (key == "net_address") {
             std::string v = value;
             if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
@@ -615,15 +623,25 @@ dream::render::SystemSettings load_settings(const std::string& path) {
         } else if (key == "net_score") {
             s.net_show_score = value == "on";
         } else if (key == "combo_damage") {
-            s.combo_damage = value != "off";
+            (void)value;  // 9.9.3: el dano del combo es parte del juego; ya no se apaga
         } else if (key == "save_replays") {
             s.save_replays = value != "off";
+        } else if (key == "show_watchers") {
+            s.show_watchers = value != "off";
+        } else if (key == "replay_info") {
+            s.replay_info = value != "off";
+        } else if (key == "input_history") {
+            s.input_history = value != "off";
         } else if (key == "net_full_stats") {
             s.net_full_stats = value == "on";
         } else if (key == "net_name") {
             std::string v = value;
             if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
             s.net_name = kofxi_net_clean_name(v);
+        } else if (key == "p2_name") {  // 9.9.3: jugador 2 sin red
+            std::string v = value;
+            if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
+            s.p2_name = kofxi_net_clean_name(v);
         }
         else if (key == "net_window")
             s.net_window = static_cast<unsigned>(std::clamp(std::strtoul(value.c_str(), nullptr, 10), 4ul, 8ul));
@@ -650,6 +668,7 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
     out << "run_ahead=" << std::min(s.run_ahead, 2u) << '\n';
     if (s.overlay_set) out << "overlay=" << (s.overlay ? "on" : "off") << '\n';
     out << "gpu=" << (s.gpu == 1 ? "integrated" : s.gpu == 2 ? "dedicated" : "auto") << '\n';
+    out << "window=" << (s.window_wide ? "16:9" : "4:3") << '\n';
     out << "volume=" << s.master_volume << '\n';
     out << "cheat_p1_health=" << (s.cheat_health[0] ? "on" : "off") << '\n';
     out << "cheat_p2_health=" << (s.cheat_health[1] ? "on" : "off") << '\n';
@@ -668,7 +687,7 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
     out << "cheat_time_stop=" << (s.cheat_time_stop ? "on" : "off") << '\n';
     out << "cheat_ldm_any=" << (s.cheat_ldm_any ? "on" : "off") << '\n';
     out << "cheat_cpu_stop=" << (s.cheat_cpu_stop ? "on" : "off") << '\n';
-    out << "net_mode=" << (s.net_host ? "host" : "join") << '\n';
+    out << "net_mode=" << (s.net_host ? "host" : s.net_watch ? "watch" : "join") << '\n';
     if (!s.net_address.empty()) out << "net_address=" << s.net_address << '\n';
     if (s.net_delay == dream::render::kNetDelayAuto) out << "net_delay=auto\n";
     else out << "net_delay=" << s.net_delay << '\n';
@@ -681,10 +700,13 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
         out << '\n';
     }
     if (!s.net_name.empty()) out << "net_name=" << s.net_name << '\n';
+    if (!s.p2_name.empty()) out << "p2_name=" << kofxi_net_clean_name(s.p2_name) << '\n';
     out << "net_names=" << (s.net_show_names ? "on" : "off") << '\n';
     out << "net_score=" << (s.net_show_score ? "on" : "off") << '\n';
     out << "net_full_stats=" << (s.net_full_stats ? "on" : "off") << '\n';
-    out << "combo_damage=" << (s.combo_damage ? "on" : "off") << '\n';
+    out << "show_watchers=" << (s.show_watchers ? "on" : "off") << '\n';
+    out << "replay_info=" << (s.replay_info ? "on" : "off") << '\n';
+    out << "input_history=" << (s.input_history ? "on" : "off") << '\n';
     out << "save_replays=" << (s.save_replays ? "on" : "off") << '\n';
     out << "net_window=" << s.net_window << '\n';
     if (!g_net_server.empty()) out << "net_server=" << g_net_server << '\n';
@@ -864,9 +886,16 @@ struct Live {
         if (g_live_sink && g_live_sink->held() && !window.mode_change_settling())
             g_live_sink->release();
     }
+    // 9.9.3: el marco se ve con WINDOW 16:9 donde sobra ancho a los lados del cuadro 4:3 (pantalla
+    // completa de un monitor ancho o ventana ancha). Con WINDOW 4:3 solo se ve el juego y ni se carga.
+    bool overlay_fits() const {
+        const VkExtent2D e = window.extent();
+        if (!settings.window_wide) return false;  // WINDOW 4:3: solo el juego, tambien en pantalla completa
+        return e.height != 0 && static_cast<std::uint64_t>(e.width) * 100u > static_cast<std::uint64_t>(e.height) * 136u;
+    }
     void prepare_artwork(VkCommandBuffer cmd) {
         if (artwork_ready || artwork_tried || !display.overlay_enabled || display.png.empty() ||
-            !window.fullscreen()) return;
+            !overlay_fits()) return;
         artwork_tried = true;
         VkPhysicalDeviceProperties props{};
         vkGetPhysicalDeviceProperties(window.context().physical_device(), &props);
@@ -890,9 +919,15 @@ struct Live {
     bool start(unsigned scale, bool validation, bool smooth_present, const std::string& title) {
 #ifdef KOFXI_WINDOWS_UI
         window.start_fullscreen(display.fullscreen);
+        window.start_windowed_wide(settings.window_wide);
 #endif
         const std::uint32_t w = kGuestWidth * scale, h = kGuestHeight * scale;
-        if (!window.create(title.c_str(), 960, 720, validation)) {
+#ifdef KOFXI_WINDOWS_UI
+        const int window_w = settings.window_wide ? 1280 : 960;  // 9.9.3: 16:9 (1280x720) o 4:3 (960x720)
+#else
+        const int window_w = 960;
+#endif
+        if (!window.create(title.c_str(), window_w, 720, validation)) {
             error = window.error();
             return false;
         }
@@ -942,6 +977,17 @@ struct Live {
         if (!ui_ok)
             std::fprintf(stderr, "capa de texto: %s (se dibuja sobre el cuadro, como antes)\n",
                          ui_layer.error().c_str());
+#ifdef KOFXI_WINDOWS_UI
+        panel_ok = ui_ok;
+        for (auto& panel : panel_layer) {
+            panel.layer = true;
+            if (!panel.create(window.context(), window.render_pass())) {
+                std::fprintf(stderr, "paneles laterales: %s (la informacion va sobre el cuadro, como antes)\n",
+                             panel.error().c_str());
+                panel_ok = false;
+            }
+        }
+#endif
         // Opt-in host override. The guest's TSP FilterMode is left untouched, so gameplay logic
         // (cancels, meter, input) sees exactly the same state as the original.
         renderer.textures().set_force_point_sampling(!settings.bilinear);
@@ -1109,7 +1155,8 @@ struct Live {
             if (window.pressed(dream::render::vk::Control::ToggleFullscreen))
                 toggle_fullscreen();
             system.set_fullscreen(window.fullscreen());
-            if (window.fullscreen() && window.pressed(dream::render::vk::Control::ToggleOverlay)) {
+            window.apply_windowed_shape();  // 9.9.3: la forma 4:3 / 16:9 pedida, en cuanto la ventana sea ventana
+            if (window.pressed(dream::render::vk::Control::ToggleOverlay)) {
                 display.overlay_enabled = !display.overlay_enabled;
                 if (display.overlay_enabled && !artwork_ready) artwork_tried = false;
                 settings.overlay = display.overlay_enabled;  // el menu SYSTEM muestra lo mismo
@@ -1270,12 +1317,18 @@ struct Live {
             // another and usable as a reference image.
             KofxiNetStatus hud_net;
             const bool net_hud = kofxi_net_status(hud_net);
+#ifdef KOFXI_WINDOWS_UI
+            // 9.9.3: con WINDOW 16:9 y franjas de ancho suficiente la informacion va a los lados.
+            // Con espacio a los lados (16:9, o 4:3 en pantalla completa) la informacion va en las franjas.
+            layout = dream::render::compute_screen_layout(window.extent().width, window.extent().height);
+            panels_active = panel_ok && layout.panels;
+#endif
             // Con el aviso grande el juego suele estar detenido (esperando o congelado) y el cuadro no
             // se vuelve a dibujar: dibujar encima del mismo buffer oscureceria la imagen cada vez.
             const bool net_banner = net_hud && (hud_net.remote_gone || hud_net.unstable || hud_net.recovered);
             // Dano del combo (fase 10.3): un paso por cuadro del juego con la RAM que se ve en pantalla.
             kofxi_combo_update(memory_->ram(), frame);
-            const bool combo_vis = settings.combo_damage && ui_ok &&
+            const bool combo_vis = ui_ok &&
                                    (kofxi_combo_damage(0) >= 0 || kofxi_combo_damage(1) >= 0);
             // Repeticiones (fase 11): cartel, botones y avisos (unos segundos).
             const KofxiReplayStatus replay_st = kofxi_replay_status();
@@ -1364,6 +1417,7 @@ struct Live {
         }
 #ifdef KOFXI_WINDOWS_UI
         prepare_artwork(cmd);
+        update_panels(cmd);
 #endif
         { PresentStageTiming stage_timing{*this, 4};
             VkClearValue clears[2]{};
@@ -1388,8 +1442,14 @@ struct Live {
             vkCmdSetScissor(cmd, 0, 1, &scissor);
             presenter.draw(cmd, window.extent());
 #ifdef KOFXI_WINDOWS_UI
-            if (window.fullscreen() && display.overlay_enabled && artwork_ready)
+            if (display.overlay_enabled && artwork_ready && overlay_fits())
                 artwork.draw(cmd, window.extent());
+#endif
+#ifdef KOFXI_WINDOWS_UI
+            if (panels_active)
+                for (unsigned i = 0; i < 2; ++i)
+                    if (panel_visible[i])
+                        panel_layer[i].draw_layer_at(cmd, window.extent(), i == 0 ? layout.left_x : layout.right_x, 0);
 #endif
             if (ui_visible)
                 ui_layer.draw_layer(cmd, window.extent());
@@ -1452,9 +1512,10 @@ struct Live {
             }
         }
         if (window.pressed(dream::render::vk::Control::ToggleNames)) {
-            settings.net_show_names = !settings.net_show_names;
+            settings.set_players_state((settings.players_state() + 1u) % 3u);  // apagado, nombre, nombre + marcador
             settings_dirty = true;
-            std::printf("nombres en pantalla: %s (F7)\n", settings.net_show_names ? "si" : "no");
+            std::printf("jugadores en pantalla: %s (F7)\n",
+                        settings.players_state() == 0 ? "no" : settings.players_state() == 1 ? "nombre" : "nombre + marcador");
         }
         if (window.pressed(dream::render::vk::Control::Mute)) {
             g_host_muted = !g_host_muted;
@@ -1837,8 +1898,10 @@ struct Live {
                 }
                 else if (action == dream::render::SystemMenu::Action::NetStart)
                     net_start();
-                else if (action == dream::render::SystemMenu::Action::NetCancel)
-                    kofxi_net_lobby_cancel();
+                else if (action == dream::render::SystemMenu::Action::NetCancel) {
+                    if (kofxi_spect_watching()) watch_stop();
+                    else kofxi_net_lobby_cancel();
+                }
                 else if (action == dream::render::SystemMenu::Action::NetLeave)
                     net_leave();
                 else if (action == dream::render::SystemMenu::Action::ReplayPlay) {
@@ -1977,6 +2040,7 @@ struct Live {
             display.overlay_enabled = settings.overlay;
             if (display.overlay_enabled && !artwork_ready) artwork_tried = false;
         }
+        window.set_windowed_wide(settings.window_wide);  // 9.9.3
 #endif
         renderer.textures().set_force_point_sampling(!settings.bilinear);
         show_fps = settings.show_fps;
@@ -2040,6 +2104,29 @@ struct Live {
 #endif
     }
 
+    // Espectador (9.9.2): sin sala ni relanzar; la partida se ve como una repeticion en vivo.
+    std::string watch_error;
+    bool watch_auto_closed = false;
+    void watch_start() {
+        const auto& s = settings;
+        watch_error.clear();
+        watch_auto_closed = false;
+        if (kofxi_replay_playing()) {
+            watch_error = "STOP THE REPLAY FIRST";
+            return;
+        }
+        std::string me = kofxi_net_clean_name(s.net_name);
+        if (me.empty()) me = kofxi_net_default_name();
+        std::string why;
+        // Codigo de partida (etapa 2): por internet, a traves del servidor de partidas.
+        const std::string code = match_code_of(s.net_address);
+        if (!kofxi_spect_watch_start(code.empty() ? s.net_address : "code:" + code, me, why)) watch_error = why;
+    }
+    void watch_stop() {
+        kofxi_spect_watch_stop();
+        if (kofxi_replay_live_state() == 1 || kofxi_replay_live_state() == 2) kofxi_replay_stop();
+    }
+
     void net_start() {
         if (net_lobby == 1) return;
         if (net_thread.joinable()) net_thread.join();
@@ -2047,6 +2134,10 @@ struct Live {
         settings_dirty = true;
         save_settings_if_dirty();
         const auto& s = settings;
+        if (!s.net_host && s.net_watch) {
+            watch_start();
+            return;
+        }
         std::string net;
         if (s.net_host) {
             const std::string delay =
@@ -2111,7 +2202,28 @@ struct Live {
                        : ns.remote_gone         ? net_gone_text(ns.remote_reason, ns.peer_name)
                        : ns.unstable            ? "CONNECTION UNSTABLE, RECONNECTING " +
                                                       std::to_string(ns.unstable_left)
+                       : ns.watch_code[0]       ? "CODE TO WATCH: " + std::string(ns.watch_code) +
+                                                      (ns.spectators ? "  (" + std::to_string(ns.spectators) + " WATCHING)" : "")
                                                 : std::string("CHEATS OFF ONLINE, BOARD TEST/SERVICE OFF");
+        } else if (const KofxiSpectStatus ws = kofxi_spect_watch_status(); ws.phase >= 1 && ws.phase <= 3) {
+            // Espectador (9.9.2): mientras conecta, descarga y mira.
+            st.state = 1;
+            st.watching = true;
+            st.line1 = upper_ascii(ws.line);
+            if (ws.phase == 3)
+                st.line2 = kofxi_replay_live_state() == 1 ? "GETTING 2 SECONDS AHEAD..." : "ESC IN THE GAME STOPS WATCHING";
+            // Con el estado recibido se cierra el menu: con el menu abierto el juego no avanza, y la partida
+            // empieza en un punto de cuadro del juego (antes se esperaba a que empezara: nunca empezaba).
+            if ((kofxi_replay_live_state() == 1 || kofxi_replay_live_state() == 2) && !watch_auto_closed) {
+                watch_auto_closed = true;
+                if (system.is_open()) close_system();
+            }
+        } else if (ws.phase >= 4 && (!watch_error.empty() || !ws.line.empty()) && net_lobby != 1) {
+            st.line1 = ws.phase == 5 ? "COULD NOT WATCH:" : "WATCHING ENDED:";
+            st.line2 = upper_ascii(ws.line);
+        } else if (!watch_error.empty() && net_lobby != 1) {
+            st.line1 = "COULD NOT WATCH:";
+            st.line2 = watch_error;
         } else if (net_lobby == 1) {
             st.state = 1;
             std::lock_guard<std::mutex> lock(net_mutex);
@@ -2355,6 +2467,7 @@ struct Live {
     static constexpr std::uint32_t kHudRed = 0xFF5546EBu, kHudBlue = 0xFFFF8C50u;  // como los anillos P1/P2
     static constexpr std::uint32_t kHudGrey = 0xFFBEBEBEu, kHudWhite = 0xFFFFFFFFu;
     static constexpr std::uint32_t kHudYellow = 0xFF2DD7FFu;  // marcador
+    static constexpr std::uint32_t kHudLeader = 0xFF50DC46u;  // verde de la barra del lider en el juego
     struct HudPiece {
         std::string text;
         std::uint32_t fg;
@@ -2414,30 +2527,9 @@ struct Live {
         }
     }
 
-    // Partida en red: avisos grandes, nombres bajo CHALLENGER durante la pelea y la linea de abajo.
-    void draw_net_hud(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
-        KofxiNetStatus ns;
-        if (!kofxi_net_status(ns)) return;
-        if (!menu.is_open() && !system.is_open()) draw_net_banner(px, w, h, ns);
-        const unsigned s = hud_scale(w);
-        // Nombres (fase 9.4b): P1 bajo su CHALLENGER a la izquierda, P2 bajo el suyo a la derecha, con
-        // las victorias de la sesion. 9.9: siempre ahi arriba, en todas las pantallas y tambien contra la
-        // CPU; no se mueven. F7 los oculta.
-        const bool p1_low = false, p2_low = false, info_raised = false;
-        if (settings.net_show_names && ns.started && !ns.prefix && !ns.remote_gone) {
-            const char* n1 = ns.player == 1 ? ns.name : ns.peer_name;
-            const char* n2 = ns.player == 1 ? ns.peer_name : ns.name;
-            const int top = gy(h, 23);
-            // Victorias en peleas versus de esta sesion, en amarillo junto al nombre (como Flycast Dojo).
-            const bool sc = settings.net_show_score;
-            const std::string w1 = sc ? "  " + std::to_string(ns.wins[0]) : "", w2 = sc ? std::to_string(ns.wins[1]) + "  " : "";
-            const std::vector<HudPiece> p1{{"P1 ", kHudRed}, {n1[0] ? n1 : "-", kHudWhite}, {w1, kHudYellow}};
-            const std::vector<HudPiece> p2{{w2, kHudYellow}, {std::string(n2[0] ? n2 : "-") + " ", kHudWhite}, {"P2", kHudBlue}};
-            draw_pieces(px, w, h, gx(w, 65), top, p1, s);
-            draw_pieces(px, w, h, gx(w, 572) - hud_width(p2, s), top, p2, s);
-        }
-        std::string status, short_status;
-        bool stats = false;
+    // Texto de estado de la partida en red: el aviso (esperando, desync, rival se fue) o, con FPS + STATS,
+    // los datos de ping y rollback. `stats` es true solo para esto ultimo.
+    void net_status_text(const KofxiNetStatus& ns, std::string& status, std::string& short_status, bool& stats) const {
         if (ns.prefix) {
             status = short_status = "NETPLAY  GOING TO CHARACTER SELECT...";
         } else if (!ns.started) {
@@ -2458,6 +2550,40 @@ struct Live {
             status = short_status = line;
             stats = true;
         }
+    }
+
+    // Partida en red: avisos grandes, nombres bajo CHALLENGER durante la pelea y la linea de abajo.
+    void draw_net_hud(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
+        KofxiNetStatus ns;
+        if (!kofxi_net_status(ns)) return;
+        if (!menu.is_open() && !system.is_open()) draw_net_banner(px, w, h, ns);
+        const unsigned s = hud_scale(w);
+        // Nombres (fase 9.4b): P1 bajo su CHALLENGER a la izquierda, P2 bajo el suyo a la derecha, con
+        // las victorias de la sesion. 9.9: siempre ahi arriba, en todas las pantallas y tambien contra la
+        // CPU; no se mueven. F7 los oculta.
+        const bool p1_low = false, p2_low = false, info_raised = false;
+        if (!panels_active && settings.net_show_names && ns.started && !ns.prefix && !ns.remote_gone) {
+            const char* n1 = ns.player == 1 ? ns.name : ns.peer_name;
+            const char* n2 = ns.player == 1 ? ns.peer_name : ns.name;
+            const int top = gy(h, 23);
+            // Victorias en peleas versus de esta sesion, en amarillo junto al nombre (como Flycast Dojo).
+            const bool sc = settings.net_show_score;
+            const std::string w1 = sc ? "  " + std::to_string(ns.wins[0]) : "", w2 = sc ? std::to_string(ns.wins[1]) + "  " : "";
+            const std::vector<HudPiece> p1{{"P1 ", kHudRed}, {n1[0] ? n1 : "-", kHudWhite}, {w1, kHudYellow}};
+            const std::vector<HudPiece> p2{{w2, kHudYellow}, {std::string(n2[0] ? n2 : "-") + " ", kHudWhite}, {"P2", kHudBlue}};
+            draw_pieces(px, w, h, gx(w, 65), top, p1, s);
+            draw_pieces(px, w, h, gx(w, 572) - hud_width(p2, s), top, p2, s);
+        }
+        // Espectadores (9.9.2): cuantos miran, arriba al centro; quien acaba de entrar, unos segundos.
+        if (!panels_active && settings.show_watchers && ns.started && !ns.prefix && (ns.spectators > 0 || ns.spectator_joined[0])) {
+            std::vector<HudPiece> line;
+            if (ns.spectator_joined[0]) line = {{std::string(ns.spectator_joined) + " IS WATCHING", kHudYellow}};
+            else line = {{std::to_string(ns.spectators) + " WATCHING", kHudGrey}};
+            draw_pieces(px, w, h, gx(w, 320) - hud_width(line, s) / 2, gy(h, 6), line, s);
+        }
+        std::string status, short_status;
+        bool stats = false;
+        net_status_text(ns, status, short_status, stats);
         // STATS DETAIL = FULL. En la pelea va abajo a la izquierda, entre el anillo de P1 y CREDIT(S), para
         // no tapar la barra de poder de P2; si ahi hay un nombre (contra la CPU) no se muestra. Fuera de la
         // pelea va encima de la linea de FPS y red.
@@ -2468,6 +2594,7 @@ struct Live {
             detail = d;
         }
         const bool fight_hud = ns.fighting && ns.started && !ns.prefix && !ns.remote_gone;
+        if (panels_active && stats) return;  // 9.9.3: FPS + STATS van en el panel lateral
         draw_info_line(px, w, h, status, short_status, stats, p2_low, info_raised, fight_hud ? std::string() : detail);
         if (fight_hud && !detail.empty() && !p1_low && !p2_low)
             draw_pieces(px, w, h, gx(w, 54), static_cast<int>(h) - static_cast<int>(10 * s), {{detail, kHudGrey}}, s);
@@ -2631,6 +2758,105 @@ struct Live {
     }
 
     // Repeticion (fase 11): cartel arriba, ayuda abajo y los botones de cada lado a los costados.
+    // Direccion como en un teclado numerico (5 = neutro, 6 = derecha). Es la del control, no "adelante".
+    static int history_dir(std::uint16_t held) {
+        using namespace dream::maple;
+        int d = 5;
+        if (held & kUp) d = 8;
+        if (held & kDown) d = 2;
+        if (held & kLeft) d = d == 8 ? 7 : d == 2 ? 1 : 4;
+        if (held & kRight) d = d == 8 ? 9 : d == 2 ? 3 : 6;
+        return d;
+    }
+
+    // Una fila del historial (9.9.3): numero, flecha, casillas A-E y START / COIN, y a la derecha los cuadros
+    // que duro. Las casillas se reparten el ancho `inner` (history_row_layout); alto 9 escalas. Las casillas
+    // sin presionar quedan apagadas para ubicar cada boton. (x, y) es la esquina de la fila (y = tope del texto).
+    static void draw_history_row(std::uint32_t* px, unsigned pitch, unsigned fw, unsigned fh, int x, int y, unsigned s,
+                                 std::uint16_t held, std::uint32_t frames, int inner) {
+        using dream::render::draw_text;
+        using dream::render::fill_rect;
+        using dream::render::text_width;
+        using dream::render::TextStyle;
+        using namespace dream::maple;
+        static const char* const kUpArrow[7] = {"...#...", "..###..", ".#####.", "...#...", "...#...", "...#...", "...#..."};
+        static const char* const kDiagArrow[7] = {".#####.", "...####", "....###", "...#.##", "..#...#", ".#.....", "#......"};
+        static const char* const kDot[7] = {".......", ".......", "..###..", "..###..", "..###..", ".......", "......."};
+        const int si = static_cast<int>(s);
+        const dream::render::HistoryRowLayout lay = dream::render::history_row_layout(inner, si);
+        const int d = history_dir(held);
+        const std::uint32_t ink = d == 5 ? 0xFF847A6Eu : 0xFFFFFFFFu, dim = 0xFF342A26u, dark = 0xFF0A0A0Au;
+        draw_text(px, pitch, fw, fh, x, y, std::string(1, static_cast<char>('0' + d)), TextStyle{ink, 0, s});
+        // Flecha: 7x7 celdas. Arriba, abajo, izquierda y derecha salen de la misma figura girada; las diagonales
+        // de la esquina, volteada.
+        auto cell = [&](int dir, int r, int c) -> bool {
+            switch (dir) {
+                case 8: return kUpArrow[r][c] == '#';
+                case 2: return kUpArrow[6 - r][c] == '#';
+                case 6: return kUpArrow[6 - c][r] == '#';
+                case 4: return kUpArrow[c][r] == '#';
+                case 9: return kDiagArrow[r][c] == '#';
+                case 7: return kDiagArrow[r][6 - c] == '#';
+                case 3: return kDiagArrow[6 - r][c] == '#';
+                case 1: return kDiagArrow[6 - r][6 - c] == '#';
+                default: return kDot[r][c] == '#';
+            }
+        };
+        const int ax = x + lay.arrow_x;
+        for (int r = 0; r < 7; ++r)
+            for (int c = 0; c < 7;) {
+                if (!cell(d, r, c)) { ++c; continue; }
+                int run = 1;
+                while (c + run < 7 && cell(d, r, c + run)) ++run;
+                fill_rect(px, pitch, fw, fh, ax + c * si, y + r * si, run * si, si, ink);
+                c += run;
+            }
+        struct Slot { std::uint16_t bit; const char* label; std::uint32_t colour; bool meta; };
+        static const Slot kSlots[7] = {{kA, "A", 0xFF4646EBu, false}, {kX, "B", 0xFF3CC8F0u, false},
+                                       {kB, "C", 0xFF6EC850u, false}, {kY, "D", 0xFFF09650u, false},
+                                       {kC, "E", 0xFFE66EB4u, false}, {kStart, "ST", 0xFFEBEBEBu, true},
+                                       {kD, "CO", 0xFF288CFFu, true}};
+        int cx = x + lay.slots_x;
+        for (const Slot& slot : kSlots) {
+            const int sw = slot.meta ? lay.meta_w : lay.button_w;
+            const bool on = (held & slot.bit) != 0;
+            fill_rect(px, pitch, fw, fh, cx, y - si, sw, lay.box_h, on ? slot.colour : dim);
+            if (on) {  // letra centrada en la casilla, con margen
+                const unsigned ls = static_cast<unsigned>(lay.label_s);
+                const int tw = static_cast<int>(text_width(slot.label, ls)) - lay.label_s;
+                const int ty = y - si + (lay.box_h - 7 * lay.label_s + 1) / 2;
+                draw_text(px, pitch, fw, fh, cx + (sw - tw + 1) / 2, ty, slot.label, TextStyle{dark, 0, ls});
+            }
+            cx += sw + lay.gap;
+        }
+        const std::string count = std::to_string(std::min(frames, 999u));
+        const int cw = static_cast<int>(text_width(count, s)) - si;
+        draw_text(px, pitch, fw, fh, x + inner - cw, y, count, TextStyle{0xFFA0A0A0u, 0, s});
+    }
+
+    // Historial sobre el juego, solo al ver una repeticion sin franjas a los lados (la pelea propia sin
+    // franjas no lo muestra: no se tapa el juego ni se sube la capa entera en cada boton).
+    static void draw_history_game(std::uint32_t* px, std::uint32_t w, std::uint32_t h,
+                                  const std::vector<std::pair<std::uint16_t, std::uint32_t>> history[2],
+                                  const bool* hide_side = nullptr) {
+        const unsigned s1 = std::max(1u, h / 480u);
+        const int si = static_cast<int>(s1);
+        const int lh1 = static_cast<int>(dream::render::text_height(s1)) + 2 * si;
+        const int col_w = 115 * si + 2 * si;
+        for (unsigned side = 0; side < 2; ++side) {
+            if (hide_side && hide_side[side]) continue;
+            int y = static_cast<int>(272u * h / 480u);  // debajo del "DMG" del combo (y 244 en 640x480)
+            const int cxs = static_cast<int>((side == 0 ? 65u : 575u) * w / 640u);  // centro de HIT COMBO
+            const int x0 = std::clamp(cxs - col_w / 2, 2 * si, static_cast<int>(w) - 2 * si - col_w);
+            for (const auto& [held, n] : history[side]) {
+                if (y + lh1 > static_cast<int>(h) - 12 * si) break;
+                dream::render::fill_rect(px, w, w, h, x0, y - si, col_w, lh1, 0x90000000u);
+                draw_history_row(px, w, w, h, x0 + si, y, s1, held, n, col_w - 2 * si);
+                y += lh1;
+            }
+        }
+    }
+
     void draw_replay(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const KofxiReplayStatus& st, bool show_msg) {
         using dream::render::draw_text;
         using dream::render::fill_rect;
@@ -2646,8 +2872,35 @@ struct Live {
             draw_text(px, w, w, h, x, y, t, TextStyle{ink, 0, s});
         };
         const int cx = static_cast<int>(w / 2);
-        if (st.playing) {
-            boxed(cx, static_cast<int>(98u * h / 480u), "REPLAY  " + st.p1 + " VS " + st.p2, s2, 0xFFFFFFFFu);
+        const bool live = st.kind == "LIVE";  // espectador (9.9.2)
+        if (st.playing && live) {
+            // Una sola linea chica arriba, en la franja negra: no tapa el juego (prueba 1 de espectadores).
+            const KofxiSpectStatus ws = kofxi_spect_watch_status();
+            const std::uint32_t buffered = st.frames > st.frame ? st.frames - st.frame : 0u;
+            char b[96];
+            if (ws.phase == 4)
+                std::snprintf(b, sizeof b, "MATCH OVER, %u:%02u LEFT", buffered / 3600u, (buffered / 60u) % 60u);
+            else if (st.speed > 1)
+                std::snprintf(b, sizeof b, "CATCHING UP X%u", st.speed);
+            else if (buffered == 0)
+                std::snprintf(b, sizeof b, "WAITING FOR THE HOST");
+            else
+                std::snprintf(b, sizeof b, "%.1f S BEHIND", ws.behind_frames / 60.0);
+            // Los nombres solo los primeros 5 s: la linea larga tapaba los CHALLENGER de arriba.
+            std::string line = st.frame < 300 ? "LIVE  " + st.p1 + " VS " + st.p2 + "   " + b : "LIVE  " + std::string(b);
+            if (st.desync) line += "   OUT OF SYNC";
+            else if (st.frame < 300) line += "   ESC STOPS";
+            // Con REPLAY / LIVE INFO apagado solo queda lo que explica una imagen quieta o rara.
+            if (!settings.replay_info) {
+                line.clear();
+                if (ws.phase != 4 && buffered == 0) line = b;
+                if (st.desync) line += line.empty() ? "OUT OF SYNC" : "   OUT OF SYNC";
+            }
+            if (!line.empty())
+                boxed(cx, static_cast<int>(3u * h / 480u), line, s1, st.desync ? 0xFF3090FFu : 0xFFFFFFFFu);
+        } else if (st.playing) {
+            const bool info = settings.replay_info;
+            if (info) boxed(cx, static_cast<int>(98u * h / 480u), "REPLAY  " + st.p1 + " VS " + st.p2, s2, 0xFFFFFFFFu);
             auto mmss = [](std::uint32_t frames) {
                 char b[16];
                 std::snprintf(b, sizeof b, "%u:%02u", frames / 3600u, (frames / 60u) % 60u);
@@ -2657,58 +2910,262 @@ struct Live {
             if (st.paused) line += "   PAUSED";
             else if (st.skipping) line += "   >> NEXT ROUND";
             else if (st.speed > 1) line += "   X" + std::to_string(st.speed);
-            boxed(cx, static_cast<int>(124u * h / 480u), line, s1, 0xFFFFFFFFu);
+            if (info) boxed(cx, static_cast<int>(124u * h / 480u), line, s1, 0xFFFFFFFFu);
             if (st.verify_total) {
                 std::string v = "CHECKING " + std::to_string(st.verify_index) + "/" + std::to_string(st.verify_total);
                 if (st.verify_bad) v += "   " + std::to_string(st.verify_bad) + " WITH PROBLEMS";
-                boxed(cx, static_cast<int>(156u * h / 480u), v + "   ESC STOPS", s1, st.verify_bad ? 0xFFFF9030u : 0xFFFFFFFFu);
+                boxed(cx, static_cast<int>(156u * h / 480u), v + "   ESC STOPS", s1, st.verify_bad ? 0xFF3090FFu : 0xFFFFFFFFu);
             }
             if (st.desync)
-                boxed(cx, static_cast<int>(140u * h / 480u), "OUT OF SYNC FROM " + mmss(st.desync_frame), s1, 0xFFFF9030u);
-            if (!st.verify_total && (st.paused || st.frame < 240))
+                boxed(cx, static_cast<int>(140u * h / 480u), "OUT OF SYNC FROM " + mmss(st.desync_frame), s1, 0xFF3090FFu);
+            if (info && !st.verify_total && (st.paused || st.frame < 240))
                 boxed(cx, static_cast<int>(404u * h / 480u),
                       "ENTER PAUSE   RIGHT STEP   UP/DOWN SPEED   W/RT NEXT ROUND   ESC EXIT", s1, 0xFFFFFFFFu);
-            // Botones: direccion como en un teclado numerico (5 = neutro, 6 = derecha) y A-E, con los
-            // cuadros que duro cada cambio en gris. Columnas fijas para que se lea como una lista.
-            for (unsigned side = 0; side < 2; ++side) {
-                // Debajo del "DMG" del combo (y 244 en 640x480), para no tapar HIT COMBO.
-                int y = static_cast<int>(272u * h / 480u);
-                const int col_w = static_cast<int>(text_width("6 ABCDE ST CO 999", s1)) + 2 * static_cast<int>(s1);
-                // Centrada bajo el "DMG" del combo (centro de HIT COMBO en 640x480: P1 65, P2 575).
-                const int cxs = static_cast<int>((side == 0 ? 65u : 575u) * w / 640u);
-                const int x0 = std::clamp(cxs - col_w / 2, static_cast<int>(2 * s1),
-                                          static_cast<int>(w) - static_cast<int>(2 * s1) - col_w);
-                for (const auto& [held, n] : st.history[side]) {
-                    using namespace dream::maple;
-                    int d = 5;
-                    if (held & kUp) d = 8;
-                    if (held & kDown) d = 2;
-                    if (held & kLeft) d = d == 8 ? 7 : d == 2 ? 1 : 4;
-                    if (held & kRight) d = d == 8 ? 9 : d == 2 ? 3 : 6;
-                    std::string t = std::to_string(d) + " ";
-                    t += (held & kA) ? "A" : " ";
-                    t += (held & kX) ? "B" : " ";
-                    t += (held & kB) ? "C" : " ";
-                    t += (held & kY) ? "D" : " ";
-                    t += (held & kC) ? "E" : " ";
-                    t += (held & kStart) ? " ST" : "   ";
-                    t += (held & kD) ? " CO" : "   ";
-                    const std::string count = std::to_string(std::min(n, 999u));
-                    fill_rect(px, w, w, h, x0, y - static_cast<int>(s1), col_w, lh1, 0x90000000u);
-                    draw_text(px, w, w, h, x0 + static_cast<int>(s1), y, t, TextStyle{0xFFFFFFFFu, 0, s1});
-                    const int cw = static_cast<int>(text_width(count, s1));
-                    draw_text(px, w, w, h, x0 + col_w - static_cast<int>(s1) - cw, y, count, TextStyle{0xFFA0A0A0u, 0, s1});
-                    y += lh1;
+        }
+        if (st.playing && settings.input_history && !panels_active)  // tambien en vivo (con paneles va al lado)
+            draw_history_game(px, w, h, st.history);
+        if (show_msg && !replay_msg.empty())
+            boxed(cx, static_cast<int>(210u * h / 480u), replay_msg, s2, 0xFF3090FFu);
+    }
+
+#ifdef KOFXI_WINDOWS_UI
+    // ---- Paneles laterales (9.9.3) -------------------------------------------------------------------
+    struct PanelData {
+        unsigned side = 0;
+        bool show_tag = true;
+        std::string tag, name;
+        std::uint32_t name_ink = kHudWhite;
+        bool show_wins = false;
+        unsigned wins = 0;
+        bool show_team = false;
+        std::string team[3];
+        int leader = -1;  // miembro lider: insignia L y nombre en verde (como su barra en el juego)
+        std::vector<std::pair<std::uint16_t, std::uint32_t>> history;
+        std::vector<HudPiece> foot;  // lineas al pie, de abajo hacia arriba no: en el orden en que se leen
+    };
+
+    // Parte un texto en lineas de a lo mas `cpl` caracteres, cortando en el ultimo espacio si hay uno.
+    static std::vector<std::string> wrap_text(const std::string& text, std::size_t cpl, std::size_t max_lines) {
+        std::vector<std::string> out;
+        std::string rest = text;
+        while (!rest.empty() && out.size() < max_lines) {
+            if (rest.size() <= cpl) { out.push_back(rest); break; }
+            std::size_t cut = rest.rfind(' ', cpl);
+            if (cut == std::string::npos || cut == 0) cut = cpl;
+            out.push_back(rest.substr(0, cut));
+            rest.erase(0, cut);
+            while (!rest.empty() && rest.front() == ' ') rest.erase(0, 1);
+        }
+        return out;
+    }
+
+    // Dibuja un panel en una capa de pw x ph (coordenadas = pixeles de la capa). Con px == nullptr de
+    // verdad no toca nada: solo sirve para la huella (ver begin_layer).
+    static void draw_panel(std::uint32_t* px, unsigned pw, unsigned ph, const PanelData& d) {
+        using dream::render::draw_text;
+        using dream::render::fill_rect;
+        using dream::render::text_height;
+        using dream::render::text_width;
+        using dream::render::TextStyle;
+        // 9.9.3: la escala mas grande con la que cabe la fila del historial (160 px -> 1, 320 -> 3, 4K -> 4).
+        const unsigned s = static_cast<unsigned>(dream::render::panel_text_scale(static_cast<int>(pw)));
+        const int si = static_cast<int>(s), m = 2 * si;
+        const int inner = static_cast<int>(pw) - 2 * m;
+        const std::size_t cpl = static_cast<std::size_t>(std::max(6, inner / (6 * si)));
+        const int lh = static_cast<int>(text_height(s)) + 2 * si;
+        const std::uint32_t kBack = 0x600A0A12u;  // negro azulado translucido: deja ver el arte
+        const std::uint32_t kLine = 0xFF6E6450u;
+        auto text = [&](int x, int y, const std::string& t, std::uint32_t ink, unsigned sc) {
+            draw_text(px, pw, pw, ph, x, y, t, TextStyle{ink, 0, sc});
+        };
+        auto rule = [&](int y) { fill_rect(px, pw, pw, ph, m, y, inner, si, kLine); };
+        fill_rect(px, pw, pw, ph, 0, 0, static_cast<int>(pw), static_cast<int>(ph), kBack);
+        int y = 2 * m;
+        if (d.show_tag) {
+            text(m, y, d.tag, d.side == 0 ? kHudRed : kHudBlue, 2 * s);
+            y += static_cast<int>(text_height(2 * s)) + m;
+        }
+        if (!d.name.empty()) {
+            for (const auto& line : wrap_text(d.name, cpl, 2)) {
+                text(m, y, line, d.name_ink, s);
+                y += lh;
+            }
+            y += si;
+        }
+        if (d.show_wins) {
+            text(m, y + si, "WINS", kHudGrey, s);
+            text(m + static_cast<int>(text_width("WINS ", s)) + si, y - si, std::to_string(d.wins), kHudYellow, 2 * s);
+            y += static_cast<int>(text_height(2 * s)) + m;
+        }
+        if (d.show_team) {
+            rule(y);
+            y += m;
+            text(m, y, "TEAM", kHudGrey, s);
+            y += lh;
+            // Columna de la insignia: los tres nombres empiezan a la misma altura, haya lider o no.
+            const int bw = 7 * si, bh = 9 * si, nx = m + bw + 2 * si;
+            const std::size_t ncpl = cpl > 3 ? cpl - 2 : cpl;
+            for (int i = 0; i < 3; ++i) {
+                const std::string& member = d.team[i];
+                const bool leader = i == d.leader && !member.empty();
+                if (leader) {  // insignia L en verde (el color de la barra del lider) y el nombre en verde
+                    fill_rect(px, pw, pw, ph, m, y - si, bw, bh, kHudLeader);
+                    text(m + si, y, "L", 0xFF0A0A0Au, s);
+                }
+                text(nx, y, member.empty() ? "-" : member.substr(0, ncpl), leader ? kHudLeader : kHudWhite, s);
+                y += lh;
+            }
+            y += si;
+        }
+        // Pie: de abajo hacia arriba, para que la ultima linea quede pegada al borde.
+        int foot_top = static_cast<int>(ph) - m;
+        if (!d.foot.empty()) {
+            foot_top -= static_cast<int>(d.foot.size()) * lh;
+            int fy = foot_top;
+            for (const auto& piece : d.foot) {
+                text(m, fy, piece.text.substr(0, cpl), piece.fg, s);
+                fy += lh;
+            }
+            foot_top -= m;
+        }
+        if (!d.history.empty()) {
+            rule(y);
+            y += m;
+            const int row_h = 10 * si;
+            for (const auto& [held, n] : d.history) {
+                if (y + row_h > foot_top) break;
+                draw_history_row(px, pw, pw, ph, m, y, s, held, n, inner);
+                y += row_h;
+            }
+        }
+    }
+
+    // Reune lo que va en cada panel segun lo que se esta jugando, y sube a la GPU solo lo que cambio.
+    void update_panels(VkCommandBuffer cmd) {
+        panel_visible[0] = panel_visible[1] = false;
+        if (!panels_active || !memory_) return;
+        const int pw = layout.panel_w, ph = static_cast<int>(window.extent().height);
+        if (pw <= 0 || ph <= 0) return;
+        KofxiNetStatus ns;
+        const bool net = kofxi_net_status(ns);
+        const KofxiReplayStatus rs = kofxi_replay_status();
+        const KofxiFightView fv = kofxi_fight_view(memory_->ram());
+        const bool fight_known = fv.in_fight && !ns.prefix;
+        const KofxiLiveInput li = kofxi_live_input();
+        const unsigned players = settings.players_state();  // 0 apagado, 1 nombre, 2 nombre + marcador
+        const bool net_names = net && players > 0 && ns.started && !ns.prefix && !ns.remote_gone;
+        const bool live_hist = !net && !rs.playing && li.active;  // pelea propia sin red (9.9.3)
+
+        PanelData data[2];
+        for (unsigned side = 0; side < 2; ++side) {
+            PanelData& d = data[side];
+            d.side = side;
+            d.tag = side == 0 ? "P1" : "P2";
+            // Seccion PLAYERS: nombre (y marcador), o CPU si la juega la CPU.
+            if (net_names) {
+                const char* n = (ns.player == 1) == (side == 0) ? ns.name : ns.peer_name;
+                d.name = n[0] ? n : "-";
+                d.show_wins = players == 2;
+                d.wins = ns.wins[side];
+            } else if (players > 0 && rs.playing && !rs.kind.empty()) {
+                const std::string& n = side == 0 ? rs.p1 : rs.p2;
+                if (!n.empty() && n != d.tag) d.name = n;
+            }
+            if (players > 0 && d.name.empty() && fight_known && fv.cpu[side]) {
+                d.name = "CPU";
+                d.name_ink = kHudGrey;
+            } else if (players > 0 && d.name.empty() && fight_known && !net && !rs.playing) {
+                // 9.9.3: pelea sin red. El NAME de NETPLAY es de quien usa este PC: contra la CPU va al lado
+                // que juega la persona; entre dos personas, P1 lleva NAME y P2 el P2 NAME. Sin nombre, PLAYER 1/2.
+                const bool vs_cpu = fv.cpu[side ^ 1u];
+                std::string n = kofxi_net_clean_name(vs_cpu || side == 0 ? settings.net_name : settings.p2_name);
+                if (n.empty()) {
+                    n = side == 0 ? "PLAYER 1" : "PLAYER 2";
+                    d.name_ink = kHudGrey;
+                }
+                d.name = n;
+            }
+            // Seccion TEAM.
+            if (settings.team_names && fight_known) {
+                d.show_team = true;
+                for (unsigned i = 0; i < 3; ++i) d.team[i] = fv.team[side][i];
+                d.leader = fv.leader[side];
+            }
+            // Seccion INPUT HISTORY: repeticion o partida en vivo, o la pelea propia sin red. Lo que juega la
+            // CPU no tiene botones que mostrar.
+            bool history_on = false;
+            if (settings.input_history) {
+                if (rs.playing) {
+                    d.history = rs.history[side];
+                    history_on = true;
+                } else if (live_hist && !li.cpu[side]) {
+                    d.history = li.history[side];
+                    history_on = true;
+                }
+                if (d.history.size() > 40) d.history.resize(40);
+            }
+            // La etiqueta P1 / P2 solo aparece si queda alguna seccion encendida en ese panel.
+            d.show_tag = !d.name.empty() || d.show_team || history_on;
+        }
+        // Pie izquierdo: FPS y datos de red (F10). Pie derecho: quien mira.
+        if (show_fps) {
+            char b[32];
+            std::snprintf(b, sizeof b, "%.0f FPS %.2fX", fps_shown, speed_shown);
+            data[0].foot.push_back({b, kHudGrey});
+        }
+        if (net) {
+            std::string status, short_status;
+            bool stats = false;
+            net_status_text(ns, status, short_status, stats);
+            if (stats) {
+                data[0].foot.push_back({status, kHudGrey});
+                if (settings.net_full_stats) {
+                    char b[48];
+                    std::snprintf(b, sizeof b, "JITTER %uMS", ns.jitter);
+                    data[0].foot.push_back({b, kHudGrey});
+                    std::snprintf(b, sizeof b, "RB AVG %.1f MAX %u", ns.rb_avg, ns.rb_max);
+                    data[0].foot.push_back({b, kHudGrey});
+                }
+            }
+            if (settings.show_watchers && ns.started && !ns.prefix) {
+                if (ns.spectator_joined[0]) {
+                    data[1].foot.push_back({std::string(ns.spectator_joined) + " IS", kHudYellow});
+                    data[1].foot.push_back({"WATCHING", kHudYellow});
+                } else if (ns.spectators > 0) {
+                    data[1].foot.push_back({std::to_string(ns.spectators) + " WATCHING", kHudGrey});
                 }
             }
         }
-        if (show_msg && !replay_msg.empty())
-            boxed(cx, static_cast<int>(210u * h / 480u), replay_msg, s2, 0xFFFF9030u);
+        if (panel_buf.size() < static_cast<std::size_t>(pw) * ph) panel_buf.resize(static_cast<std::size_t>(pw) * ph);
+        for (unsigned i = 0; i < 2; ++i) {
+            // Sin secciones ni pie, el panel no se dibuja: queda solo el arte.
+            if (!data[i].show_tag && data[i].foot.empty()) continue;
+            std::uint32_t unused = 0;
+            dream::render::begin_layer(nullptr, pw, ph, pw, ph);
+            draw_panel(&unused, pw, ph, data[i]);
+            const std::uint64_t hash = dream::render::end_layer();
+            const bool resized = panel_up_w[i] != static_cast<unsigned>(pw) || panel_up_h[i] != static_cast<unsigned>(ph);
+            if (hash != panel_hash[i] || !panel_uploaded[i] || resized) {
+                // Cambiar el tamano rehace la imagen de la capa: antes se espera a que la GPU suelte la anterior.
+                if (resized && panel_uploaded[i] && window.context().device()) vkDeviceWaitIdle(window.context().device());
+                std::fill(panel_buf.begin(), panel_buf.begin() + static_cast<std::size_t>(pw) * ph, 0u);
+                dream::render::begin_layer(panel_buf.data(), pw, ph, pw, ph);
+                draw_panel(panel_buf.data(), pw, ph, data[i]);
+                dream::render::end_layer();
+                panel_uploaded[i] = panel_layer[i].upload(cmd, panel_buf.data(), pw, ph);
+                panel_hash[i] = hash;
+                panel_up_w[i] = static_cast<unsigned>(pw);
+                panel_up_h[i] = static_cast<unsigned>(ph);
+            }
+            panel_visible[i] = panel_uploaded[i];
+        }
     }
+#endif
 
     void draw_counter(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
         KofxiNetStatus ns;
         if (kofxi_net_status(ns)) return;
+        if (panels_active) return;  // 9.9.3: el contador va en el panel lateral
         draw_info_line(px, w, h, std::string(), std::string());
     }
 
@@ -2844,6 +3301,18 @@ struct Live {
     bool ui_ok = false, ui_uploaded = false, ui_visible = false;
     std::uint64_t ui_hash = 0, ui_frames = 0, ui_uploads = 0;
     std::vector<std::uint32_t> ui_buf;
+    // 9.9.3: paneles laterales (P1 a la izquierda, P2 a la derecha): una capa propia por franja, que se
+    // sube a la GPU solo cuando cambia lo que dice (igual que la capa de texto del juego).
+    bool panels_active = false;  // WINDOW 16:9 y las franjas miden lo suficiente: la info va al costado
+#ifdef KOFXI_WINDOWS_UI
+    dream::render::vk::Presenter panel_layer[2];
+    bool panel_ok = false;
+    bool panel_uploaded[2] = {false, false}, panel_visible[2] = {false, false};
+    std::uint64_t panel_hash[2] = {0, 0};
+    unsigned panel_up_w[2] = {0, 0}, panel_up_h[2] = {0, 0};
+    std::vector<std::uint32_t> panel_buf;
+    dream::render::ScreenLayout layout;
+#endif
 #ifdef KOFXI_WINDOWS_UI
     kofxi::desktop::PlayerDisplay display;
     dream::render::vk::Presenter artwork;
@@ -3402,6 +3871,8 @@ struct SessionKeep {
     std::unique_ptr<Live> live;
 #endif
 };
+
+void kofxi_state_new_session();  // kofxi_state.cpp
 
 static int run_session(int argc, char** argv, SessionKeep& keep) {
 #ifdef _WIN32
@@ -4663,6 +5134,7 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
                      static_cast<void*>(dream::sh4::hooks()), static_cast<void*>(&sys));
         rc = 1;
     }
+    kofxi_spect_watch_stop();     // 9.9.2: el hilo del espectador termina antes de cerrar
     kofxi_replay_shutdown(5000);  // fase 11: termina de escribir la ultima repeticion
     const double host_s =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -5019,6 +5491,27 @@ int main(int argc, char** argv) {
     // a mano (y la sesion en red elige sus partidas guardadas), en vez de heredar las del anterior.
     kofxi::remember_command_line(argc, argv);
 #if defined(_WIN32) && defined(KOFXI_WINDOWS_UI)
+    // 9.9.3: si el juego se cierra solo, que quede escrito el motivo. Sin esto Windows lo termina sin dejar
+    // nada en startup.log. Con una falla del programa se anota la direccion y se guarda logs\crash.dmp; con
+    // una excepcion C++ sin atrapar, su texto. No hace nada mientras todo anda bien.
+    if (!std::getenv("DREAM_CRASH_REPORT")) _putenv_s("DREAM_CRASH_REPORT", "logs\\crash.dmp");
+    std::set_terminate([] {
+        try {
+            if (const auto e = std::current_exception()) std::rethrow_exception(e);
+            std::fprintf(stderr, "terminate: sin excepcion activa\n");
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "terminate: excepcion sin atrapar: %s\n", e.what());
+        } catch (...) {
+            std::fprintf(stderr, "terminate: excepcion sin atrapar de tipo desconocido\n");
+        }
+        std::fflush(stderr);
+        std::abort();
+    });
+    std::signal(SIGABRT, [](int) {
+        std::fprintf(stderr, "abort: el programa se cerro con abort()\n");
+        std::fflush(stderr);
+        std::_Exit(3);
+    });
     std::vector<std::string> launch_args(argv, argv + argc);
     try {
         if (!kofxi::desktop::prepare_windows_launch(launch_args)) return 2;
@@ -5036,6 +5529,8 @@ int main(int argc, char** argv) {
     int rc = 0;
     // Cada vuelta es una maquina nueva (RAM, CPU, dispositivos y audio desde cero); la ventana se conserva.
     for (;;) {
+        kofxi_state_new_session();  // nada del anillo de estados ni del historial apunta a la maquina anterior
+        kofxi_live_input_reset();
         rc = run_session(argc, argv, keep);
         if (g_verify_exit >= 0) return g_verify_exit;
         if (!kofxi::take_restart_request()) break;

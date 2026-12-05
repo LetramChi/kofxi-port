@@ -1,4 +1,28 @@
-# KOF XI Fase 9.9.1 · Resultados
+# KOF XI Fase 9.10 · Resultados
+
+## Fase 9.10: ventana 16:9, paneles laterales, historial de botones y espectadores (beta)
+
+LC con RTX 3070 Ti (Asus, pantalla 2560 × 1440) y un portátil con Iris Xe (Acer, pantalla 3:2 de 2256 × 1504, con batería), sin red y en red local.
+
+| Prueba | Resultado |
+|---|---|
+| Ventana 16:9 y 4:3 | System → Window cambia entre las dos en ventana y en pantalla completa. 16:9 abre en 1280 × 720 con el marco a los lados; 4:3 queda sin marco. |
+| Paneles laterales | Con 16:9 sobre el marco y con 4:3 en pantalla completa sobre las franjas negras. Nombres, victorias, ping, equipos e historial correctos en el Asus. En la pantalla 3:2 del Acer las franjas son más angostas (unos 125 px por lado) y el texto sale en el tamaño menor, como se esperaba. |
+| Info Panels | Cada sección se enciende y apaga sola; F7 recorre OFF / NAME / NAME + SCORE; P2 NAME con teclado y con mando. Con todo apagado queda solo el arte. |
+| Líder del equipo | La insignia L verde marca al líder de cada lado (por ejemplo Benimaru y Maxima), igual que la barra verde del juego, también después de un KO. |
+| Historial de botones sin red | Contra otra persona en los dos lados; contra la CPU, solo el lado humano. Se borra al reiniciar el juego. |
+| Reinicio desde el menú | Con RUN-AHEAD activo, Reset Game ya no cierra el juego (el estado guardado de la sesión anterior quedaba apuntando a memoria liberada). Esto también afectaba a la 9.9.1. |
+| Costo de los paneles | Dibujar: 0,5–1,1 ms por cuadro en el Asus. La capa de texto se sube a la GPU solo cuando cambia (301 veces en 11 minutos). En ventana 4:3 no se dibuja el historial de la pelea propia. |
+| Partida en red local | Asus anfitrión y Acer invitado, retraso 2 (automático), ping 31–32 ms, 36 753 cuadros, cuatro peleas: 307 resúmenes sin diferencias en los dos PCs, 12 y 5 rollbacks (máximo 4 cuadros). Hubo un corte de red de 4,1–4,2 s, el mismo en los dos PCs; el juego esperó y siguió sincronizado. |
+| Acer con batería | En algunos tramos de 30 s, hasta un 31 % de los cuadros llegó un poco tarde (17–18 ms) por esperar a la GPU Intel al presentar; ni la emulación ni los paneles pesan (el Acer jugaba en ventana 4:3, sin paneles). Es el ahorro de energía de Windows con batería. |
+| Pruebas automáticas | Menú: 26 casos, 388 comprobaciones (WINDOW, INFO PANELS, P2 NAME y tamaños de pantalla de 640 × 480 a 3840 × 2160). Simulación de repeticiones con el líder del equipo. Espectador: estado igual y 1772 cuadros sin diferencias. Actualización: igual que en la 9.9.1. |
+
+**Espectadores (beta).** Mirar en red local se probó en las versiones de prueba. Por internet, la última versión (descarga del estado que se frena si sube el ping de la partida) todavía no se prueba entre casas distintas. El servidor de partidas ya está publicado con lo necesario y sigue funcionando con la 9.9.1.
+
+**Pendiente.** Probar espectadores por internet. Marcador sin red (NAME + SCORE). Historial de botones de la pelea propia en red. Salas. Run-ahead 2. Relé para redes que bloquean la conexión directa (postergado).
+
+SHA-256 del EXE distribuido: **ba790c18b9cd12ef46261974e47c1255bfce712bb153e8b5ed752855e1af059e**.
+
 
 ## Fase 9.9.1: actualización automática, verificación de repeticiones y detalles de uso
 

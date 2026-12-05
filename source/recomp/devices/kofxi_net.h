@@ -54,6 +54,10 @@ struct KofxiNetStatus {
     // Detalle para la linea FULL (fase 9.4b): variacion del ping, rollback maximo y promedio, envio.
     unsigned jitter = 0, rb_max = 0;
     float rb_avg = 0, kb_up = 0;
+    // Espectadores (9.9.2, solo el anfitrion los recibe): cuantos miran y quien acaba de entrar (unos 4 s).
+    unsigned spectators = 0;
+    char spectator_joined[32] = {};
+    char watch_code[8] = {};  // codigo para mirar por internet ("ABC-DEF"), vacio si no hay
 };
 bool kofxi_net_status(KofxiNetStatus& out);
 

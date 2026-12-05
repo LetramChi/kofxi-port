@@ -904,6 +904,22 @@ void Mixer::ring_buffer_written() {
     dsp_.RBP = (common->RBP * 2048u) & kAramMask;
 }
 
+unsigned Mixer::rebind_after_load() {
+    unsigned changed = 0;
+    for (int i = 0; i < 64; ++i) {
+        Channel& c = chans_[i];
+        const auto s = c.step_stream, si = c.step_stream_initial;
+        const int* const scale = c.lfo.plfo_scale;
+        SampleType* const out = c.VolMix.DSPOut;
+        c.update_stream_step();
+        c.lfo.plfo_scale = kPlfoScales[c.ccd->PLFOS];
+        c.update_dsp_mix();
+        if (s != c.step_stream || si != c.step_stream_initial || scale != c.lfo.plfo_scale || out != c.VolMix.DSPOut)
+            ++changed;
+    }
+    return changed;
+}
+
 void Mixer::dsp_program_written() {
     dsp_.dirty = true;
 }

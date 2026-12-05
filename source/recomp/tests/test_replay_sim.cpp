@@ -19,6 +19,8 @@ static unsigned rd(const unsigned char* r, unsigned a, unsigned n) { unsigned v=
 std::uint32_t kofxi_match_signature(const unsigned char* ram) { return rd(ram, 0x27CB64, 2) | 1u << 16 | 2u << 20; }
 void kofxi_team_ids(const unsigned char*, unsigned side, unsigned out[3]) { out[0]=side; out[1]=30; out[2]=31; }
 const char* kofxi_char_name(unsigned id) { static const char* n[] = {"ASH","OSWALD"}; return id < 2 ? n[id] : id==30 ? "KYO" : "IORI"; }
+static int g_stub_leader[2] = {0, 2};  // P1: primer miembro, P2: el tercero (como Tizoc en el ejemplo)
+int kofxi_team_leader(const unsigned char*, unsigned side) { return g_stub_leader[side]; }
 bool kofxi_versus_active() { return false; }
 bool g_kofxi_net_inputs_on = false; std::uint16_t g_kofxi_net_inputs[2] = {0xFFFF, 0xFFFF};
 bool kofxi_net_on() { return false; }
@@ -118,10 +120,34 @@ int main() {
     for (int i = 0; i < 30; ++i) frame(0xFFFF, 0xFFFF);
     set_scene(0x0303);
     for (int i = 0; i < 600; ++i) frame(static_cast<std::uint16_t>(0xFFFF ^ ((i / 7) & 0xFF)), static_cast<std::uint16_t>(0xFFFF ^ ((i / 11) & 0xF0)));
+    {   // 9.9.3: historial de botones en vivo, sin red (el stub marca P2 como CPU)
+        const auto li = kofxi_live_input();
+        const bool ok_live = li.active && !li.history[0].empty() && !li.history[1].empty() &&
+                             li.history[0].size() <= 28 && li.cpu[1] && !li.cpu[0];
+        std::printf("historial en vivo: activo=%d filas=%zu/%zu cpu=%d/%d -> %s\n", li.active, li.history[0].size(),
+                    li.history[1].size(), li.cpu[0], li.cpu[1], ok_live ? "ok" : "MAL");
+        if (!ok_live) return 1;
+        // Lider: se lee del juego; si el juego borra la marca tras un KO, se recuerda; fuera de la pelea se olvida.
+        auto fv = kofxi_fight_view(S.memory.r.data());
+        bool ok_leader = fv.leader[0] == 0 && fv.leader[1] == 2;
+        g_stub_leader[1] = -1;
+        fv = kofxi_fight_view(S.memory.r.data());
+        ok_leader = ok_leader && fv.leader[1] == 2;
+        g_stub_leader[1] = 2;
+        std::printf("lider: P1 %d P2 %d (recordado tras borrarse) -> %s\n", fv.leader[0], fv.leader[1], ok_leader ? "ok" : "MAL");
+        if (!ok_leader) return 1;
+    }
     const std::vector<unsigned char> end_rec(S.memory.r.begin() + 0x100000, S.memory.r.begin() + 0x101000);
     const unsigned x_end = rd(S.memory.r.data(), 0x100000, 4);
     set_scene(0x0500);
     for (int i = 0; i < 10; ++i) frame(0xFFFF, 0xFFFF);
+    if (kofxi_live_input().active) { std::printf("historial en vivo: sigue activo fuera de la pelea -> MAL\n"); return 1; }
+    {
+        g_stub_leader[0] = g_stub_leader[1] = -1;
+        const auto fv = kofxi_fight_view(S.memory.r.data());
+        if (fv.leader[0] != -1 || fv.leader[1] != -1) { std::printf("lider: sigue fuera de la pelea -> MAL\n"); return 1; }
+        g_stub_leader[0] = 0; g_stub_leader[1] = 2;
+    }
     kofxi_replay_shutdown(5000);
     auto list = kofxi_replay_list();
     std::printf("lista: %zu  %s | %s | %s VS %s | %s / %s | %u cuadros | v%s\n", list.size(),

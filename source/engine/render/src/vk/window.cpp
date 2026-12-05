@@ -418,6 +418,45 @@ bool Window::set_fullscreen(bool enabled) {
     return true;
 }
 
+void Window::apply_windowed_shape() {
+    if (!shape_pending_ || !window_ || fullscreen_target_ || mode_change_settling()) return;
+    const SDL_WindowFlags flags = SDL_GetWindowFlags(window_);
+    if (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MINIMIZED)) return;  // todavia cambiando: otro cuadro
+    shape_pending_ = false;
+    if (flags & SDL_WINDOW_MAXIMIZED) return;  // maximizada: el cuadro ya se ajusta solo, con bandas
+    int w = 0, h = 0, x = 0, y = 0;
+    if (!SDL_GetWindowSize(window_, &w, &h) || !SDL_GetWindowPosition(window_, &x, &y) || w <= 0 || h <= 0) return;
+    const double ratio = wide_target_ ? 16.0 / 9.0 : 4.0 / 3.0;
+    int nh = h;
+    int nw = static_cast<int>(std::lround(nh * ratio));
+    int top = 0, left = 0, bottom = 0, right = 0;
+    SDL_GetWindowBordersSize(window_, &top, &left, &bottom, &right);
+    SDL_Rect area{0, 0, 0, 0};
+    const SDL_DisplayID display = SDL_GetDisplayForWindow(window_);
+    const bool have_area = display != 0 && SDL_GetDisplayUsableBounds(display, &area) && area.w > 0 && area.h > 0;
+    if (have_area) {
+        // Que entre en el escritorio con sus bordes: si no cabe, se achica manteniendo la forma.
+        const int max_w = std::max(320, area.w - left - right), max_h = std::max(240, area.h - top - bottom);
+        if (nw > max_w) {
+            nw = max_w;
+            nh = static_cast<int>(std::lround(nw / ratio));
+        }
+        if (nh > max_h) {
+            nh = max_h;
+            nw = static_cast<int>(std::lround(nh * ratio));
+        }
+    }
+    // Se queda centrada donde estaba, sin salirse del escritorio.
+    int nx = x + w / 2 - nw / 2, ny = y + h / 2 - nh / 2;
+    if (have_area) {
+        nx = std::clamp(nx, area.x + left, std::max(area.x + left, area.x + area.w - right - nw));
+        ny = std::clamp(ny, area.y + top, std::max(area.y + top, area.y + area.h - bottom - nh));
+    }
+    SDL_SetWindowSize(window_, nw, nh);
+    SDL_SetWindowPosition(window_, nx, ny);
+    std::printf("window: forma %s (%dx%d)\n", wide_target_ ? "16:9" : "4:3", nw, nh);
+}
+
 bool Window::desktop_button(SDL_Gamepad* g, int code) const {
     if (code == SDL_GAMEPAD_BUTTON_BACK) return false;
     for (std::size_t i = 0; i < arcade_buttons_.size() && i < pads_.size(); ++i) {

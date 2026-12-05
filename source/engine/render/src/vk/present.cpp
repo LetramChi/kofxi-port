@@ -496,4 +496,32 @@ bool Presenter::draw_layer(VkCommandBuffer cmd, VkExtent2D target) {
     return true;
 }
 
+bool Presenter::draw_layer_at(VkCommandBuffer cmd, VkExtent2D target, int x, int y) {
+    if (!uploaded_ || !pipeline_ || target.width == 0 || target.height == 0)
+        return false;
+    // El triangulo grande se recorta con la tijera a la capa; su centro se corre a (x, y) en
+    // coordenadas normalizadas (la y de Vulkan crece hacia abajo).
+    const float cx = static_cast<float>(x) + static_cast<float>(width_) * 0.5f;
+    const float cy = static_cast<float>(y) + static_cast<float>(height_) * 0.5f;
+    PushConstants push{{static_cast<float>(width_) / static_cast<float>(target.width),
+                        static_cast<float>(height_) / static_cast<float>(target.height)},
+                       {(cx - static_cast<float>(target.width) * 0.5f) / (static_cast<float>(target.width) * 0.5f),
+                        (cy - static_cast<float>(target.height) * 0.5f) / (static_cast<float>(target.height) * 0.5f)},
+                       {1.0f / static_cast<float>(width_), 1.0f / static_cast<float>(height_)},
+                       {1.0f, 1.0f},
+                       {2.0f, 0.0f}};
+    const int x0 = std::max(0, x), y0 = std::max(0, y);
+    const int x1 = std::min(static_cast<int>(target.width), x + static_cast<int>(width_));
+    const int y1 = std::min(static_cast<int>(target.height), y + static_cast<int>(height_));
+    if (x1 <= x0 || y1 <= y0) return false;
+    const VkRect2D clip{{x0, y0}, {static_cast<std::uint32_t>(x1 - x0), static_cast<std::uint32_t>(y1 - y0)}};
+    vkCmdSetScissor(cmd, 0, 1, &clip);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &set_, 0, nullptr);
+    vkCmdPushConstants(cmd, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                       sizeof push, &push);
+    vkCmdDraw(cmd, 3, 1, 0, 0);
+    return true;
+}
+
 }  // namespace dream::render::vk

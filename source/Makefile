@@ -569,6 +569,35 @@ system-menu-test:
 	c++ -std=c++20 -O1 -DKOFXI_WINDOWS_UI=1 -Iengine/render/include -Iengine/runtime/include -Iengine/third_party/doctest \
 	  engine/render/src/input_menu.cpp engine/render/src/overlay.cpp engine/render/src/input.cpp \
 	  recomp/tests/test_main.cpp recomp/tests/test_system_menu.cpp recomp/tests/test_controllers_order.cpp \
+	  recomp/tests/test_screen_layout.cpp \
 	  -o build/system-menu-test/test
 	build/system-menu-test/test
 .PHONY: system-menu-test
+
+# Espectadores (9.9.2): transporte del estado y de los cuadros entre dos procesos por UDP local, con
+# 5% de perdida de paquetes del anfitrion al espectador. No usa el juego.
+spectate-test:
+	mkdir -p build/spectate-test
+	cc -O2 -w -Irecomp/third_party/miniz_kofxi -Irecomp/devices -c recomp/devices/kofxi_deflate.c -o build/spectate-test/deflate.o
+	c++ -std=c++20 -O1 -Irecomp/devices -Ithird_party/GekkoNet/GekkoLib/include -Iengine/runtime/include \
+	  recomp/tests/test_spectate.cpp recomp/devices/kofxi_spectate.cpp recomp/devices/kofxi_udp.cpp \
+	  build/spectate-test/deflate.o -o build/spectate-test/test -lpthread
+	cd build/spectate-test && (./test host 7211 5 > host.log 2>&1 &) && sleep 1 && \
+	  { ./test watch 7211 > watch.log 2>&1; s=$$?; tail -1 watch.log; exit $$s; }
+.PHONY: spectate-test
+
+# Espectadores por codigo (9.9.2, etapa 2) contra un servidor de partidas local:
+#   cd server/kofxi-match && npx wrangler dev   (en otra ventana), luego: make spectate-code-test
+spectate-code-test:
+	mkdir -p build/spectate-test build/spectate-code
+	cc -O2 -w -Irecomp/third_party/miniz_kofxi -Irecomp/devices -c recomp/devices/kofxi_deflate.c -o build/spectate-test/deflate.o
+	c++ -std=c++20 -O1 -DSPECT_REAL_LOBBY -Irecomp/devices -Ithird_party/GekkoNet/GekkoLib/include -Iengine/runtime/include \
+	  recomp/tests/test_spectate.cpp recomp/devices/kofxi_spectate.cpp recomp/devices/kofxi_udp.cpp \
+	  recomp/devices/kofxi_net_lobby.cpp recomp/devices/kofxi_http.cpp build/spectate-test/deflate.o \
+	  -o build/spectate-code/test -lpthread
+	cd build/spectate-code && S=$${KOFXI_MATCH_SERVER:-http://127.0.0.1:8787} && FP=$$(./test fp 0) && \
+	  H=$$(curl -s -X POST $$S/v1/host --data-urlencode name=ANFI --data-urlencode "ver=k7-$${FP%????????????????}-$${FP#????????????????}" --data-urlencode lan=127.0.0.1:7212) && \
+	  C=$$(echo "$$H" | sed -n 's/^code=//p') && T=$$(echo "$$H" | sed -n 's/^token=//p') && \
+	  (KOFXI_MATCH_SERVER=$$S ./test host 7212 3 $$C $$T > host.log 2>&1 &) && sleep 4 && \
+	  KOFXI_MATCH_SERVER=$$S ./test watch 0 $$C | tail -1
+.PHONY: spectate-code-test

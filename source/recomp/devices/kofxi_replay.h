@@ -11,6 +11,7 @@
 // punto. Mientras tanto no se escribe nada en la memoria de la placa del jugador.
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace dream { class System; }
@@ -99,6 +100,46 @@ unsigned kofxi_replay_speed_now();
 bool kofxi_replay_should_present(std::uint64_t vblank);
 bool kofxi_replay_quiet();
 KofxiReplayStatus kofxi_replay_status();
+
+// Para los paneles laterales (9.9.3): la pelea que muestra la RAM. in_fight: la escena es una pelea;
+// cpu[lado]: ese lado lo juega la CPU; team[lado][i]: nombre del personaje (vacio si el id no es de uno).
+struct KofxiFightView {
+    bool in_fight = false;
+    bool cpu[2] = {false, false};
+    std::string team[2][3];
+    int leader[2] = {-1, -1};  // miembro lider de cada equipo (0..2), -1 si no se sabe
+};
+KofxiFightView kofxi_fight_view(const unsigned char* ram);
+
+// Historial de botones de la pelea propia en curso, sin red (9.9.3): contra otra persona o contra la CPU.
+// active: hay una pelea; cpu[lado]: ese lado lo juega la CPU (no tiene botones que mostrar).
+struct KofxiLiveInput {
+    bool active = false;
+    bool cpu[2] = {false, false};
+    std::vector<std::pair<std::uint16_t, std::uint32_t>> history[2];  // mas nuevo primero
+};
+KofxiLiveInput kofxi_live_input();
+void kofxi_live_input_reset();
+
+// Bufer ya preparado para un estado completo (~27 MB): evita el tiron de pedir memoria nueva en pleno
+// cuadro. Puede venir vacio si no queda ninguno. Devolverlo al terminar (cualquier hilo).
+std::vector<std::uint8_t> kofxi_replay_state_buffer();
+void kofxi_replay_state_buffer_return(std::vector<std::uint8_t>&& b);
+
+// ---- Repeticion en vivo (espectadores, 9.9.2) ----
+// Una repeticion en red que va creciendo: el estado y los cuadros llegan desde otro hilo
+// (kofxi_spectate). Empieza cuando hay unos 2 s de cuadros y va unos 2 s atras: si se atrasa mas
+// (al entrar, o tras un corte) va a x2/x4 hasta volver a ese margen, y si se queda sin cuadros espera.
+// Las tres se pueden llamar desde cualquier hilo.
+struct KofxiReplayFile;
+bool kofxi_replay_live_begin(KofxiReplayFile&& f);
+void kofxi_replay_live_feed(const std::vector<std::uint32_t>& inputs, const std::vector<std::uint32_t>& hashes);
+void kofxi_replay_live_end();  // no llegan mas cuadros: se ve hasta el ultimo y se vuelve al juego
+// 0 sin vivo, 1 esperando el margen, 2 reproduciendo, 3 terminada (el jugador salio, se acabo o fallo).
+int kofxi_replay_live_state();
+// Cuadros recibidos que faltan por ver.
+std::uint32_t kofxi_replay_live_buffered();
+bool kofxi_replay_live_desync();
 
 // La memoria de la placa se escribe al disco con la del jugador, nunca con la de una repeticion.
 bool kofxi_replay_flash_suspended();

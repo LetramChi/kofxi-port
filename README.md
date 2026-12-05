@@ -13,15 +13,15 @@ On Windows, open **kofxi_boot.exe** in the root of the game folder, next to **SD
 
 ## Game Menu
 
-**F2** or **Select + RB** opens the main menu and pauses the game. The version appears at the top right (for example **V9.9.1**). The game checks GitHub once at startup; when a newer version is published, the main menu shows **UPDATE GAME** (see **Updating** below). Set `KOFXI_UPDATE_CHECK=0` to skip the check. The main screen lists:
+**F2** or **Select + RB** opens the main menu and pauses the game. The version appears at the top right (for example **V9.10**). The game checks GitHub once at startup; when a newer version is published, the main menu shows **UPDATE GAME** (see **Updating** below). Set `KOFXI_UPDATE_CHECK=0` to skip the check. The main screen lists:
 
 | Entry | Functions |
 |---|---|
 | Resume Game | Closes the menu and returns to the game. The cursor starts here, so **F2** then **Enter** resumes at once. |
-| System | Display mode, scale, filter (**SHARP**, **SHARP+** or **SMOOTH**), textures, presentation (vsync), **Input Lag** (low / classic), **Run-Ahead** (off / 1 frame, offline only), **GPU** (auto / integrated / dedicated), **overlay** on/off, FPS counter, master volume, and **Board Test** (the Atomiswave TEST menu; second press to confirm; leaving it restarts the game; offline only). |
+| System | Display mode, scale, filter (**SHARP**, **SHARP+** or **SMOOTH**), textures, presentation (vsync), **Input Lag** (low / classic), **Run-Ahead** (off / 1 frame, offline only), **GPU** (auto / integrated / dedicated), **Window** (16:9 or 4:3), **Frame Art** on/off, **Info Panels** (side panels with names, teams and input history; see **Window, frame art and info panels**), master volume, and **Board Test** (the Atomiswave TEST menu; second press to confirm; leaving it restarts the game; offline only). |
 | Controllers | Choose P1 or P2. **Device** starts on that player's gamepad when one is connected (P1 uses the first gamepad, P2 the second) and on the keyboard otherwise; the keyboard is always the last option. Below Trigger Ramp are **Test Controller** and **Quick Remap** (the cursor starts on Quick Remap, so **Enter** maps A–E, Start and Coin one by one). Then the buttons (Start, Coin, A–E, directions, Service, Test), deadzone and reset. The KEYBOARD page only accepts keys and the GAMEPAD page only accepts buttons and sticks. If P2 takes a key P1 was using, it is removed from P1. |
 | Cheats | Game rules at the top (all bosses, duplicate characters, stage, win limit), then life, super and TAG per player, LDM with any character, CPU STOP, round time, TIME STOP, and JUDGEMENT. |
-| Netplay | Play against another PC over the local network (beta). See **Netplay** below. |
+| Netplay | Play against another PC on the local network or over the internet, or watch a match as a spectator (beta). See **Netplay** below. |
 | Replays | Every fight you play is saved by itself (**Save Replays** turns it off). Pick one to watch it. See **Replays** below. |
 | Update to V9.x | Only when a newer version is published. Downloads and installs it, then restarts. See **Updating** below. |
 | Reset Game | Restarts the ROM. Requires a second press to confirm. |
@@ -41,10 +41,10 @@ All function keys, F1 to F12:
 | F2 | Main menu (**Select + RB** on a gamepad). In netplay the game keeps running while the menu is open. |
 | F3, F4, F5 | Not used. Board TEST and SERVICE have no key by default (see below). |
 | F6 | Not used. |
-| F7 | Netplay: show or hide the player names and score (same as **F2 → Netplay → Overlay → Player names**). |
-| F8 | Show or hide the overlay artwork (fullscreen only). |
+| F7 | Player names: off, name, or name + score, in turn (same as **F2 → System → Info Panels → Players**). Offline too. |
+| F8 | Show or hide the frame art (same as **F2 → System → Frame Art**). |
 | F9 | Mute or unmute without changing the saved volume. |
-| F10 | FPS counter at the bottom right. In netplay it also shows or hides the network stats on the same line (ping, input delay, rollback). Saved as **F2 → Netplay → Overlay → FPS + stats**. |
+| F10 | FPS counter at the bottom right. In netplay it also shows or hides the network stats on the same line (ping, input delay, rollback). Saved as **F2 → System → Info Panels → FPS + Stats**. |
 | F11 | Fullscreen or windowed (also **Alt + Enter**). **Ctrl + F11** captures the presented frame. |
 | F12 | Screenshot. |
 
@@ -86,7 +86,7 @@ On Windows, the first time, Windows Firewall may ask for permission: allow **pri
 | Input Delay | Frames of input delay, 0–6 or **AUTO** (default). Only the host chooses it. AUTO measures the ping before starting: on a home network (ping under 20 ms) it picks **1**, and rollback corrects the few inputs that arrive late; over longer distances it adds one frame for every 16 ms of one-way delay. |
 | Your Input Delay | During a session: your own input delay, 0–6. It changes only your side (the other player keeps theirs) and is applied at once; the line at the bottom right shows **DELAY YOU x / RIVAL y**. Best changed between rounds. |
 | Max Rollback | Most frames the game may rewind to correct a late input, 4–8 (default 6). Only the host chooses it. |
-| Overlay | Player names **(F7)**, score, FPS + stats **(F10)**, stats detail (simple or full) and **Combo Damage** (on by default, offline too: from the second hit, the damage of the current combo appears in a box above HIT COMBO, for example **45 DMG**, in the game's own units: 112 is one character's full life). Saved to config/kofxi.toml. Available before, while waiting and during a session. |
+| Info Panels | The same page as **F2 → System → Info Panels**: players **(F7)**, teams, input history, FPS + stats **(F10)**, stats detail (simple or full), spectator count and replay / live info. Saved to config/kofxi.toml. Available before, while waiting and during a session. |
 | Test Controller | Shows the stick and the A–D, E, Start and Coin buttons exactly as netplay sends them. Available before connecting, while the host waits and during a session. **Hold Start for 2 seconds** for a quick remap: press, one by one, A LP, B LK, C HP, D HK, E, Start and Coin. A key goes to your keyboard and a button or stick to your gamepad; if it was on another control it is removed there. **Esc** skips one, **Del** clears the key. It is saved when you finish. Hold Esc to go back. |
 | Leave Netplay | Ends the session and restarts the game offline with your own save memories. Requires a second press. |
 
@@ -96,11 +96,19 @@ On Windows, the first time, Windows Firewall may ask for permission: allow **pri
 
 **Arcade rules.** As in an arcade or Fightcade, the winner keeps playing against the CPU. The loser rejoins with **Coin** and **Start**. There is no automatic rematch and no free play.
 
-**During a session.** Each player's name and score stay at the top, under their **CHALLENGER**, on every screen (character select, fight, winner, continue) and against the CPU too: P1 on the left in red, P2 on the right in blue (for example `P1 SDX | LETRAM  1`). The score counts **versus fights only** (both sides human), one per full match, and starts at 0 on every connection; wins against the CPU do not count. **F7** shows or hides the names and score.
+**During a session.** Each player's name and score stay visible on every screen: in the side panels when the window has room for them (see **Window, frame art and info panels**), otherwise at the top, under their **CHALLENGER**, on every screen (character select, fight, winner, continue) and against the CPU too: P1 on the left in red, P2 on the right in blue (for example `P1 SDX | LETRAM  1`). The score counts **versus fights only** (both sides human), one per full match, and starts at 0 on every connection; wins against the CPU do not count. **F7** goes through off, name, and name + score.
 
-A grey line at the bottom right, between CREDIT(S) and the P2 power gauge, shows the FPS, the ping, the input delay and the last rollback (for example `60 FPS 1.00X   32MS D2 RB0`). **F10** shows or hides it. With **Stats detail: full** (F2 → Netplay → Overlay) a second line shows the jitter and the average and maximum rollback; in a fight it sits at the bottom left so it does not cover the power gauges. **F2 does not pause in netplay**: the game keeps running for both players and your controls are released while the menu is open. Cheats, board TEST and SERVICE are disabled. Use **F2 → Netplay → Leave Netplay** to go back to offline play.
+A grey line at the bottom right, between CREDIT(S) and the P2 power gauge, shows the FPS, the ping, the input delay and the last rollback (for example `60 FPS 1.00X   32MS D2 RB0`). **F10** shows or hides it. With **Stats detail: full** (F2 → System → Info Panels) a second line shows the jitter and the average and maximum rollback; in a fight it sits at the bottom left so it does not cover the power gauges. **F2 does not pause in netplay**: the game keeps running for both players and your controls are released while the menu is open. Cheats, board TEST and SERVICE are disabled. Use **F2 → Netplay → Leave Netplay** to go back to offline play.
 
 **Disconnections.** A large notice appears when the connection becomes unstable (**CONNECTION UNSTABLE, RECONNECTING**), when it recovers (**CONNECTION RESTORED**) and when the session ends (**<NAME> LEFT THE MATCH**, **<NAME> CLOSED THE GAME** or **CONNECTION LOST**). After the session ends, **Enter** or **A** continues offline and **F2** opens the menu. **DESYNC DETECTED** appears if the two games ever drift apart. A short pause on your own PC (for example loading a window) is not reported as a network problem.
+
+**Watching a match (spectator, beta).** A third PC can watch a netplay match live, without playing and without slowing it down. Up to 8 people can watch the same match.
+
+1. On the watching PC: **F2 → Netplay**, set **Mode** to **WATCH (BETA)**.
+2. Type the host's IP (same network) or the same internet code the guest used in **Host IP / Code**, and choose **WATCH THE MATCH**. During the session the host's Netplay page shows **CODE TO WATCH: ABC-D23** and how many are watching.
+3. The game downloads the match (a few seconds on the same network, 10 to 40 seconds over the internet) and plays it about 2 seconds behind, checking every frame against the host. **Esc** in the game stops watching.
+
+The watcher needs the same version and game data as the players. A notice tells the players when someone starts watching, and **Spectator Count** in Info Panels shows how many are watching. Watching over the internet is new in 9.10 and still being tested; if it fails, the notice says why (for example, **NO ANSWER FROM THE HOST**). Watching on the same network was tested first.
 
 **Windows Defender (Windows only).** Some versions of Defender report `kofxi_boot.exe` as `Trojan:Win32/Bearfoos.B!ml` and delete it. The `!ml` suffix means a machine-learning guess, not a known virus: the EXE is not signed and opens network sockets. If it happens, restore the file from **Protection history** and add the game folder as an exclusion in **Virus & threat protection → Manage settings → Exclusions**.
 
@@ -150,9 +158,31 @@ To bring your Flycast unlocks, put **kofxi.zip.nvmem** and **kofxi.zip.nvmem2** 
 
 Once the game has started, verify your unlocks. You can archive **roms/kofxi.zip**, the BIOS, and the original **nvram** copies outside the kit. If you use Flycast or other games with those files, keep the copy they use.
 
-## Console, fullscreen, and overlay
+## Window, frame art and info panels
 
-Edit the **[escritorio]** section of the TOML while the game is closed:
+**F2 → System → Window** chooses the shape of the picture, windowed and in fullscreen:
+
+- **16:9** (default): a 1280 x 720 window with the 4:3 game in the middle and the frame art at the sides.
+- **4:3**: only the game, without frame art. In fullscreen on a wide monitor the sides stay black.
+
+Dragging the window border resizes it by hand without changing the setting. **System → Frame Art** (or **F8**) shows or hides the PNG frame.
+
+**Info panels.** When there is room at each side of the game (about 120 pixels or more), the information goes into **side panels**: over the frame art in 16:9, or over the black bars in 4:3 fullscreen. P1 is on the left and P2 on the right. Text grows with the space available, so on a 3:2 laptop screen it is smaller than on a 16:9 monitor. Each section is turned on or off in **F2 → System → Info Panels**:
+
+| Section | Shows |
+|---|---|
+| Players | **OFF**, **NAME** or **NAME + SCORE** (**F7** goes through them). Offline, P1 uses the **Name** from Netplay and P2 the **P2 Name** on this page; without a name it reads PLAYER 1 / PLAYER 2. Against the CPU your name goes on your side and the other says CPU. Offline the score is not counted yet. |
+| P2 Name | Name of player 2 offline. Type it on the keyboard, or press Enter and use the arrows on a gamepad. |
+| Team Names | The three characters of each side during a fight. The leader has a green **L** badge and its name in green, like its gauge in the game. |
+| Input History | One row per change: the direction as on a number pad, an arrow, boxes for A–E, **ST** and **CO**, and how many frames it lasted. Works in replays, while watching a match and when playing offline (the CPU side has no buttons, so it shows no history). |
+| FPS + Stats, Stats Detail | The FPS line (**F10**) and, in netplay, ping, input delay and rollback. |
+| Spectator Count, Replay / Live Info | How many people are watching, and the state of a replay or of the match you are watching. |
+
+If every section is off, the panel is not drawn and only the frame art remains. Without side room (4:3 window, a 5:4 monitor or a very small window) names, ping and spectators go over the game as before, without Team Names and without the input history of your own fight; replays still show the input history over the game. Menus, the combo damage and large notices always go over the game.
+
+**Combo damage.** From the second hit, the damage of the current combo appears in a box above HIT COMBO, for example **45 DMG**, in the game's own units (112 is one character's full life). It is always on, offline and in netplay.
+
+**Console and fullscreen.** Edit the **[escritorio]** section of the TOML while the game is closed:
 
 ~~~toml
 [escritorio]
@@ -162,13 +192,15 @@ mostrar_overlay = true
 archivo_overlay = "overlays/kofxi.png"
 ~~~
 
-Setting **mostrar_consola** to **true** enables the console on the next launch. You can also use **--console** or **--no-console** for a single session. **F2 → System → Display Mode** lets you choose **Windowed** or **Fullscreen** during gameplay using the arrow keys or Enter. **F11** and **Alt+Enter** toggle the same modes. Both the menu and shortcuts save your choice to **pantalla_completa** for the next session. **F8** shows or hides the PNG during that session in fullscreen mode. You can place your own frame at `overlays/kofxi.png` or specify the name of another file, including the **overlays/kofxipng** template.
+Setting **mostrar_consola** to **true** enables the console on the next launch. You can also use **--console** or **--no-console** for a single session. **F2 → System → Display Mode** chooses **Windowed** or **Fullscreen**; **F11** and **Alt+Enter** toggle the same modes, and both save your choice to **pantalla_completa**. Put your own 1920 x 1080 frame at `overlays/kofxi.png`, or set **archivo_overlay** to another file.
+
+**If the game closes by itself.** It writes `logs/crash.dmp` and a note in `logs/startup.log`. Send both files along with what you were doing.
 
 The long **[functions]** list and **symbols.tsv** are located in the sources under **recomp/games/kofxi/**. The translator uses those addresses and names to build the EXE. The distributed port uses the already-compiled code. The optional **--launch-menu** parameter opens the same menu before playing.
 
 ## Performance with Vulkan
 
-In **F2 → System → Scale**, **1x** uses the internal 640 x 480 resolution even when playing in fullscreen. The port scales the image to fit the monitor. **Filter → SHARP+** keeps pixels square and only softens the edge between them when the scale is not a whole number (at whole-number scales it looks exactly like SHARP); **SMOOTH** blurs the whole image. Menus, the FPS line and the combo damage are drawn at the window's resolution, so they stay crisp with any filter. Shader pipelines are kept in **cache/** after the first run, so new effects do not stutter the next time. You can check the FPS and relative game speed with **F10**.
+In **F2 → System → Scale**, **1x** uses the internal 640 x 480 resolution even when playing in fullscreen. The port scales the image to fit the monitor. **Filter → SHARP+** keeps pixels square and only softens the edge between them when the scale is not a whole number (at whole-number scales it looks exactly like SHARP); **SMOOTH** blurs the whole image. Menus, the side panels, the FPS line and the combo damage are drawn at the window's resolution, so they stay crisp with any filter. Shader pipelines are kept in **cache/** after the first run, so new effects do not stutter the next time. You can check the FPS and relative game speed with **F10**.
 
 **System → Input Lag.** **LOW** (default) shows each frame as soon as the game finishes it and reads the controls just before the next one. In tests the time the program adds between reading the controls and handing the picture to the screen dropped from about 17 ms (**CLASSIC**, the previous order) to 5–7 ms, on both test PCs and in netplay. CLASSIC is kept for comparison. Every 30 s **startup.log** writes a `latencia:` line with the average and the peak.
 

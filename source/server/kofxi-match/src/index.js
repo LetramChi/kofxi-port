@@ -12,16 +12,23 @@
 //   GET  /v1/poll?code=&token=             -> state=waiting | state=matched + datos del invitado
 //   POST /v1/join   code name ver lan pub v6 nat -> state=ok + datos del anfitrion | error=...
 //   POST /v1/close  code token             -> ok=1
+//   POST /v1/watch  code name ver lan pub v6 nat -> state=ok + datos del anfitrion | error=...
+//
+// Espectadores (9.9.2): durante la partida el anfitrion sigue consultando /v1/poll con live=1. La sala
+// queda "en vivo" y /v1/watch anota a cada espectador; la siguiente consulta del anfitrion devuelve
+// la lista (watchers=N, w0=id|nombre|lan|pub|v6 ...) para que les abra paso (perforacion de NAT).
 //
 // Cada codigo vive en su propio Durable Object (MatchRoom). Si el anfitrion deja de
 // consultar durante ROOM_TTL_MS, la sala se borra sola.
 
-const PROTO = "1";
+const PROTO = "2";
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // sin 0/O ni 1/I
 const CODE_LEN = 6;
 const ROOM_TTL_MS = 60_000;      // sin consultas del anfitrion durante este tiempo: sala cerrada
 const MATCHED_KEEP_MS = 120_000; // tras emparejar, la sala se conserva para reintentos
 const MAX_BODY = 2048;
+const WATCHER_KEEP_MS = 30_000;  // un espectador queda en la lista este tiempo (despues vuelve a pedir)
+const MAX_WATCHERS = 16;         // pedidos recientes por sala (el juego acepta hasta 8 mirando)
 
 // ---------------------------------------------------------------------------------------
 // Utilidades
@@ -158,9 +165,10 @@ export default {
       const code = normCode(url.searchParams.get("code"));
       const token = url.searchParams.get("token") || "";
       if (!code || !token) return err("bad_request");
+      const live = url.searchParams.get("live") === "1";
       return room(env, code).fetch("https://room/poll", {
         method: "POST",
-        body: JSON.stringify({ token }),
+        body: JSON.stringify({ token, live }),
       });
     }
 
@@ -174,6 +182,19 @@ export default {
       return room(env, code).fetch("https://room/join", {
         method: "POST",
         body: JSON.stringify({ guest: info }),
+      });
+    }
+
+    if (url.pathname === "/v1/watch" && request.method === "POST") {
+      const form = await readForm(request);
+      if (!form) return err("too_large", 413);
+      const code = normCode(form.get("code"));
+      if (!code) return err("not_found", 404);
+      const info = peerInfo(form, seen);
+      if (!info.ver) return err("bad_request");
+      return room(env, code).fetch("https://room/watch", {
+        method: "POST",
+        body: JSON.stringify({ watcher: info }),
       });
     }
 
@@ -202,7 +223,7 @@ export default {
 export class MatchRoom {
   constructor(ctx) {
     this.ctx = ctx;
-    this.state = null; // { code, token, host, guest, matchedAt, lastPoll }
+    this.state = null; // { code, token, host, guest, matchedAt, lastPoll, live, watchers }
     this.loaded = false;
   }
 
@@ -226,8 +247,16 @@ export class MatchRoom {
 
   expired(s, now) {
     if (!s) return true;
-    if (s.matchedAt) return now - s.matchedAt > MATCHED_KEEP_MS;
+    // En vivo (la partida empezo y el anfitrion sigue consultando): vence como una sala en espera.
+    if (s.live) return now - s.lastPoll > ROOM_TTL_MS;
+    if (s.matchedAt) return now - Math.max(s.matchedAt, s.lastPoll || 0) > MATCHED_KEEP_MS;
     return now - s.lastPoll > ROOM_TTL_MS;
+  }
+
+  due(s) {
+    if (s.live) return s.lastPoll + ROOM_TTL_MS;
+    if (s.matchedAt) return Math.max(s.matchedAt, s.lastPoll || 0) + MATCHED_KEEP_MS;
+    return s.lastPoll + ROOM_TTL_MS;
   }
 
   async fetch(request) {
@@ -252,6 +281,17 @@ export class MatchRoom {
       if (!s) return err("expired", 410);
       if (msg.token !== s.token) return err("forbidden", 403);
       s.lastPoll = now;
+      if (msg.live) {
+        // La partida esta en curso: se devuelven los espectadores que pidieron mirar hace poco.
+        s.live = true;
+        s.watchers = (s.watchers || []).filter((w) => now - w.at <= WATCHER_KEEP_MS);
+        await this.save();
+        const out = { state: "live", watchers: s.watchers.length };
+        s.watchers.forEach((w, i) => {
+          out["w" + i] = [w.id, w.name, w.lan, w.pub, w.v6].join("|");
+        });
+        return text(out);
+      }
       await this.save();
       if (!s.guest) return text({ state: "waiting", ttl: ROOM_TTL_MS / 1000 });
       const g = s.guest;
@@ -260,6 +300,7 @@ export class MatchRoom {
 
     if (path === "/join") {
       if (!s) return err("not_found", 404);
+      if (s.live) return err("busy", 409);  // la partida ya se esta jugando
       const g = msg.guest;
       if (g.ver !== s.host.ver) return text({ error: "version", ver: s.host.ver }, 409);
       // Un segundo invitado solo puede entrar si es el mismo (reintento desde la misma IP).
@@ -270,6 +311,20 @@ export class MatchRoom {
       await this.ctx.storage.setAlarm(now + MATCHED_KEEP_MS + 5_000);
       const h = s.host;
       return text({ state: "ok", name: h.name, ver: h.ver, lan: h.lan, pub: h.pub, v6: h.v6, nat: h.nat, seen: h.seen });
+    }
+
+    if (path === "/watch") {
+      if (!s) return err("not_found", 404);
+      const w = msg.watcher;
+      if (w.ver !== s.host.ver) return text({ error: "version", ver: s.host.ver }, 409);
+      if (!s.live) return err("not_started", 409);
+      s.watchers = (s.watchers || []).filter((x) => now - x.at <= WATCHER_KEEP_MS && !(x.seen === w.seen && x.pub === w.pub && x.lan === w.lan));
+      if (s.watchers.length >= MAX_WATCHERS) return err("busy", 409);
+      const id = newToken().slice(0, 8);
+      s.watchers.push({ id, name: w.name.replace(/\|/g, "/"), lan: w.lan, pub: w.pub, v6: w.v6, seen: w.seen, at: now });
+      await this.save();
+      const h = s.host;
+      return text({ state: "ok", id, name: h.name, ver: h.ver, lan: h.lan, pub: h.pub, v6: h.v6, nat: h.nat });
     }
 
     if (path === "/close") {
@@ -288,7 +343,6 @@ export class MatchRoom {
       return;
     }
     // Sigue viva: revisar de nuevo cuando venza.
-    const due = s.matchedAt ? s.matchedAt + MATCHED_KEEP_MS : s.lastPoll + ROOM_TTL_MS;
-    await this.ctx.storage.setAlarm(due + 5_000);
+    await this.ctx.storage.setAlarm(this.due(s) + 5_000);
   }
 }

@@ -253,6 +253,15 @@ bool SystemMenu::update_row_visible() const {
     return !newer_.empty() && net_.state == 0 && !launcher_ && !update_busy_;
 }
 
+
+// MODE de NETPLAY: HOST -> JOIN -> WATCH (espectador, 9.9.2) -> HOST.
+void SystemMenu::cycle_net_mode(int step) {
+    int mode = settings_.net_host ? 0 : settings_.net_watch ? 2 : 1;
+    mode = (mode + (step < 0 ? 2 : 1)) % 3;
+    settings_.net_host = mode == 0;
+    settings_.net_watch = mode == 2;
+}
+
 std::vector<int> SystemMenu::visible_rows() const {
     // Menu principal: RESUME (cursor inicial: Enter vuelve al juego), las tres secciones y,
     // bajo una linea, RESET y EXIT.
@@ -271,11 +280,14 @@ std::vector<int> SystemMenu::visible_rows() const {
         const int first = replay_page_ * kReplaysPerPage;
         for (int i = 0; i < kReplaysPerPage && first + i < static_cast<int>(replays_.size()); ++i)
             rows.push_back(kReplay0 + i);
+        rows.push_back(kReplayOverlayRow);
         rows.push_back(kCloseRow);
         return rows;
     }
     if (page_ == kPadTestPage) return {};
-    if (page_ == kOverlayPage) return {kOvlNamesRow, kOvlScoreRow, kOvlStatsRow, kOvlFullRow, kOvlComboRow, kCloseRow};
+    if (page_ == kOverlayPage)
+        return {kOvlPlayersRow, kOvlP2NameRow, kOvlTeamsRow, kOvlInputsRow, kOvlStatsRow, kOvlFullRow,
+                kOvlWatchersRow, kOvlReplayInfoRow, kCloseRow};
     if (page_ == kNetplayPage) {
         // TEST CONTROLLER tambien mientras se espera al rival y durante la partida (fase 9.4). OVERLAY
         // en todo momento (fase 9.4b).
@@ -288,7 +300,8 @@ std::vector<int> SystemMenu::visible_rows() const {
         } else {
             // Unirse: las partidas que esperan en la red local, la IP a mano y las recientes. El
             // retraso lo elige el anfitrion.
-            for (std::size_t i = 0; i < net_.found.size() && i < 4; ++i) rows.push_back(kNetFound0 + static_cast<int>(i));
+            if (!settings_.net_watch)
+                for (std::size_t i = 0; i < net_.found.size() && i < 4; ++i) rows.push_back(kNetFound0 + static_cast<int>(i));
             rows.push_back(kNetAddressRow);
             if (!settings_.net_recent.empty()) rows.push_back(kNetRecentRow);
         }
@@ -306,14 +319,14 @@ std::vector<int> SystemMenu::visible_rows() const {
                 kCheatJudge, kCloseRow};
     std::vector<int> rows{
 #ifdef KOFXI_WINDOWS_UI
-                          kDisplayModeRow,
+                          kDisplayModeRow, kWindowShapeRow,
 #endif
                           kScaleRow,
                           kFilterRow, kTspFilterRow, kPresentRow, kLatencyRow, kRunAheadRow, kGpuRow,
 #ifdef KOFXI_WINDOWS_UI
                           kOverlayRow,
 #endif
-                          kFpsRow, kVolumeRow, kCloseRow};
+                          kInfoPanelsRow, kFpsRow, kVolumeRow, kCloseRow};
     // 9.9.1: el menu TEST de la placa sin tecla asignada (TEST ya no tiene tecla de fabrica). Sin red.
     if (net_.state == 0 && !launcher_) rows.insert(rows.end() - 1, kBoardTestRow);
     if (launcher_) rows.insert(rows.begin(), kStartRow);
@@ -372,13 +385,14 @@ bool name_char(char& c) {
 
 void SystemMenu::name_edit_end() {
     name_edit_ = false;
-    auto& n = settings_.net_name;
+    auto& n = name_ref();
     while (!n.empty() && n.back() == ' ') n.pop_back();
     while (!n.empty() && n.front() == ' ') n.erase(n.begin());
     dirty_ = true;
 }
 
 bool SystemMenu::on_text_row() const {
+    if (open_ && page_ == kOverlayPage) return current_row() == kOvlP2NameRow;
     if (!open_ || page_ != kNetplayPage || net_.state != 0) return false;
     const auto rows = visible_rows();
     return row_ >= 0 && row_ < static_cast<int>(rows.size()) &&
@@ -398,7 +412,7 @@ void SystemMenu::move(int delta) {
     if (!open_ || delta == 0 || page_ == kPadTestPage)
         return;
     if (name_edit_) {
-        auto& n = settings_.net_name;
+        auto& n = name_ref();
         if (name_cursor_ >= n.size()) n.resize(name_cursor_ + 1, ' ');
         int at = 0;
         for (int i = 0; i < kNameCount; ++i)
@@ -435,6 +449,7 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
         dirty_ = true;
         return Action::Changed;
     }
+    if (page_ == kReplaysPage && current_row() == kReplayOverlayRow) return Action::None;
     if (page_ == kReplaysPage) {  // fase 11: izquierda/derecha cambian de pagina
         const int next = std::clamp(replay_page_ + (delta > 0 ? 1 : -1), 0, replay_pages() - 1);
         if (next != replay_page_) {
@@ -445,7 +460,7 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
         return Action::None;
     }
     if (name_edit_) {
-        auto& n = settings_.net_name;
+        auto& n = name_ref();
         if (delta < 0) {
             if (name_cursor_ > 0) --name_cursor_;
         } else if (name_cursor_ + 1 < kNameMax) {
@@ -478,13 +493,19 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
                                      static_cast<int>(count));
     };
     switch (id) {
-        case kOvlNamesRow: settings_.net_show_names = !settings_.net_show_names; dirty_ = true; return Action::Changed;
-        case kOvlScoreRow: settings_.net_show_score = !settings_.net_show_score; dirty_ = true; return Action::Changed;
+        case kOvlPlayersRow:
+            settings_.set_players_state(cycle(settings_.players_state(), 3));
+            dirty_ = true;
+            return Action::Changed;
         case kOvlStatsRow: settings_.show_fps = !settings_.show_fps; dirty_ = true; return Action::Changed;
         case kOvlFullRow: settings_.net_full_stats = !settings_.net_full_stats; dirty_ = true; return Action::Changed;
         case kOvlComboRow: settings_.combo_damage = !settings_.combo_damage; dirty_ = true; return Action::Changed;
+        case kOvlWatchersRow: settings_.show_watchers = !settings_.show_watchers; dirty_ = true; return Action::Changed;
+        case kOvlReplayInfoRow: settings_.replay_info = !settings_.replay_info; dirty_ = true; return Action::Changed;
+        case kOvlInputsRow: settings_.input_history = !settings_.input_history; dirty_ = true; return Action::Changed;
+        case kOvlTeamsRow: settings_.team_names = !settings_.team_names; dirty_ = true; return Action::Changed;
         case kNetModeRow: {
-            settings_.net_host = !settings_.net_host;
+            cycle_net_mode(step);
             // Cambian las filas de abajo; el cursor sigue en MODE (desde la fase 10.1 NAME va arriba).
             const auto now = visible_rows();
             row_ = 0;
@@ -516,6 +537,9 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
             settings_.net_window = static_cast<unsigned>(std::clamp(static_cast<int>(settings_.net_window) + step, 4, 8));
             break;
         case kDisplayModeRow: return Action::ToggleFullscreen;
+        case kWindowShapeRow:
+            settings_.window_wide = !settings_.window_wide;
+            break;
         case kScaleRow:
             settings_.scale = static_cast<unsigned>(
                 std::clamp(static_cast<int>(settings_.scale) + step, 1, 3));
@@ -630,6 +654,7 @@ SystemMenu::Action SystemMenu::activate() {
     if (id == kResumeRow)
         return Action::Close;
     if (id == kDisplayModeRow) return Action::ToggleFullscreen;
+    if (id == kWindowShapeRow) return adjust(1);
     if (id == kControllersRow)
         return Action::Controllers;
     if (id == kReplaysRow) {
@@ -650,7 +675,7 @@ SystemMenu::Action SystemMenu::activate() {
         return Action::None;
     }
     if (id == kNetModeRow) {
-        settings_.net_host = !settings_.net_host;
+        cycle_net_mode(1);
         // El cursor sigue en MODE (desde la fase 10.1 NAME va arriba).
         const auto now = visible_rows();
         row_ = 0;
@@ -664,12 +689,21 @@ SystemMenu::Action SystemMenu::activate() {
         if (!settings_.net_host && settings_.net_address.empty()) return Action::None;
         return Action::NetStart;
     }
-    if (id == kNetOverlayRow) {
+    if (id == kNetOverlayRow || id == kReplayOverlayRow || id == kInfoPanelsRow) {
+        overlay_from_replays_ = id == kReplayOverlayRow;
+        overlay_from_system_ = id == kInfoPanelsRow;
         page_ = kOverlayPage;
+        // Desde REPLAYS el cursor va a lo de las repeticiones; desde NETPLAY, arriba.
         row_ = 0;
+        if (overlay_from_replays_) {
+            const auto rows = visible_rows();
+            for (std::size_t i = 0; i < rows.size(); ++i)
+                if (rows[i] == kOvlReplayInfoRow) row_ = static_cast<int>(i);
+        }
         return Action::None;
     }
-    if (id == kOvlNamesRow || id == kOvlScoreRow || id == kOvlStatsRow || id == kOvlFullRow || id == kOvlComboRow)
+    if (id == kOvlPlayersRow || id == kOvlStatsRow || id == kOvlFullRow || id == kOvlComboRow ||
+        id == kOvlWatchersRow || id == kOvlReplayInfoRow || id == kOvlInputsRow || id == kOvlTeamsRow)
         return adjust(1);
     if (id == kNetPadTestRow) {
         page_ = kPadTestPage;
@@ -697,14 +731,16 @@ SystemMenu::Action SystemMenu::activate() {
         dirty_ = true;
         return Action::NetStart;
     }
-    if (id == kNetNameRow) {
+    if (id == kNetNameRow || id == kOvlP2NameRow) {
         if (name_edit_) {
             name_edit_end();
             return Action::Changed;
         }
         name_edit_ = true;
-        if (settings_.net_name.empty()) settings_.net_name = "A";
-        name_cursor_ = std::min(settings_.net_name.size() - 1, kNameMax - 1);
+        name_p2_ = id == kOvlP2NameRow;
+        auto& n = name_ref();
+        if (n.empty()) n = "A";
+        name_cursor_ = std::min(n.size() - 1, kNameMax - 1);
         return Action::None;
     }
     if (id == kNetAddressRow) {
@@ -794,6 +830,24 @@ SystemMenu::Action SystemMenu::back() {
         row_ = 0;
         return Action::BackToControllers;
     }
+    if (page_ == kOverlayPage && overlay_from_system_) {
+        overlay_from_system_ = false;
+        page_ = kSystemPage;
+        const auto rows = visible_rows();
+        row_ = 0;
+        for (std::size_t i = 0; i < rows.size(); ++i)
+            if (rows[i] == kInfoPanelsRow) row_ = static_cast<int>(i);
+        return Action::None;
+    }
+    if (page_ == kOverlayPage && overlay_from_replays_) {
+        overlay_from_replays_ = false;
+        page_ = kReplaysPage;
+        const auto rows = visible_rows();
+        row_ = 0;
+        for (std::size_t i = 0; i < rows.size(); ++i)
+            if (rows[i] == kReplayOverlayRow) row_ = static_cast<int>(i);
+        return Action::None;
+    }
     if (page_ == kPadTestPage || page_ == kOverlayPage) {
         const int from = page_ == kPadTestPage ? kNetPadTestRow : kNetOverlayRow;
         page_ = kNetplayPage;
@@ -818,14 +872,16 @@ SystemMenu::Action SystemMenu::back() {
 }
 
 void SystemMenu::type_text(const std::string& text) {
-    if (!open_ || text.empty() || page_ != kNetplayPage || net_.state != 0) return;
+    if (!open_ || text.empty()) return;
+    const bool p2_row = page_ == kOverlayPage && current_row() == kOvlP2NameRow;
+    if (!p2_row && (page_ != kNetplayPage || net_.state != 0)) return;
     if (ip_edit_) ip_edit_end();
     if (name_edit_) name_edit_end();
     const auto rows = visible_rows();
     if (row_ < 0 || row_ >= static_cast<int>(rows.size())) return;
     const int id = rows[static_cast<std::size_t>(row_)];
-    if (id == kNetNameRow) {
-        auto& n = settings_.net_name;
+    if (id == kNetNameRow || id == kOvlP2NameRow) {
+        auto& n = id == kOvlP2NameRow ? settings_.p2_name : settings_.net_name;
         for (char c : text) {
             if (c == '\x16') n.clear();  // Ctrl+V: lo pegado reemplaza el nombre
             else if (c == '\b') { if (!n.empty()) n.pop_back(); }
@@ -882,7 +938,7 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
     const char* title = page_ == kHomePage     ? "KOF XI"
                         : page_ == kSystemPage ? "SYSTEM"
                         : page_ == kCheatsPage ? "CHEATS"
-                        : page_ == kOverlayPage ? "OVERLAY"
+                        : page_ == kOverlayPage ? "INFO PANELS"
                         : page_ == kReplaysPage ? "REPLAYS"
                                                : "NETPLAY";
     draw_text(rgba, pitch, width, height, cx + pad + mark + pad, cy + pad / 2, title, banner);
@@ -963,9 +1019,11 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
                 }
                 row(kNetNameRow, "NAME", shown);
             }
-            row(kNetModeRow, "MODE", settings_.net_host ? "< HOST (PLAYER 1) >" : "< JOIN (PLAYER 2) >");
+            row(kNetModeRow, "MODE", settings_.net_host    ? "< HOST (PLAYER 1) >"
+                                     : settings_.net_watch ? "< WATCH (BETA) >"
+                                                           : "< JOIN (PLAYER 2) >");
             if (!settings_.net_host) {
-                for (std::size_t i = 0; i < net_.found.size() && i < 4; ++i) {
+                for (std::size_t i = 0; i < net_.found.size() && i < 4 && !settings_.net_watch; ++i) {
                     const auto& f = net_.found[i];
                     std::string name;
                     for (char c : f.name) {
@@ -1009,16 +1067,17 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
                                                          : "< " + std::to_string(settings_.net_delay) + " >");
                 row(kNetWindowRow, "MAX ROLLBACK", "< " + std::to_string(settings_.net_window) + " >");
             }
-            row(kNetOverlayRow, "OVERLAY", ">");
+            row(kNetOverlayRow, "INFO PANELS", ">");
             row(kNetPadTestRow, "TEST CONTROLLER", ">");
-            row(kNetStartRow, settings_.net_host ? "WAIT FOR PLAYER 2" : "CONNECT", "ENTER");
+            row(kNetStartRow, settings_.net_host ? "WAIT FOR PLAYER 2" : settings_.net_watch ? "WATCH THE MATCH" : "CONNECT",
+                "ENTER");
         } else if (net_.state == 1) {
-            row(kNetOverlayRow, "OVERLAY", ">");
+            row(kNetOverlayRow, "INFO PANELS", ">");
             row(kNetPadTestRow, "TEST CONTROLLER", ">");
-            row(kNetStartRow, "CANCEL", "ENTER");
+            row(kNetStartRow, net_.watching ? "STOP WATCHING" : "CANCEL", "ENTER");
         } else {
             row(kNetDelayRow, "YOUR INPUT DELAY", net_.delay < 0 ? std::string("-") : "< " + std::to_string(net_.delay) + " >");
-            row(kNetOverlayRow, "OVERLAY", ">");
+            row(kNetOverlayRow, "INFO PANELS", ">");
             row(kNetPadTestRow, "TEST CONTROLLER", ">");
             row(kNetLeaveRow, "LEAVE NETPLAY", armed_ == kNetLeaveRow ? "PRESS AGAIN TO CONFIRM" : "RESTARTS OFFLINE");
         }
@@ -1054,11 +1113,33 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
             flush();
         }
     } else if (page_ == kOverlayPage) {
-        row(kOvlNamesRow, "PLAYER NAMES  (F7)", settings_.net_show_names ? "< ON >" : "< OFF >");
-        row(kOvlScoreRow, "SCORE", settings_.net_show_score ? "< ON >" : "< OFF >");
+        {
+            static const char* const kPlayers[] = {"< OFF >", "< NAME >", "< NAME + SCORE >"};
+            row(kOvlPlayersRow, "PLAYERS  (F7)", kPlayers[std::min(settings_.players_state(), 2u)]);
+        }
+        {
+            // Nombre del jugador 2 sin red (en red cada uno usa el suyo). Vacio: el panel dice PLAYER 2.
+            std::string shown;
+            if (name_edit_ && name_p2_) {
+                const auto& n = settings_.p2_name;
+                for (std::size_t i = 0; i < n.size(); ++i) {
+                    const char c = n[i] == ' ' ? '_' : n[i];
+                    shown += i == name_cursor_ ? std::string("(") + c + ")" : std::string(1, c);
+                }
+            } else {
+                shown = settings_.p2_name.empty() ? "PLAYER 2" : settings_.p2_name;
+            }
+            row(kOvlP2NameRow, "P2 NAME", shown);
+        }
+        row(kOvlTeamsRow, "TEAM NAMES", settings_.team_names ? "< ON >" : "< OFF >");
+        row(kOvlInputsRow, "INPUT HISTORY", settings_.input_history ? "< ON >" : "< OFF >");
+        y += static_cast<int>(s) * 2;
+        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
+        y += static_cast<int>(s) * 3;
         row(kOvlStatsRow, "FPS + STATS  (F10)", settings_.show_fps ? "< ON >" : "< OFF >");
         row(kOvlFullRow, "STATS DETAIL", settings_.net_full_stats ? "< FULL >" : "< SIMPLE >");
-        row(kOvlComboRow, "COMBO DAMAGE", settings_.combo_damage ? "< ON >" : "< OFF >");
+        row(kOvlWatchersRow, "SPECTATOR COUNT", settings_.show_watchers ? "< ON >" : "< OFF >");
+        row(kOvlReplayInfoRow, "REPLAY / LIVE INFO", settings_.replay_info ? "< ON >" : "< OFF >");
         y += static_cast<int>(s) * 2;
         fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
         y += static_cast<int>(s) * 3;
@@ -1085,6 +1166,7 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
         y += static_cast<int>(s) * 2;
         fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
         y += static_cast<int>(s) * 3;
+        row(kReplayOverlayRow, "INFO PANELS", ">");
         row(kCloseRow, "BACK", "");
         // Equipos de la fila elegida, o un aviso.
         const int sel = current_row();
@@ -1136,6 +1218,7 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
         if (launcher_) row(kStartRow, "START GAME", "ENTER");
 #ifdef KOFXI_WINDOWS_UI
         row(kDisplayModeRow, "DISPLAY MODE", fullscreen_ ? "< FULLSCREEN >" : "< WINDOWED >");
+        row(kWindowShapeRow, "WINDOW", settings_.window_wide ? "< 16:9 >" : "< 4:3 >");
 #endif
         row(kScaleRow, "SCALE", "< " + std::to_string(settings_.scale) + "X >");
         row(kFilterRow, "FILTER", settings_.sharp_plus ? "< SHARP+ >" : settings_.smooth ? "< SMOOTH >" : "< SHARP >");
@@ -1151,7 +1234,10 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
             row(kGpuRow, "GPU", kGpu[std::min(settings_.gpu, 2u)]);
         }
 #ifdef KOFXI_WINDOWS_UI
-        row(kOverlayRow, "OVERLAY", settings_.overlay ? "< ON >" : "< OFF >");
+        row(kOverlayRow, "FRAME ART", settings_.overlay ? "< ON >" : "< OFF >");
+#endif
+        row(kInfoPanelsRow, "INFO PANELS", ">");
+#ifdef KOFXI_WINDOWS_UI
 #endif
         row(kFpsRow, "FPS COUNTER", settings_.show_fps ? "< ON >" : "< OFF >");
         row(kVolumeRow, "MASTER VOLUME",
@@ -1171,13 +1257,15 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
     const TextStyle hint{kUiGrey, 0, s};
     draw_text(rgba, pitch, width, height, left, cy + card_h - line,
               page_ == kHomePage ? "ENTER SELECTS, ESC RESUMES"
-              : page_ == kOverlayPage ? "IN GAME: F7 NAMES, F10 FPS + STATS"
+              : name_edit_ ? "UP/DOWN LETTER, ENTER DONE"
+              : page_ == kOverlayPage && current_row() == kOvlP2NameRow ? "OFFLINE ONLY. TYPE IT OR ENTER"
+              : page_ == kOverlayPage ? "IN GAME: F7 PLAYERS, F10 FPS + STATS"
               : ip_edit_ ? "UP DOWN CHANGE, LEFT RIGHT MOVE"
-              : name_edit_ ? "UP DOWN LETTER, LEFT RIGHT MOVE, ENTER DONE"
-              : on_text_row() && row_ == 0 ? "NAME: TYPE IT, OR ENTER TO EDIT WITH THE PAD"
+              : name_edit_ ? "UP/DOWN LETTER, ENTER DONE"
+              : on_text_row() && row_ == 0 ? "NAME: TYPE IT OR ENTER FOR THE PAD"
               : page_ == kNetplayPage && net_.state == 2 && current_row() == kNetDelayRow
                   ? "ONLY YOUR SIDE. BEST BETWEEN ROUNDS"
-              : page_ == kNetplayPage && !settings_.net_host && net_.state == 0 ? "HOST IP OR CODE: TYPE IT OR PRESS ENTER"
+              : page_ == kNetplayPage && !settings_.net_host && net_.state == 0 ? "IP OR CODE: TYPE IT OR PRESS ENTER"
               : page_ == kReplaysPage ? (replay_pages() > 1 ? "ENTER PLAYS, LEFT/RIGHT CHANGE PAGE" : "ENTER PLAYS, ESC GOES BACK")
                                                                                  : "ARROWS CHANGE, ESC GOES BACK", hint);
     if (page_ == kSystemPage)

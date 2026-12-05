@@ -68,6 +68,9 @@ public:
     static VkExtent2D layer_extent(VkExtent2D target, std::uint32_t w, std::uint32_t h);
     // Draws the uploaded layer centred in `target` at exactly its own size.
     bool draw_layer(VkCommandBuffer cmd, VkExtent2D target);
+    // 9.9.3: igual, pero con la esquina superior izquierda de la capa en (x, y) de `target` en vez de
+    // centrada (paneles laterales a cada lado del cuadro).
+    bool draw_layer_at(VkCommandBuffer cmd, VkExtent2D target, int x, int y);
 #ifdef KOFXI_WINDOWS_UI
     // Select before create(). Artwork is a separate premultiplied layer over the final frame.
     bool artwork = false;
