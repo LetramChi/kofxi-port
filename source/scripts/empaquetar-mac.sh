@@ -91,16 +91,16 @@ KOF XI $VERSION para Mac (Apple Silicon, macOS $(otool -l "$KIT/kofxi_boot" | aw
 Version de compatibilidad en red: $COMPAT
 
 1. Descomprime la carpeta, por ejemplo en Documentos.
-2. Permite la carpeta (una vez por cada descarga): abre Terminal, escribe
-       xattr -dr com.apple.quarantine
-   deja un espacio, arrastra la carpeta del juego a la ventana y pulsa Enter.
-3. Copia tu kofxi.zip en la carpeta roms (o eligelo cuando lo pida).
-4. Doble clic en KOF_XI.command.
+2. Copia tu kofxi.zip en la carpeta roms (o eligelo cuando lo pida).
+3. Doble clic en KOF_XI.command.
 
-El paso 2 es porque el juego no esta firmado con una cuenta de Apple y macOS bloquea cada archivo
-descargado (el lanzador, el juego y cada libreria de lib). Hazlo solo con un zip bajado de los releases
-del proyecto. Sin ese paso hay que ir a Ajustes del Sistema > Privacidad y seguridad > "Abrir
-igualmente" una vez por cada archivo bloqueado.
+La primera vez macOS lo bloquea porque no esta firmado con una cuenta de Apple:
+Ajustes del Sistema > Privacidad y seguridad > "Abrir igualmente", y abre KOF_XI.command otra vez.
+El lanzador permite despues el resto de la carpeta. Si macOS sigue bloqueando otros archivos (por
+ejemplo las librerias de lib), abre Terminal, escribe
+    xattr -dr com.apple.quarantine
+deja un espacio, arrastra la carpeta del juego a la ventana y pulsa Enter. Hazlo solo con un zip
+bajado de los releases del proyecto.
 
 UPDATE GAME no funciona en Mac: para actualizar, descarga el zip nuevo y copia tus carpetas
 roms, data, config, saves y replays.

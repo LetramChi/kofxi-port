@@ -164,11 +164,10 @@ To bring your Flycast unlocks, put **kofxi.zip.nvmem** and **kofxi.zip.nvmem2** 
 For Macs with Apple Silicon and macOS 26 or later, without installing anything else:
 
 1. Download `KOFXI_<version>_macOS_arm64.zip` from the release and unzip it.
-2. Allow the folder (once for each download, see below): open **Terminal**, type `xattr -dr com.apple.quarantine ` with a space at the end, drag the game folder onto the window and press **Enter**.
-3. Copy your **kofxi.zip** into **roms** (or choose it when asked).
-4. Double-click **KOF_XI.command**.
+2. Copy your **kofxi.zip** into **roms** (or choose it when asked).
+3. Double-click **KOF_XI.command**.
 
-**Why step 2.** The game is not signed with an Apple developer account, so macOS blocks every downloaded program file: the launcher, the game and each library in **lib**. That command removes the download mark from the whole folder; only run it on a ZIP downloaded from this repository's releases. Without it, you have to open **System Settings → Privacy & Security** and choose **Open Anyway** once for each blocked file, opening **KOF_XI.command** again each time.
+The game is not signed with an Apple developer account, so the first time macOS blocks it: open **System Settings → Privacy & Security**, choose **Open Anyway** and open **KOF_XI.command** again. The launcher then allows the rest of the folder. If macOS keeps blocking other files (for example the libraries in **lib**), open **Terminal**, type `xattr -dr com.apple.quarantine ` with a space at the end, drag the game folder onto the window and press **Enter**. Only do this with a ZIP downloaded from this repository's releases.
 
 To update, download the new ZIP and copy your **roms**, **data**, **config**, **saves** and **replays** folders into it.
 
