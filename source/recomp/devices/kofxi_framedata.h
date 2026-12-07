@@ -32,9 +32,14 @@ struct FdActor {
     unsigned stun_timer = 0;  // actor+0x582 (candidato a contador de aturdimiento, por confirmar)
     unsigned hitstop = 0;     // actor+0x57D: pausa por impacto que queda (6 golpe debil, 9 fuerte al atacante)
     int x = 0, y = 0;
+    unsigned facing = 0;       // actor+0x8C: 0 mira a la izquierda, 2 a la derecha
+    bool collision_off = false;  // actor+0x283 bit 4: la caja de empuje (7.a) no cuenta
+    int box_x[7] = {}, box_y[7] = {};      // centro, en unidades de 2 pixeles desde el origen (y hacia arriba)
+    unsigned box_w[7] = {}, box_h[7] = {}; // medio ancho y medio alto, en unidades de 2 pixeles
     unsigned box_id[7] = {};
     unsigned box_cat[7] = {};  // categoria del motor (tabla 0x8C12C114)
     bool attack_box = false;   // alguna caja viva puede golpear
+    bool cpu = false;          // lo maneja la CPU (descriptor +0xDC bit 0x200)
     unsigned health = 0;
 };
 
@@ -122,6 +127,27 @@ private:
     bool recording_ = false;
     unsigned idle_ = 0;
 };
+
+// ---- Visor de cajas (TRAINING > HITBOXES) ----
+// Cajas en coordenadas del juego (640x480), ya con la camara (0x8C27CAA8: x del borde izquierdo, y de arriba)
+// y la orientacion aplicadas. Mismo formato que el visor de PCSX2 de odabugs (kof-combo-hitboxes): centro y
+// medio tamano en unidades de 2 pixeles, x hacia adelante, y hacia arriba.
+enum class FdBoxKind : unsigned char { Hurt, Attack, Guard, Throw, Push };
+struct FdBox {
+    short x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    FdBoxKind kind = FdBoxKind::Hurt;
+};
+struct FdBoxView {
+    bool visible = false;
+    unsigned count[2] = {0, 0};
+    FdBox box[2][7];
+    bool pivot[2] = {false, false};
+    short pivot_x[2] = {0, 0}, pivot_y[2] = {0, 0};
+};
+constexpr std::uint32_t kFdCamera = 0x27CAA8u;  // s16 x, s16 y (desde 0x8C000000)
+FdBoxView kofxi_fd_boxes(const FdActor a[2], int cam_x, int cam_y);
+void kofxi_hitbox_enable(bool on);
+FdBoxView kofxi_hitbox_view();  // copia para dibujar (cualquier hilo)
 
 // Para el juego: se enciende una vez y se llama una vez por cuadro real sin red.
 void kofxi_framedata_enable(const std::string& dir);

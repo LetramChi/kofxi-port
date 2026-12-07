@@ -511,7 +511,7 @@ struct NetRec {
 } NR;
 
 // ---------------------------------------------------------------- reproduccion
-enum class St { Off, Pending, Playing, Stopping };
+enum class St { Off, Pending, Playing, Stopping, Takeover };
 struct Player {
     St st = St::Off;
     KofxiReplayFile f;
@@ -534,7 +534,23 @@ struct Player {
     std::deque<std::pair<std::uint16_t, std::uint32_t>> hist[2];
     bool live = false;        // espectador: los cuadros siguen llegando (9.9.2)
     bool live_ended = false;  // ya no llegan mas
+    // TAKE OVER
+    std::vector<std::uint8_t> tk_state;
+    std::uint32_t tk_k = 0;
+    unsigned tk_side = 0, tk_other = 0;
+    int tk_req = 0;  // 1 tomar, 2 volver a intentar, 3 seguir la repeticion
 } P;
+
+// Punto de batalla (TRAINING) y gancho tras cargar un estado.
+struct BattlePoint {
+    std::vector<std::uint8_t> st;
+    bool has = false;
+    int req = 0;  // 1 guardar, 2 volver
+    unsigned cool = 0;
+    unsigned event = 0;
+    std::uint32_t event_id = 0;
+} PT;
+void (*g_load_hook)() = nullptr;
 
 // Repeticion en vivo (9.9.2): lo que deja el hilo del espectador, que el hilo del juego recoge en el
 // punto de cuadro (o en el vblank mientras espera cuadros).
@@ -814,6 +830,89 @@ void play_frame(dream::System& sys) {
     if (P.k >= total_frames()) P.st = St::Stopping;  // vuelve en el proximo cuadro
 }
 
+
+// ---------------------------------------------------------------- TAKE OVER y punto de batalla
+void takeover_begin(dream::System& sys) {
+    P.tk_req = 0;
+    P.tk_state = take_buffer();
+    if (sys.nesting != 0 || !kofxi_state_save_portable(sys, P.tk_state)) {
+        give_buffer(std::move(P.tk_state));
+        say("TAKE OVER: COULD NOT SAVE THIS POINT");
+        play_frame(sys);
+        return;
+    }
+    P.tk_k = P.k;
+    P.st = St::Takeover;
+    P.paused = false;
+    P.steps = 0;
+    P.speed = 1;
+    P.skipping = false;
+    g_kofxi_net_inputs_on = false;  // los mandos van al juego; el lado de la repeticion lo pone el vblank
+    if (g_load_hook) g_load_hook();
+    std::fprintf(stderr, "repeticion: TAKE OVER P%u en el cuadro %u (otro lado: %s)\n", P.tk_side + 1, P.k,
+                 P.tk_other == 0 ? "repeticion" : P.tk_other == 1 ? "muneco" : "segundo mando");
+}
+
+void takeover_frame(dream::System& sys) {
+    if (P.tk_req == 2 || P.tk_req == 3) {
+        const bool resume = P.tk_req == 3;
+        P.tk_req = 0;
+        try {
+            kofxi_state_load_portable(sys, P.tk_state);
+        } catch (...) {
+            std::fprintf(stderr, "repeticion: TAKE OVER no pudo volver al punto\n");
+            P.st = St::Stopping;
+            return;
+        }
+        P.k = P.tk_k;
+        if (resume) {
+            P.st = St::Playing;
+            g_kofxi_net_inputs_on = P.f.kind == 1;
+            give_buffer(std::move(P.tk_state));
+            std::fprintf(stderr, "repeticion: sigue desde el cuadro %u\n", P.k);
+        }
+        if (g_load_hook) g_load_hook();
+        kofxi_state_resume(sys, kFramePointEntry);
+    }
+    ++P.k;  // para el lado que sigue la repeticion (repeticiones de red, que van por cuadro)
+}
+
+void point_frame(dream::System& sys) {
+    const int req = PT.req;
+    PT.req = 0;
+    if (req == 1) {
+        if (sys.nesting == 0 && kofxi_state_save_portable(sys, PT.st)) {
+            PT.has = true;
+            PT.event = 1;
+        } else {
+            PT.event = 0;
+        }
+        ++PT.event_id;
+        live_frame(sys.memory.ram());
+        local_record(sys);
+        return;
+    }
+    if (!PT.has) {
+        PT.event = 3;
+        ++PT.event_id;
+        live_frame(sys.memory.ram());
+        local_record(sys);
+        return;
+    }
+    local_abort("vuelve al punto de batalla");
+    try {
+        kofxi_state_load_portable(sys, PT.st);
+    } catch (...) {
+        PT.has = false;
+        std::fprintf(stderr, "punto de batalla: no se pudo cargar\n");
+        return;
+    }
+    PT.event = 2;
+    ++PT.event_id;
+    PT.cool = 3;
+    if (g_load_hook) g_load_hook();
+    kofxi_state_resume(sys, kFramePointEntry);
+}
 }  // namespace
 
 // ---------------------------------------------------------------- API
@@ -904,14 +1003,26 @@ void kofxi_replay_frame_point(dream::System& sys) {
             return;
         }
     }
+    if (PT.cool) --PT.cool;
     switch (P.st) {
+        case St::Takeover: takeover_frame(sys); return;
         case St::Pending: local_abort("empieza una repeticion"); start_playback(sys); return;
         case St::Stopping:
             if (P.f.kind == 1) check_hash(sys.memory.ram());  // final del ultimo cuadro
             stop_playback(sys);
             return;
-        case St::Playing: play_frame(sys); return;
+        case St::Playing:
+            if (P.tk_req == 1) {
+                takeover_begin(sys);
+                return;
+            }
+            play_frame(sys);
+            return;
         case St::Off: break;
+    }
+    if (PT.req) {
+        point_frame(sys);
+        return;
     }
     if (V.active) {
         verify_step();
@@ -923,6 +1034,17 @@ void kofxi_replay_frame_point(dream::System& sys) {
 }
 
 void kofxi_replay_vblank_p2(std::uint64_t vblank, std::uint16_t& buttons) {
+    if (P.st == St::Takeover) {
+        if (1u != P.tk_side && P.tk_other == 0) {  // el otro lado sigue la repeticion
+            const std::size_t i = P.f.kind == 0 ? static_cast<std::size_t>(vblank - P.f.vbase) : P.k;
+            if ((P.f.kind != 0 || vblank >= P.f.vbase) && i < P.f.inputs.size())
+                buttons = static_cast<std::uint16_t>(P.f.inputs[i] >> 16);
+            else
+                buttons = 0xFFFFu;
+        }
+        note_input(1, buttons);
+        return;
+    }
     if ((P.st == St::Playing || P.st == St::Stopping) && P.f.kind == 0) {  // tambien el ultimo cuadro
         if (vblank >= P.f.vbase && vblank - P.f.vbase < P.f.inputs.size())
             buttons = static_cast<std::uint16_t>(P.f.inputs[static_cast<std::size_t>(vblank - P.f.vbase)] >> 16);
@@ -938,6 +1060,17 @@ void kofxi_replay_vblank_p2(std::uint64_t vblank, std::uint16_t& buttons) {
 }
 
 void kofxi_replay_vblank_p1(std::uint64_t vblank, std::uint16_t& buttons) {
+    if (P.st == St::Takeover) {
+        if (0u != P.tk_side && P.tk_other == 0) {  // el otro lado sigue la repeticion
+            const std::size_t i = P.f.kind == 0 ? static_cast<std::size_t>(vblank - P.f.vbase) : P.k;
+            if ((P.f.kind != 0 || vblank >= P.f.vbase) && i < P.f.inputs.size())
+                buttons = static_cast<std::uint16_t>(P.f.inputs[i] );
+            else
+                buttons = 0xFFFFu;
+        }
+        note_input(0, buttons);
+        return;
+    }
     if ((P.st == St::Playing || P.st == St::Stopping) && P.f.kind == 0) {  // tambien el ultimo cuadro
         if (vblank >= P.f.vbase && vblank - P.f.vbase < P.f.inputs.size())
             buttons = static_cast<std::uint16_t>(P.f.inputs[static_cast<std::size_t>(vblank - P.f.vbase)]);
@@ -1093,7 +1226,7 @@ bool kofxi_replay_play(const std::string& path, std::string& error) {
 }
 
 void kofxi_replay_stop() {
-    if (P.st == St::Playing) P.st = St::Stopping;
+    if (P.st == St::Playing || P.st == St::Takeover) P.st = St::Stopping;
     else if (P.st == St::Pending) {
         P.st = St::Off;
         P.f = KofxiReplayFile{};
@@ -1251,8 +1384,40 @@ KofxiReplayStatus kofxi_replay_status() {
     s.p1 = meta_of(P.f, "p1");
     s.p2 = meta_of(P.f, "p2");
     for (unsigned side = 0; side < 2; ++side) s.history[side].assign(P.hist[side].begin(), P.hist[side].end());
+    s.takeover = P.st == St::Takeover;
+    s.takeover_side = P.tk_side;
+    s.takeover_other = P.tk_other;
     return s;
 }
+
+bool kofxi_replay_takeover(unsigned side, unsigned other) {
+    if (P.st != St::Playing || P.live || V.active) return false;
+    P.tk_side = side & 1u;
+    P.tk_other = other > 2 ? 0u : other;
+    P.tk_req = 1;
+    return true;
+}
+void kofxi_replay_takeover_retry() {
+    if (P.st == St::Takeover) P.tk_req = 2;
+}
+void kofxi_replay_takeover_resume() {
+    if (P.st == St::Takeover) P.tk_req = 3;
+}
+bool kofxi_replay_in_takeover() { return P.st == St::Takeover; }
+unsigned kofxi_replay_takeover_side() { return P.tk_side; }
+unsigned kofxi_replay_takeover_other() { return P.tk_other; }
+
+void kofxi_point_request(KofxiPoint what) {
+    if (P.st != St::Off) return;
+    PT.req = what == KofxiPoint::Save ? 1 : 2;
+}
+bool kofxi_point_has() { return PT.has; }
+bool kofxi_point_busy() { return PT.req != 0 || PT.cool != 0; }
+unsigned kofxi_point_event(std::uint32_t& id) {
+    id = PT.event_id;
+    return PT.event;
+}
+void kofxi_replay_set_load_hook(void (*hook)()) { g_load_hook = hook; }
 
 // Maquina nueva (reinicio del juego): el historial de la pelea anterior no sigue en pantalla.
 void kofxi_live_input_reset() {

@@ -64,6 +64,7 @@ FdActor kofxi_fd_read_actor(const unsigned char* ram, unsigned side) {
         if (!(desc & 0x300u) || (desc & 3u) != side || ((desc >> 4) & 3u) != point) continue;
         a.valid = true;
         a.object = p;
+        a.cpu = (desc & 0x200u) != 0;
         a.char_id = r8(ram, off + 0xEA);
         a.action = r16(ram, off + 0xEC);
         a.prev_action = r16(ram, off + 0xEE);
@@ -75,7 +76,14 @@ FdActor kofxi_fd_read_actor(const unsigned char* ram, unsigned side) {
         a.hitstop = r8(ram, off + 0x57D);
         a.x = static_cast<std::int16_t>(r16(ram, off));
         a.y = static_cast<std::int16_t>(r16(ram, off + 2));
+        a.facing = r8(ram, off + 0x8C);
+        a.collision_off = (r8(ram, off + 0x283) & 0x10u) != 0;
         for (unsigned b = 0; b < 7; ++b) {
+            const std::uint32_t bo = off + 0x314 + b * 10;
+            a.box_x[b] = static_cast<std::int16_t>(r16(ram, bo));
+            a.box_y[b] = static_cast<std::int16_t>(r16(ram, bo + 2));
+            a.box_w[b] = r8(ram, bo + 7);
+            a.box_h[b] = r8(ram, bo + 8);
             a.box_id[b] = r8(ram, off + 0x314 + b * 10 + 4);
             a.box_cat[b] = r8(ram, kBoxCategory + a.box_id[b]);
             if (((a.mask >> b) & 1u) && offensive_category(a.box_cat[b])) a.attack_box = true;
@@ -152,6 +160,46 @@ void FdTracker::reset() {
     mv_[1] = Move{};
     prev_hitstop_[0] = prev_hitstop_[1] = 0;
     fz_[0] = fz_[1] = false;
+}
+
+// ---------------------------------------------------------------- visor de cajas
+
+FdBoxView kofxi_fd_boxes(const FdActor a[2], int cam_x, int cam_y) {
+    FdBoxView v;
+    v.visible = true;
+    for (unsigned s = 0; s < 2; ++s) {
+        const FdActor& p = a[s];
+        if (!p.valid) continue;
+        const int f = p.facing == 0 ? -1 : 1;
+        const int ox = p.x - cam_x, oy = p.y - cam_y;
+        v.pivot[s] = true;
+        v.pivot_x[s] = static_cast<short>(ox);
+        v.pivot_y[s] = static_cast<short>(oy);
+        for (unsigned b = 0; b < 7; ++b) {
+            FdBoxKind kind;
+            if (b == 6) {
+                if (p.collision_off) continue;  // como el visor de PCSX2: el bit 4 apaga la caja de empuje
+                kind = FdBoxKind::Push;
+            } else {
+                if (!((p.mask >> b) & 1u)) continue;
+                const unsigned c = p.box_cat[b];
+                if (b == 4) kind = FdBoxKind::Throw;  // la caja 4 es siempre la de agarre
+                else if (offensive_category(c)) kind = FdBoxKind::Attack;
+                else if (c == 6) kind = FdBoxKind::Guard;  // guardia por cercania (box_id 0x1C-0x1E)
+                else kind = FdBoxKind::Hurt;
+            }
+            if (p.box_w[b] == 0 && p.box_h[b] == 0) continue;
+            const int cx = ox + p.box_x[b] * 2 * f, cy = oy - p.box_y[b] * 2;
+            const int hw = static_cast<int>(p.box_w[b]) * 2, hh = static_cast<int>(p.box_h[b]) * 2;
+            FdBox& out = v.box[s][v.count[s]++];
+            out.x0 = static_cast<short>(cx - hw);
+            out.x1 = static_cast<short>(cx + hw);
+            out.y0 = static_cast<short>(cy - hh);
+            out.y1 = static_cast<short>(cy + hh);
+            out.kind = kind;
+        }
+    }
+    return v;
 }
 
 // ---------------------------------------------------------------- medidor en pantalla
@@ -348,11 +396,13 @@ std::vector<FdMoveReport> FdTracker::step(const FdActor a[2], const FdPhase ph[2
 namespace {
 
 // Volcado crudo por cuadro (actores-*.bin), para buscar campos que el CSV no tiene (la pausa por impacto):
-//   cabecera "KXFD", u32 version (1), u32 largo de cada registro
-//   registro: u32 cuadro, u32 objeto P1, u32 objeto P2, 0x600 bytes de cada objeto (0 si no hay) y
-//             0x3F0 bytes de los dos equipos (0x8C27CB54)
+//   cabecera "KXFD", u32 version (2), u32 largo de cada registro
+//   registro: u32 cuadro, u32 objeto P1, u32 objeto P2, 0x600 bytes de cada objeto (0 si no hay),
+//             0x3F0 bytes de los dos equipos (0x8C27CB54) y 0x254 bytes de antes de los equipos
+//             (0x8C27C900..0x8C27CB53: la camara del visor de cajas esta ahi, 0x8C27CAA8)
 constexpr std::uint32_t kDumpObj = 0x600u, kDumpTeams = 2 * kStride;
-constexpr std::uint32_t kDumpRecord = 12 + 2 * kDumpObj + kDumpTeams;
+constexpr std::uint32_t kDumpPre = 0x27C900u, kDumpPreLen = kTeam - kDumpPre;
+constexpr std::uint32_t kDumpRecord = 12 + 2 * kDumpObj + kDumpTeams + kDumpPreLen;
 
 struct Log {
     bool enabled = false;
@@ -386,7 +436,7 @@ void open_files() {
     L.sum = std::fopen((L.dir + "/resumen-" + st + ".txt").c_str(), "w");
     L.bin = std::fopen((L.dir + "/actores-" + st + ".bin").c_str(), "wb");
     if (L.bin) {
-        const std::uint32_t head[3] = {0x4446584Bu, 1u, kDumpRecord};  // "KXFD"
+        const std::uint32_t head[3] = {0x4446584Bu, 2u, kDumpRecord};  // "KXFD"
         std::fwrite(head, sizeof head, 1, L.bin);
     }
     if (L.csv) {
@@ -396,6 +446,7 @@ void open_files() {
                          ",p%d_fase,p%d_pj,p%d_accion,p%d_anterior,p%d_anim,p%d_timer,p%d_cajas,p%d_ids,"
                          "p%d_contacto,p%d_t582,p%d_x,p%d_y,p%d_vida,p%d_botones,p%d_pausa",
                          s, s, s, s, s, s, s, s, s, s, s, s, s, s, s);
+        std::fputs(",camara_x,camara_y", L.csv);
         std::fputc('\n', L.csv);
     }
     if (L.sum)
@@ -422,6 +473,8 @@ void write_side(const FdActor& a, FdPhase p, std::uint16_t held) {
 namespace {
 std::mutex g_meter_m;
 bool g_meter_on = false;
+bool g_hitbox_on = false;
+FdBoxView g_hitbox_view;
 FdMeter g_meter;
 FdMeterView g_meter_view;  // copia publicada para el dibujo
 }  // namespace
@@ -434,7 +487,18 @@ void kofxi_framemeter_enable(bool on) {
 
 bool kofxi_framedata_active() {
     std::lock_guard<std::mutex> lk(g_meter_m);
-    return L.enabled || g_meter_on;
+    return L.enabled || g_meter_on || g_hitbox_on;
+}
+
+void kofxi_hitbox_enable(bool on) {
+    std::lock_guard<std::mutex> lk(g_meter_m);
+    if (g_hitbox_on && !on) g_hitbox_view = FdBoxView{};
+    g_hitbox_on = on;
+}
+
+FdBoxView kofxi_hitbox_view() {
+    std::lock_guard<std::mutex> lk(g_meter_m);
+    return g_hitbox_on ? g_hitbox_view : FdBoxView{};
 }
 
 FdMeterView kofxi_framemeter_view() {
@@ -450,12 +514,13 @@ void kofxi_framedata_enable(const std::string& dir) {
 bool kofxi_framedata_enabled() { return L.enabled; }
 
 void kofxi_framedata_frame(const unsigned char* ram, std::uint64_t frame, const std::uint16_t held[2]) {
-    bool meter_on;
+    bool meter_on, hitbox_on;
     {
         std::lock_guard<std::mutex> lk(g_meter_m);
         meter_on = g_meter_on;
+        hitbox_on = g_hitbox_on;
     }
-    if ((!L.enabled && !meter_on) || !ram) return;
+    if ((!L.enabled && !meter_on && !hitbox_on) || !ram) return;
     const bool fight = (kofxi_match_signature(ram) & 0xFFFFu) == kSceneFight;
     if (!fight) {
         if (L.in_fight && L.sum) {
@@ -468,6 +533,7 @@ void kofxi_framedata_frame(const unsigned char* ram, std::uint64_t frame, const 
         std::lock_guard<std::mutex> lk(g_meter_m);
         g_meter.out_of_fight();
         g_meter_view.visible = false;
+        g_hitbox_view.visible = false;
         return;
     }
     if (L.enabled && !L.csv && !L.sum) open_files();
@@ -478,7 +544,8 @@ void kofxi_framedata_frame(const unsigned char* ram, std::uint64_t frame, const 
     if (L.csv) {
         std::fprintf(L.csv, "%llu", static_cast<unsigned long long>(frame));
         for (unsigned s = 0; s < 2; ++s) write_side(a[s], ph[s], held ? held[s] : 0);
-        std::fputc('\n', L.csv);
+        std::fprintf(L.csv, ",%d,%d\n", static_cast<std::int16_t>(r16(ram, kFdCamera)),
+                     static_cast<std::int16_t>(r16(ram, kFdCamera + 2)));
         if (++L.lines % 600 == 0) std::fflush(L.csv);
     }
     if (L.bin) {
@@ -488,6 +555,7 @@ void kofxi_framedata_frame(const unsigned char* ram, std::uint64_t frame, const 
         for (unsigned s = 0; s < 2; ++s)
             std::fwrite(a[s].valid ? ram + (a[s].object & kRamMask) : zero, kDumpObj, 1, L.bin);
         std::fwrite(ram + kTeam, kDumpTeams, 1, L.bin);
+        std::fwrite(ram + kDumpPre, kDumpPreLen, 1, L.bin);
     }
     const std::vector<FdMoveReport> closed = L.tracker.step(a, ph);
     if (L.sum)
@@ -495,6 +563,13 @@ void kofxi_framedata_frame(const unsigned char* ram, std::uint64_t frame, const 
             std::fprintf(L.sum, "[cuadro %llu] %s\n", static_cast<unsigned long long>(frame), r.text().c_str());
             std::fflush(L.sum);
         }
+    if (hitbox_on) {
+        const int cam_x = static_cast<std::int16_t>(r16(ram, kFdCamera));
+        const int cam_y = static_cast<std::int16_t>(r16(ram, kFdCamera + 2));
+        const FdBoxView bv = kofxi_fd_boxes(a, cam_x, cam_y);
+        std::lock_guard<std::mutex> lk(g_meter_m);
+        g_hitbox_view = bv;
+    }
     if (meter_on) {
         const bool fz[2] = {L.tracker.frozen_now(0), L.tracker.frozen_now(1)};
         std::lock_guard<std::mutex> lk(g_meter_m);

@@ -36,6 +36,10 @@ struct CheatOptions {
     // propios bits y los limpia al apagar la opción.
     bool same_chars = false;
     bool time_stop = false;
+    // Tiempo de seleccion infinito (despues de la 9.11): fuera de la pelea la cuenta regresiva de la seleccion de
+    // personajes (segundo 0x8C18EF28, subcontador 0x8C18EF2A de 90 cuadros) y la de lider y orden (segundo
+    // 0x8C18EF2C, encontrado en el juego) no bajan. Token: selectfree.
+    bool select_free = false;
     // L CMD FREE (grupo 1, 0x20000000): salta el chequeo de líder de la rutina de comandos
     // 0x8C07C854, así que el LDM sale con cualquier personaje del equipo.
     bool ldm_any = false;

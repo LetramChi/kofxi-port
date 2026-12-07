@@ -1,6 +1,7 @@
 #include "dream/render/input_menu.h"
 
 #include <algorithm>
+#include <cstdio>
 
 #include "dream/render/overlay.h"
 
@@ -37,6 +38,7 @@ constexpr PadControl kMenuOrder[] = {
     PadControl::A,     PadControl::X,    PadControl::B,    PadControl::Y,     PadControl::C,
     PadControl::Up,    PadControl::Down, PadControl::Left, PadControl::Right,
     PadControl::Service, PadControl::Test,
+    PadControl::TrainRec, PadControl::TrainPoint,
     PadControl::LeftTrigger, PadControl::RightTrigger, PadControl::StickUp, PadControl::StickDown,
     PadControl::StickLeft, PadControl::StickRight,
 };
@@ -44,7 +46,7 @@ static_assert(sizeof kMenuOrder / sizeof kMenuOrder[0] == kPadControlCount,
               "every PadControl needs a place in the CONTROLLERS order");
 // Una linea separa los grupos: despues de COIN, de E y de RIGHT.
 bool ends_group(PadControl c) {
-    return c == PadControl::Coin || c == PadControl::C || c == PadControl::Right;
+    return c == PadControl::Coin || c == PadControl::C || c == PadControl::Right || c == PadControl::Test;
 }
 }  // namespace
 
@@ -160,13 +162,16 @@ void InputMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height,
     const int w = static_cast<int>(width), h = static_cast<int>(height);
     // Everything is proportional to the frame, so the screen looks the same at --scale 1 and 4.
     const unsigned s = std::max(1u, width / 320u);
-    const int line = static_cast<int>(text_height(s)) + static_cast<int>(s);
     const int pad = static_cast<int>(s) * 6;
+    const int rows = row_count();
+    // Despues de la 9.11 (filas de TRAINING): si no caben, las filas van sin el espacio extra entre ellas.
+    const int roomy = static_cast<int>(text_height(s)) + static_cast<int>(s);
+    const bool fits = roomy * (rows + 5) + pad * 4 + static_cast<int>(s) * 6 <= h;
+    const int line = fits ? roomy : static_cast<int>(text_height(s));
 
     fill_rect(rgba, pitch, width, height, 0, 0, w, h, kUiShade);
 
     const int card_w = std::min(w - pad * 2, static_cast<int>(s) * 250);
-    const int rows = row_count();
     const int card_h = std::min(h - pad * 2, line * (rows + 5) + pad * 2 + static_cast<int>(s) * 6);
     const int cx = (w - card_w) / 2, cy = (h - card_h) / 2;
     fill_rect(rgba, pitch, width, height, cx, cy, card_w, card_h, kUiCard);
@@ -299,8 +304,22 @@ std::vector<int> SystemMenu::visible_rows() const {
     if (page_ == kTrainingPage)
         // Herramientas de practica (sin red; el medidor tambien al ver una repeticion). Bajo una linea, las
         // ayudas de pelea que antes estaban en CHEATS.
-        return {kOvlMeterRow, kCheatCpuStop, kCheatP1Life, kCheatP2Life, kCheatP1Super, kCheatP2Super,
+        {
+            std::vector<int> rows;
+            if (replay_state_ == 1) rows = {kTakeSideRow, kTakeOtherRow};
+            else if (replay_state_ == 2) rows = {kTakeRetryRow, kTakeResumeRow, kTakeStopRow};
+            const std::vector<int> base = {kOvlMeterRow, kTrainHitboxRow, kTrainJoinRow, kTrainSwapRow, kTrainDummyPageRow, kTrainRecPageRow,
+                kCheatCpuStop, kCheatP1Life, kCheatP2Life, kCheatP1Super, kCheatP2Super,
                 kCheatP1Tag, kCheatP2Tag, kCheatTimeStop, kCloseRow};
+            rows.insert(rows.end(), base.begin(), base.end());
+            return rows;
+        }
+    if (page_ == kDummyPage)
+        return {kTrainDummyRow, kTrainGuardRow, kTrainGuardTypeRow, kTrainStanceRow, kTrainReversalRow,
+                kTrainRevTimingRow, kCloseRow};
+    if (page_ == kRecordPage)
+        return {kRecSlotRow, kRecTypeRow, kRecCountdownRow, kRecAlignRow, kRecPlaybackRow, kRecRecordRow, kRecPlayRow,
+                kRecClearRow, kCloseRow};
     if (page_ == kNetplayPage) {
         // TEST CONTROLLER tambien mientras se espera al rival y durante la partida (fase 9.4). OVERLAY
         // en todo momento (fase 9.4b).
@@ -328,7 +347,7 @@ std::vector<int> SystemMenu::visible_rows() const {
         // Arriba las reglas del juego; bajo una linea, los trucos de pelea.
         // Reglas de la partida (las ayudas de pelea pasaron a TRAINING).
         return {kUnlockBossesRow, kSameCharsRow, kCheatLdmAny, kStageRow, kVsLimitRow, kCheatRoundTime,
-                kCheatJudge, kCloseRow};
+                kCheatSelectTime, kCheatJudge, kCloseRow};
     std::vector<int> rows{
 #ifdef KOFXI_WINDOWS_UI
                           kDisplayModeRow, kWindowShapeRow,
@@ -375,6 +394,17 @@ void SystemMenu::open(const SystemSettings& settings, bool launcher) {
     page_ = kHomePage;
     row_ = 0;
     armed_ = -1;
+    // Vuelve a la pagina donde se cerro, si sigue teniendo sentido: no en el lanzador, no en la prueba de
+    // controles (se abre desde otro lado) y no si cambio el estado de la red (cambian las filas).
+    const int p = resume_page_;
+    const bool same_net = resume_net_ == net_.state;
+    if (!launcher && same_net && p != kHomePage && p != kPadTestPage &&
+        !(p == kOverlayPage && overlay_from_replays_ && net_.state != 0)) {
+        page_ = static_cast<Page>(p);
+        const int n = static_cast<int>(visible_rows().size());
+        row_ = n > 0 ? std::clamp(resume_row_, 0, n - 1) : 0;
+        if (n == 0) { page_ = kHomePage; row_ = 0; }
+    }
 }
 
 namespace {
@@ -517,6 +547,25 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
         case kOvlReplayInfoRow: settings_.replay_info = !settings_.replay_info; dirty_ = true; return Action::Changed;
         case kOvlInputsRow: settings_.input_history = !settings_.input_history; dirty_ = true; return Action::Changed;
         case kOvlMeterRow: settings_.frame_meter = !settings_.frame_meter; dirty_ = true; return Action::Changed;
+        case kTrainHitboxRow: settings_.hitboxes = !settings_.hitboxes; dirty_ = true; return Action::Changed;
+        case kTrainDummyRow: settings_.dummy_side = cycle(std::min(settings_.dummy_side, 3u), 4); dirty_ = true; return Action::Changed;
+        case kTrainGuardRow: settings_.dummy_guard = cycle(std::min(settings_.dummy_guard, 3u), 4); dirty_ = true; return Action::Changed;
+        case kTrainGuardTypeRow: settings_.dummy_guard_type = cycle(std::min(settings_.dummy_guard_type, 1u), 2); dirty_ = true; return Action::Changed;
+        case kTrainStanceRow: settings_.dummy_stance = cycle(std::min(settings_.dummy_stance, 4u), 5); dirty_ = true; return Action::Changed;
+        case kTrainSwapRow: settings_.dummy_swap = !settings_.dummy_swap; dirty_ = true; return Action::Changed;
+        case kTrainReversalRow: settings_.rec_reversal = cycle(std::min(settings_.rec_reversal, 4u), 5); dirty_ = true; return Action::Changed;
+        case kRecTypeRow: settings_.rec_type = cycle(std::min(settings_.rec_type, 1u), 2); dirty_ = true; return Action::Changed;
+        case kTakeSideRow: settings_.take_side = cycle(std::min(settings_.take_side, 1u), 2); dirty_ = true; return Action::Changed;
+        case kTakeOtherRow: settings_.take_other = cycle(std::min(settings_.take_other, 2u), 3); dirty_ = true; return Action::Changed;
+        case kRecAlignRow: settings_.rec_align = cycle(std::min(settings_.rec_align, 1u), 2); dirty_ = true; return Action::Changed;
+        case kRecCountdownRow: settings_.rec_countdown = cycle(std::min(settings_.rec_countdown, 5u), 6); dirty_ = true; return Action::Changed;
+        case kTrainRevTimingRow:
+            settings_.rec_offset = std::clamp(settings_.rec_offset + step, -5, 5);
+            dirty_ = true;
+            return Action::Changed;
+        case kRecSlotRow: settings_.rec_slot = cycle(std::min(settings_.rec_slot, 3u), 4); dirty_ = true; return Action::Changed;
+        case kRecPlaybackRow: settings_.rec_playback = cycle(std::min(settings_.rec_playback, 3u), 4); dirty_ = true; return Action::Changed;
+        case kRecHotkeyRow: settings_.rec_hotkey = !settings_.rec_hotkey; dirty_ = true; return Action::Changed;
         case kOvlTeamsRow: settings_.team_names = !settings_.team_names; dirty_ = true; return Action::Changed;
         case kNetModeRow: {
             cycle_net_mode(step);
@@ -608,6 +657,9 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
             break;
         case kCheatTimeStop:
             settings_.cheat_time_stop = !settings_.cheat_time_stop;
+            break;
+        case kCheatSelectTime:
+            settings_.cheat_select_free = !settings_.cheat_select_free;
             break;
         case kCheatLdmAny:
             settings_.cheat_ldm_any = !settings_.cheat_ldm_any;
@@ -724,8 +776,34 @@ SystemMenu::Action SystemMenu::activate() {
     }
     if (id == kOvlPlayersRow || id == kOvlStatsRow || id == kOvlFullRow || id == kOvlComboRow ||
         id == kOvlWatchersRow || id == kOvlReplayInfoRow || id == kOvlInputsRow || id == kOvlTeamsRow ||
-        id == kOvlMeterRow)
+        id == kOvlMeterRow || id == kTrainHitboxRow || id == kTrainDummyRow || id == kTrainGuardRow ||
+        id == kTrainGuardTypeRow || id == kTrainStanceRow || id == kTrainSwapRow || id == kTrainReversalRow ||
+        id == kRecSlotRow || id == kRecPlaybackRow || id == kRecHotkeyRow || id == kRecTypeRow ||
+        id == kRecCountdownRow || id == kTrainRevTimingRow || id == kRecAlignRow)
         return adjust(1);
+    if (id == kTakeSideRow) return Action::TakeOver;  // ENTER toma el lado elegido (izq./der. lo cambian)
+    if (id == kTakeOtherRow) return adjust(1);
+    if (id == kTakeRetryRow) return Action::TakeRetry;
+    if (id == kTakeResumeRow) return Action::TakeResume;
+    if (id == kTakeStopRow) return Action::ReplayStop;
+    if (id == kTrainJoinRow) return Action::JoinP2;
+    if (id == kRecRecordRow) return Action::RecRecord;
+    if (id == kRecPlayRow) return Action::RecPlay;
+    if (id == kRecClearRow) {
+        if (armed_ != kRecClearRow) {
+            armed_ = kRecClearRow;
+            return Action::None;
+        }
+        armed_ = -1;
+        rec_slots_[std::min(settings_.rec_slot, 3u)] = 0;
+        return Action::RecClear;
+    }
+    if (id == kTrainDummyPageRow || id == kTrainRecPageRow) {
+        page_ = id == kTrainDummyPageRow ? kDummyPage : kRecordPage;
+        row_ = 0;
+        armed_ = -1;
+        return Action::None;
+    }
     if (id == kNetPadTestRow) {
         page_ = kPadTestPage;
         pad_test_ = 0xFFFFu;
@@ -795,6 +873,7 @@ SystemMenu::Action SystemMenu::activate() {
         case kStageRow: settings_.cheat_stage = (settings_.cheat_stage + 1) % 10; break;
         case kVsLimitRow: settings_.cheat_vs_limit = (settings_.cheat_vs_limit + 1) % 6; break;
         case kCheatTimeStop: settings_.cheat_time_stop = !settings_.cheat_time_stop; break;
+        case kCheatSelectTime: settings_.cheat_select_free = !settings_.cheat_select_free; break;
         case kCheatLdmAny: settings_.cheat_ldm_any = !settings_.cheat_ldm_any; break;
         case kCheatP1Life: set_life_state(0, (life_state(0) + 1) % 3); break;
         case kCheatP2Life: set_life_state(1, (life_state(1) + 1) % 3); break;
@@ -877,6 +956,16 @@ SystemMenu::Action SystemMenu::back() {
         row_ = 0;
         for (std::size_t i = 0; i < rows.size(); ++i)
             if (rows[i] == from) row_ = static_cast<int>(i);
+        return Action::None;
+    }
+    if (page_ == kDummyPage || page_ == kRecordPage) {  // vuelve a TRAINING, a la fila de la que salio
+        const int from = page_ == kDummyPage ? kTrainDummyPageRow : kTrainRecPageRow;
+        page_ = kTrainingPage;
+        const auto rows = visible_rows();
+        row_ = 0;
+        for (std::size_t i = 0; i < rows.size(); ++i)
+            if (rows[i] == from) row_ = static_cast<int>(i);
+        armed_ = -1;
         return Action::None;
     }
     // Vuelve a la fila de la seccion de la que salio.
@@ -963,6 +1052,8 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
                         : page_ == kCheatsPage ? "CHEATS"
                         : page_ == kOverlayPage ? "ON-SCREEN INFO"
                         : page_ == kTrainingPage ? "TRAINING"
+                        : page_ == kDummyPage ? "TRAINING > DUMMY"
+                        : page_ == kRecordPage ? "TRAINING > RECORDING"
                         : page_ == kNetInfoPage ? "NETPLAY INFO"
                         : page_ == kReplaysPage ? "REPLAYS"
                                                : "NETPLAY";
@@ -1230,6 +1321,7 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
         row(kCheatRoundTime, "ROUND TIME",
             settings_.cheat_round_time == 0 ? std::string("< OFF >")
                                             : "< " + std::to_string(settings_.cheat_round_time) + " S >");
+        row(kCheatSelectTime, "SELECT TIME", settings_.cheat_select_free ? "< INFINITE >" : "< NORMAL >");
         {
             static const char* const kJudge[] = {"< OFF >", "< P1 WIN >", "< DRAW >", "< P2 WIN >"};
             row(kCheatJudge, "JUDGEMENT", kJudge[std::min(settings_.cheat_judge, 3u)]);
@@ -1241,6 +1333,28 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
     } else if (page_ == kTrainingPage) {
         // Herramientas de practica y, bajo una linea, las ayudas de pelea (antes en CHEATS).
         row(kOvlMeterRow, "FRAME METER", settings_.frame_meter ? "< ON >" : "< OFF >");
+        row(kTrainHitboxRow, "HITBOXES", settings_.hitboxes ? "< ON >" : "< OFF >");
+        {
+            static const char* const kSide[] = {"< OFF >", "< P1 >", "< P2 >", "< BOTH >"};
+            static const char* const kGuard[] = {"< NO >", "< ALWAYS >", "< AFTER 1ST HIT >", "< RANDOM >"};
+            static const char* const kType[] = {"< STAND >", "< CROUCH >"};
+            static const char* const kStance[] = {"< STAND >", "< CROUCH >", "< JUMP >", "< JUMP FWD >", "< JUMP BACK >"};
+            if (replay_state_ == 1) {
+                static const char* const kOther[] = {"< REPLAY >", "< DUMMY >", "< 2ND PAD >"};
+                row(kTakeSideRow, "TAKE OVER", settings_.take_side ? "< P2 >  ENTER" : "< P1 >  ENTER");
+                row(kTakeOtherRow, "OTHER SIDE", kOther[std::min(settings_.take_other, 2u)]);
+            } else if (replay_state_ == 2) {
+                row(kTakeRetryRow, "RETRY", "ENTER");
+                row(kTakeResumeRow, "BACK TO REPLAY", "ENTER");
+                row(kTakeStopRow, "EXIT REPLAY", "ENTER");
+            }
+            row(kTrainJoinRow, "JOIN P2", "ENTER");
+            row(kTrainSwapRow, "CONTROL", settings_.dummy_swap ? "< SWAP: YOU ARE P2 >" : "< NORMAL >");
+            (void)kGuard; (void)kType; (void)kStance;
+            const std::string dummy_sum = std::string(kSide[std::min(settings_.dummy_side, 3u)]).substr(2);
+            row(kTrainDummyPageRow, "DUMMY", dummy_sum.substr(0, dummy_sum.size() - 2) + "  >");
+            row(kTrainRecPageRow, "RECORDING", "SLOT " + std::to_string(std::min(settings_.rec_slot, 3u) + 1) + "  >");
+        }
         y += static_cast<int>(s) * 2;
         fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
         y += static_cast<int>(s) * 3;
@@ -1253,6 +1367,45 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
         row(kCheatP1Tag, "P1 TAG 224", settings_.cheat_tag[0] ? "< ON >" : "< OFF >");
         row(kCheatP2Tag, "P2 TAG 224", settings_.cheat_tag[1] ? "< ON >" : "< OFF >");
         row(kCheatTimeStop, "TIME STOP", settings_.cheat_time_stop ? "< ON >" : "< OFF >");
+        y += static_cast<int>(s) * 2;
+        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
+        y += static_cast<int>(s) * 3;
+        row(kCloseRow, "BACK", "");
+    } else if (page_ == kDummyPage) {
+        static const char* const kSide[] = {"< OFF >", "< P1 >", "< P2 >", "< BOTH >"};
+        static const char* const kGuard[] = {"< NO >", "< ALWAYS >", "< AFTER 1ST HIT >", "< RANDOM >"};
+        static const char* const kType[] = {"< STAND >", "< CROUCH >"};
+        static const char* const kStance[] = {"< STAND >", "< CROUCH >", "< JUMP >", "< JUMP FWD >", "< JUMP BACK >"};
+        static const char* const kRev[] = {"< OFF >", "< AFTER BLOCK >", "< AFTER HIT >", "< WAKEUP >", "< ALL >"};
+        row(kTrainDummyRow, "DUMMY", kSide[std::min(settings_.dummy_side, 3u)]);
+        row(kTrainGuardRow, "GUARD", kGuard[std::min(settings_.dummy_guard, 3u)]);
+        row(kTrainGuardTypeRow, "GUARD TYPE", kType[std::min(settings_.dummy_guard_type, 1u)]);
+        row(kTrainStanceRow, "STANCE", kStance[std::min(settings_.dummy_stance, 4u)]);
+        row(kTrainReversalRow, "REVERSAL", kRev[std::min(settings_.rec_reversal, 4u)]);
+        {
+            const int o = std::clamp(settings_.rec_offset, -5, 5);
+            row(kTrainRevTimingRow, "REV TIMING", o == 0 ? std::string("< 0 F >")
+                                                          : "< " + std::string(o > 0 ? "+" : "") + std::to_string(o) + " F >");
+        }
+        y += static_cast<int>(s) * 2;
+        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
+        y += static_cast<int>(s) * 3;
+        row(kCloseRow, "BACK", "");
+    } else if (page_ == kRecordPage) {
+        static const char* const kPlay[] = {"< ONCE >", "< REPEAT >", "< RANDOM SLOT >", "< RANDOM REPEAT >"};
+        const unsigned slot = std::min(settings_.rec_slot, 3u);
+        const unsigned n = rec_slots_[slot];
+        char len[24];
+        std::snprintf(len, sizeof len, "%u.%uS", n / 60u, (n % 60u) * 10u / 60u);
+        row(kRecSlotRow, "SLOT", "< " + std::to_string(slot + 1) +
+                                     (n ? std::string(rec_types_[slot] ? "  REV " : "  ") + len : std::string("  EMPTY")) + " >");
+        row(kRecTypeRow, "REC TYPE", settings_.rec_type ? "< REVERSAL >" : "< NORMAL >");
+        row(kRecCountdownRow, "COUNTDOWN", "< " + std::to_string(std::min(settings_.rec_countdown, 5u)) + " S >");
+        row(kRecAlignRow, "ALIGN", settings_.rec_align ? "< GO (AS RECORDED) >" : "< AUTO (LAST PRESS) >");
+        row(kRecPlaybackRow, "PLAYBACK", kPlay[std::min(settings_.rec_playback, 3u)]);
+        row(kRecRecordRow, "RECORD", "ENTER");
+        row(kRecPlayRow, "PLAY", n ? "ENTER" : "SLOT EMPTY");
+        row(kRecClearRow, "CLEAR SLOT", armed_ == kRecClearRow ? "PRESS AGAIN TO CONFIRM" : "ENTER");
         y += static_cast<int>(s) * 2;
         fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
         y += static_cast<int>(s) * 3;
@@ -1295,7 +1448,22 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
               page_ == kHomePage ? "ENTER SELECTS, ESC RESUMES"
               : name_edit_ ? "UP/DOWN LETTER, ENTER DONE"
               : page_ == kOverlayPage && current_row() == kOvlP2NameRow ? "OFFLINE ONLY. TYPE IT OR ENTER"
-              : page_ == kTrainingPage && current_row() == kOvlMeterRow ? "OFFLINE AND REPLAYS ONLY"
+              : page_ == kTrainingPage && (current_row() == kOvlMeterRow || current_row() == kTrainHitboxRow)
+                  ? "OFFLINE AND REPLAYS ONLY"
+              : page_ == kTrainingPage && (current_row() == kTakeSideRow || current_row() == kTakeOtherRow)
+                  ? "TAKE CONTROL HERE. TRAINING POINT (L3/F6) TOO"
+              : page_ == kTrainingPage && current_row() == kTakeRetryRow ? "BACK TO THE TAKE OVER POINT"
+              : page_ == kDummyPage && current_row() == kTrainDummyRow ? "THAT SIDE MUST BE A PLAYER, NOT CPU"
+              : page_ == kDummyPage && current_row() == kTrainReversalRow ? "PLAYS THE SLOT AS SOON AS IT CAN ACT"
+              : page_ == kDummyPage ? "OFFLINE ONLY"
+              : page_ == kRecordPage && current_row() == kRecAlignRow ? "AUTO: LAST PRESS LANDS ON FRAME 1"
+              : page_ == kRecordPage && (current_row() == kRecTypeRow || current_row() == kRecCountdownRow)
+                  ? "REVERSAL: 3 2 1 GO, THEN DO THE MOVE"
+              : page_ == kDummyPage && current_row() == kTrainRevTimingRow ? "+ LATER, - EARLIER (FRAMES)"
+              : page_ == kRecordPage && current_row() == kRecRecordRow ? "YOU MOVE THE DUMMY. SELECT STARTS/STOPS"
+              : page_ == kRecordPage ? "TRAINING REC/PLAY (R3/F5): X2 ARM, TAP REC/PLAY"
+              : page_ == kTrainingPage && current_row() == kTrainJoinRow ? "ADDS P2 AS A PLAYER (NO 2ND PAD)"
+              : page_ == kTrainingPage && current_row() == kTrainSwapRow ? "YOUR PAD MOVES P2. P1 STAYS STILL"
               : page_ == kTrainingPage ? "OFFLINE ONLY"
               : page_ == kOverlayPage ? "IN GAME: F7 PLAYERS, F10 FPS + STATS"
               : page_ == kNetInfoPage ? "WHAT YOU SEE DURING NETPLAY"

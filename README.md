@@ -13,7 +13,7 @@ On Windows, open **kofxi_boot.exe** in the root of the game folder, next to **SD
 
 ## Game Menu
 
-**F2** or **Select + RB** opens the main menu and pauses the game. The version appears at the top right (for example **V9.11**). The game checks GitHub once at startup; when a newer version is published, the main menu shows **UPDATE GAME** (see **Updating** below). Set `KOFXI_UPDATE_CHECK=0` to skip the check. The main screen lists:
+**F2** or **Select + RB** opens the main menu and pauses the game. The version appears at the top right (for example **V9.12**). The game checks GitHub once at startup; when a newer version is published, the main menu shows **UPDATE GAME** (see **Updating** below). Set `KOFXI_UPDATE_CHECK=0` to skip the check. The main screen lists:
 
 | Entry | Functions |
 |---|---|
@@ -21,15 +21,15 @@ On Windows, open **kofxi_boot.exe** in the root of the game folder, next to **SD
 | System | Display mode, **Window** (16:9 or 4:3), scale, filter (**SHARP**, **SHARP+** or **SMOOTH**), textures, presentation (vsync), **Input Lag** (low / classic), **Run-Ahead** (off / 1 frame, offline only), **GPU** (auto / integrated / dedicated), master volume, and **Board Test** (the Atomiswave TEST menu; second press to confirm; leaving it restarts the game; offline only). |
 | Controllers | Choose P1 or P2. **Device** starts on that player's gamepad when one is connected (P1 uses the first gamepad, P2 the second) and on the keyboard otherwise; the keyboard is always the last option. Below Trigger Ramp are **Test Controller** and **Quick Remap** (the cursor starts on Quick Remap, so **Enter** maps A–E, Start and Coin one by one). Then the buttons (Start, Coin, A–E, directions, Service, Test), deadzone and reset. The KEYBOARD page only accepts keys and the GAMEPAD page only accepts buttons and sticks. If P2 takes a key P1 was using, it is removed from P1. |
 | On-screen Info | What you see on screen in every mode: **Frame Art**, **Players** (names and score), **P2 Name**, **Team Names**, **Input History** and **FPS + Stats**. See **Window, frame art and info panels**. |
-| Training | Offline only (hidden in netplay). **Frame Meter** (see **Training** below), then **CPU STOP** (the CPU stands still, as a dummy), life, super and TAG per player, and **TIME STOP**. |
-| Cheats | Game rules: all bosses, duplicate characters, LDM with any character, stage, win limit, round time and JUDGEMENT. Offline only. |
+| Training | Offline only (hidden in netplay). **Frame Meter**, **Hitboxes**, **Join P2**, **Control** (swap sides), **Dummy >** and **Recording >** (see **Training** below), then **CPU STOP** (the CPU stands still, as a dummy), life, super and TAG per player, and **TIME STOP**. While watching a replay it also offers **TAKE OVER**. |
+| Cheats | Game rules: all bosses, duplicate characters, LDM with any character, stage, win limit, round time and JUDGEMENT, and **SELECT TIME** (infinite time in character, leader and order select). Offline only. |
 | Netplay | Play against another PC on the local network or over the internet, or watch a match as a spectator (beta). **Netplay Info** holds what only matters online: stats detail, spectator count and the live-match notice. See **Netplay** below. |
 | Replays | Every fight you play is saved by itself (**Save Replays** turns it off). Pick one to watch it. **Replay Info** shows or hides the notice while watching. See **Replays** below. |
 | Update to V9.x | Only when a newer version is published. Downloads and installs it, then restarts. See **Updating** below. |
 | Reset Game | Restarts the ROM. Requires a second press to confirm. |
 | Exit Game | Closes the game. Requires a second press to confirm. |
 
-Navigate with the arrow keys or D-pad. **Enter** or the bottom gamepad button opens a section. **Esc** or the right button returns to the main menu, with the cursor on the section you left. From the main screen, **Esc** resumes the game. **F2** also closes the menu. While binding a button, **Esc** cancels the capture (on the KEYBOARD page the gamepad's right button also cancels) and **Del** leaves the row unbound ("--"), for example to disable Service or Test. Del cannot be bound to a control. **Select** inserts a coin when released.
+Navigate with the arrow keys or D-pad. **Enter** or the bottom gamepad button opens a section. **Esc** or the right button returns to the main menu, with the cursor on the section you left. From the main screen, **Esc** resumes the game. **F2** also closes the menu; the next **F2** reopens it on the page you left (Resume Game first if you closed it from the main screen). While binding a button, **Esc** cancels the capture (on the KEYBOARD page the gamepad's right button also cancels) and **Del** leaves the row unbound ("--"), for example to disable Service or Test. Del cannot be bound to a control. **Select** inserts a coin when released; it is never used by the training tools.
 
 The menu uses a dark card over the game (85% opaque) with the orange title bar. Changes in Controllers and options in every section are saved to **config/kofxi.toml**. Scale and GPU take effect on the next launch. If **config/kofxi.toml** is missing, the game creates it again with the factory settings (all cheats off). Buttons still held when a menu closes do not reach the game until you release them.
 
@@ -41,8 +41,9 @@ All function keys, F1 to F12:
 |---|---|
 | F1 | Not used. |
 | F2 | Main menu (**Select + RB** on a gamepad). In netplay the game keeps running while the menu is open. |
-| F3, F4, F5 | Not used. Board TEST and SERVICE have no key by default (see below). |
-| F6 | Not used. |
+| F3, F4 | Not used. Board TEST and SERVICE have no key by default (see below). |
+| F5 | **Training Rec/Play** (gamepad: right stick click). Bindable in **Controllers**. |
+| F6 | **Training Point** (gamepad: left stick click). Bindable in **Controllers**. |
 | F7 | Player names: off, name, or name + score, in turn (same as **F2 → On-screen Info → Players**). Offline too. |
 | F8 | Show or hide the frame art (same as **F2 → On-screen Info → Frame Art**). |
 | F9 | Mute or unmute without changing the saved volume. |
@@ -50,7 +51,7 @@ All function keys, F1 to F12:
 | F11 | Fullscreen or windowed (also **Alt + Enter**). **Ctrl + F11** captures the presented frame. |
 | F12 | Screenshot. |
 
-Other keys: **Esc** goes back in menus, **Enter** confirms. While playing, **Esc** twice within 2 seconds closes the game (the first press only shows PRESS ESC AGAIN TO EXIT). The function keys are fixed.
+Other keys: **Esc** goes back in menus, **Enter** confirms. While playing, **Esc** twice within 2 seconds closes the game (the first press only shows PRESS ESC AGAIN TO EXIT). The function keys are fixed, except F5 and F6, which are the default bindings of the two training buttons.
 
 ### Default buttons
 
@@ -209,7 +210,7 @@ Once the game has started, verify your unlocks. You can archive **roms/kofxi.zip
 
 ## Training
 
-**F2 → Training** gathers the practice tools. They work offline and while watching a replay, never in netplay.
+**F2 → Training** gathers the practice tools. They work offline and while watching a replay, never in netplay. Two bindable buttons control them during the fight: **Training Rec/Play** (F5, right stick click) and **Training Point** (F6, left stick click); Select (coin) is not used.
 
 **Frame Meter** (off by default). Two rows of cells at the bottom of the game, one per player, like the frame meter of modern fighting games: each cell is one frame (1/60 s) coloured by what the character is doing.
 
@@ -227,6 +228,46 @@ Once the game has started, verify your unlocks. You can archive **roms/kofxi.zip
 The number inside each segment is its length in frames. While both characters are frozen by the hit stop (the pause on contact), the meter does not advance; if only one is still frozen, its cell is darker. Above P1 and below P2 the last attack of each player shows **STARTUP** (the frame of the first active frame, as in KOF frame data tables), **ACTIVE** and **RECOVERY**, and on the right the advantage **ON HIT** or **ON BLOCK** (green in your favour, red against). The meter starts when either player leaves neutral and stops after 20 frames with both idle; it stays on screen until the next attack. Kyo's normals were checked against the KOF XI frame data on [wiki.hardedge.org](https://wiki.hardedge.org/index.php?title=Kyo_Kusanagi(KOFXI)) (startup, active frames and advantage on hit and on block match).
 
 **Frame log.** `Registrar_Cuadros.cmd` (or `kofxi_boot.exe --registrar-cuadros`) opens the game and writes, for every fight offline or every replay you watch, a frame-by-frame CSV of both characters, a summary of every attack and a raw memory dump to **logs/cuadros**. It is a research tool for the frame meter and future training features; send those files if the meter shows something odd.
+
+**Hitboxes** (off by default) draws the collision boxes of both characters over the game.
+
+**Join P2** inserts a coin and presses Start on the P2 side, so a second player (or the dummy) joins without touching the coin button. **Control → Swap** makes you play the P2 character with the P1 controller.
+
+### Dummy
+
+**F2 → Training → Dummy** turns the CPU (or any side) into a practice dummy.
+
+| Row | Options |
+|---|---|
+| Dummy | Off, P1, P2 or both. |
+| Guard | No, Always, After 1st hit (to check whether a combo is real: if the dummy blocks the second hit, there was a gap), Random. When the dummy blocks after the first hit, the screen shows the gap in frames. |
+| Guard Type | Stand or crouch guard. |
+| Stance | Stand, crouch, jump, jump forward, jump back. Holding a direction on that side's controller overrides it. |
+| Reversal | Off, after block, after hit, on wakeup, or all: the dummy plays the selected recording slot as soon as it can act. |
+| Rev Timing | Shift the reversal by frames when the automatic timing is early or late. |
+
+After a reversal the screen shows **REVERSAL F#** (the frame it came out), **MISSED**, or, when the reversal is an airborne move such as the backdash (airborne from frame 1 in XI) and the attack still connects, **AIR RESET** or **HIT ON GROUND**. Reversal on wakeup is reliable; **after block it is still experimental** and may come out late on some moves — logs from the frame log help us tune it.
+
+### Recording
+
+**F2 → Training → Recording** has 4 slots. Each slot is saved in **saves/training** and survives restarts.
+
+| Row | Options |
+|---|---|
+| Slot | 1 to 4, with the length of each recording. |
+| Rec Type | Normal (records from GO) or Reversal (records the inputs you hold *before* GO, like the KOF XIII button-hold trick, so the input lands in the reversal window). |
+| Countdown | 0 to 5 seconds: 3, 2, 1, GO before recording starts, so there is no gap after you press the button. |
+| Align | Auto (aligns the playback on your last press) or GO (plays exactly as recorded). |
+| Playback | Once, repeat, random slot or random repeat. |
+| Record / Play / Clear Slot | The same as the training button below, from the menu. |
+
+The **Training Rec/Play** button (F5, right stick click): a tap plays the slot (another tap stops it). A double tap arms the recording (**REC** on screen, you control the dummy's side); a tap starts it (with the countdown, if set) and another tap stops and saves it. A double tap while recording cancels without saving.
+
+### Battle point and TAKE OVER
+
+The **Training Point** button (F6, left stick click): hold it for half a second to save the current moment of the fight, tap it to go back to that moment. Practise the same situation as many times as you want.
+
+While watching a replay, **Training → TAKE OVER** (or a tap of Training Point) lets you take control of P1 or P2 from that moment, like the replay takeover of SF6. **Other Side** chooses who plays the opponent: the replay itself, the dummy, or a second controller. Then **Retry** (tap Training Point) goes back to the takeover point, and **Back to Replay** (hold Training Point) continues the replay where it was.
 
 ## Window, frame art and info panels
 

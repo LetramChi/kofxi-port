@@ -41,6 +41,8 @@ enum class PadControl : unsigned {
     Coin,
     Service,
     Test,
+    TrainRec,    // TRAINING: grabar / reproducir (no es un boton del juego)
+    TrainPoint,  // TRAINING: punto de batalla / TAKE OVER (no es un boton del juego)
     Count
 };
 constexpr unsigned kPadControlCount = static_cast<unsigned>(PadControl::Count);

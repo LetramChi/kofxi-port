@@ -67,6 +67,7 @@
 #include "kofxi_update.h"
 #include "kofxi_combo.h"
 #include "kofxi_framedata.h"
+#include "kofxi_dummy.h"
 #include <atomic>
 #include <mutex>
 #ifdef DREAM_DEV_INTERPRETER
@@ -580,6 +581,8 @@ dream::render::SystemSettings load_settings(const std::string& path) {
             s.same_chars = value == "on";
         else if (key == "cheat_time_stop")
             s.cheat_time_stop = value == "on";
+        else if (key == "cheat_select_free")
+            s.cheat_select_free = value == "on";
         else if (key == "cheat_ldm_any")
             s.cheat_ldm_any = value == "on";
         else if (key == "cheat_cpu_stop")
@@ -633,6 +636,33 @@ dream::render::SystemSettings load_settings(const std::string& path) {
             s.input_history = value != "off";
         } else if (key == "frame_meter") {
             s.frame_meter = value == "on";
+        } else if (key == "hitboxes") {
+            s.hitboxes = value == "on";
+        } else if (key == "dummy" || key == "dummy_guard" || key == "dummy_guard_type" || key == "dummy_stance") {
+            const unsigned v = static_cast<unsigned>(std::strtoul(value.c_str(), nullptr, 10));
+            if (key == "dummy") s.dummy_side = std::min(v, 3u);
+            else if (key == "dummy_guard") s.dummy_guard = std::min(v, 3u);
+            else if (key == "dummy_guard_type") s.dummy_guard_type = std::min(v, 1u);
+            else s.dummy_stance = std::min(v, 4u);
+        } else if (key == "dummy_swap") {
+            s.dummy_swap = value == "on";
+        } else if (key == "rec_slot" || key == "rec_playback" || key == "rec_reversal" || key == "rec_type" ||
+                   key == "rec_countdown" || key == "rec_align") {
+            const unsigned v = static_cast<unsigned>(std::strtoul(value.c_str(), nullptr, 10));
+            if (key == "rec_slot") s.rec_slot = std::min(v, 3u);
+            else if (key == "rec_playback") s.rec_playback = std::min(v, 3u);
+            else if (key == "rec_reversal") s.rec_reversal = std::min(v, 4u);
+            else if (key == "rec_type") s.rec_type = std::min(v, 1u);
+            else if (key == "rec_align") s.rec_align = std::min(v, 1u);
+            else s.rec_countdown = std::min(v, 5u);
+        } else if (key == "take_side" || key == "take_other") {
+            const unsigned v = static_cast<unsigned>(std::strtoul(value.c_str(), nullptr, 10));
+            if (key == "take_side") s.take_side = std::min(v, 1u);
+            else s.take_other = std::min(v, 2u);
+        } else if (key == "rec_offset") {
+            s.rec_offset = std::clamp(static_cast<int>(std::strtol(value.c_str(), nullptr, 10)), -5, 5);
+        } else if (key == "rec_hotkey") {
+            s.rec_hotkey = value != "off";
         } else if (key == "net_full_stats") {
             s.net_full_stats = value == "on";
         } else if (key == "net_name") {
@@ -686,6 +716,7 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
     out << "cheat_vs_limit=" << s.cheat_vs_limit << '\n';
     out << "same_chars=" << (s.same_chars ? "on" : "off") << '\n';
     out << "cheat_time_stop=" << (s.cheat_time_stop ? "on" : "off") << '\n';
+    out << "cheat_select_free=" << (s.cheat_select_free ? "on" : "off") << '\n';
     out << "cheat_ldm_any=" << (s.cheat_ldm_any ? "on" : "off") << '\n';
     out << "cheat_cpu_stop=" << (s.cheat_cpu_stop ? "on" : "off") << '\n';
     out << "net_mode=" << (s.net_host ? "host" : s.net_watch ? "watch" : "join") << '\n';
@@ -709,6 +740,22 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
     out << "replay_info=" << (s.replay_info ? "on" : "off") << '\n';
     out << "input_history=" << (s.input_history ? "on" : "off") << '\n';
     out << "frame_meter=" << (s.frame_meter ? "on" : "off") << '\n';
+    out << "hitboxes=" << (s.hitboxes ? "on" : "off") << '\n';
+    out << "dummy=" << s.dummy_side << '\n';
+    out << "dummy_guard=" << s.dummy_guard << '\n';
+    out << "dummy_guard_type=" << s.dummy_guard_type << '\n';
+    out << "dummy_stance=" << s.dummy_stance << '\n';
+    out << "dummy_swap=" << (s.dummy_swap ? "on" : "off") << '\n';
+    out << "rec_slot=" << s.rec_slot << '\n';
+    out << "rec_playback=" << s.rec_playback << '\n';
+    out << "rec_reversal=" << s.rec_reversal << '\n';
+    out << "rec_hotkey=" << (s.rec_hotkey ? "on" : "off") << '\n';
+    out << "rec_type=" << s.rec_type << '\n';
+    out << "rec_countdown=" << s.rec_countdown << '\n';
+    out << "rec_offset=" << s.rec_offset << '\n';
+    out << "rec_align=" << s.rec_align << '\n';
+    out << "take_side=" << s.take_side << '\n';
+    out << "take_other=" << s.take_other << '\n';
     out << "save_replays=" << (s.save_replays ? "on" : "off") << '\n';
     out << "net_window=" << s.net_window << '\n';
     if (!g_net_server.empty()) out << "net_server=" << g_net_server << '\n';
@@ -738,6 +785,7 @@ void apply_cheats_from_settings(const dream::render::SystemSettings& s) {
     c.unlock_bosses = s.unlock_bosses;
     c.same_chars = s.same_chars;
     c.time_stop = s.cheat_time_stop;
+    c.select_free = s.cheat_select_free;
     c.ldm_any = s.cheat_ldm_any;
     c.cpu_stop = s.cheat_cpu_stop;
     c.stage = s.cheat_stage;
@@ -1337,6 +1385,63 @@ struct Live {
             kofxi_framemeter_enable(settings.frame_meter && !net_hud);
             const FdMeterView meter_view = kofxi_framemeter_view();
             const bool meter_vis = ui_ok && settings.frame_meter && !net_hud && meter_view.visible && meter_view.count > 0;
+            kofxi_hitbox_enable(settings.hitboxes && !net_hud);
+            const FdBoxView box_view = kofxi_hitbox_view();
+            const bool boxes_vis = ui_ok && settings.hitboxes && !net_hud && box_view.visible;
+            {
+                DummyConfig dc;
+                dc.sides = std::min(settings.dummy_side, 3u);
+                dc.guard = static_cast<DummyGuard>(std::min(settings.dummy_guard, 3u));
+                dc.crouch_guard = settings.dummy_guard_type == 1;
+                dc.stance = std::min(settings.dummy_stance, 4u);
+                dc.swap = settings.dummy_swap;
+                dc.allowed = !net_hud;
+                if (kofxi_replay_in_takeover()) {  // TAKE OVER: el muneco solo en el otro lado, si se pidio
+                    const unsigned other = 1u - kofxi_replay_takeover_side();
+                    dc.sides = kofxi_replay_takeover_other() == 1 ? (1u << other) : 0u;
+                    dc.swap = false;
+                }
+                kofxi_dummy_configure(dc);
+                static bool rec_loaded = false;
+                if (!rec_loaded) {  // casillas de grabacion guardadas (saves/training/slotN.krec)
+                    kofxi_dummy_rec_dir("saves/training");
+                    kofxi_replay_set_load_hook(&kofxi_dummy_after_load);
+                    rec_loaded = true;
+                }
+                RecConfig rc;
+                rc.slot = std::min(settings.rec_slot, 3u);
+                rc.playback = std::min(settings.rec_playback, 3u);
+                rc.reversal = std::min(settings.rec_reversal, 4u);
+                rc.rec_type = std::min(settings.rec_type, 1u);
+                rc.countdown = std::min(settings.rec_countdown, 5u);
+                rc.offset = std::clamp(settings.rec_offset, -5, 5);
+                rc.align = std::min(settings.rec_align, 1u);
+                // SELECT solo graba/reproduce con el muneco encendido (DUMMY != OFF): si no, es la moneda de siempre.
+                rc.hotkey = true;  // boton propio de TRAINING (ya no es la moneda)
+                rc.side = kofxi_replay_in_takeover() ? 1u - kofxi_replay_takeover_side()
+                                                      : settings.dummy_side == 1 ? 0u : 1u;
+                rc.allowed = !net_hud;
+                kofxi_dummy_rec_configure(rc);
+            }
+            const DummyView dummy_view = kofxi_dummy_view();
+            // Punto de batalla: aviso corto al guardar o volver.
+            static std::uint32_t point_seen = 0;
+            static std::chrono::steady_clock::time_point point_until{};
+            static std::string point_text;
+            {
+                std::uint32_t id = 0;
+                const unsigned ev = kofxi_point_event(id);
+                if (id != point_seen) {
+                    point_seen = id;
+                    point_text = ev == 1 ? "POINT SAVED" : ev == 2 ? "POINT LOADED" : ev == 3 ? "NO POINT YET: HOLD TRAINING POINT" : "";
+                    point_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(1200);
+                }
+            }
+            const std::string point_note = std::chrono::steady_clock::now() < point_until ? point_text : std::string();
+            const bool dummy_vis = ui_ok && !net_hud &&
+                                   (dummy_view.gap[0] || dummy_view.gap[1] || dummy_view.cpu_side[0] || dummy_view.cpu_side[1] ||
+                                    dummy_view.rec != RecState::Idle || dummy_view.rev != RevResult::None ||
+                                    !point_note.empty());
             // Repeticiones (fase 11): cartel, botones y avisos (unos segundos).
             const KofxiReplayStatus replay_st = kofxi_replay_status();
             if (replay_st.message_id != replay_msg_seen) {
@@ -1348,7 +1453,7 @@ struct Live {
             const bool replay_vis = ui_ok && (replay_st.playing || replay_msg_on);
             const bool quit_vis = ui_ok && window.quit_prompt();  // 9.9b: "PRESS ESC AGAIN TO EXIT"
             ui_visible = false;
-            if (ui_ok && (show_fps || net_hud || combo_vis || meter_vis || replay_vis || quit_vis || menu.is_open() || system.is_open())) {
+            if (ui_ok && (show_fps || net_hud || combo_vis || meter_vis || boxes_vis || dummy_vis || replay_vis || quit_vis || menu.is_open() || system.is_open())) {
                 // El cuadro va como sin overlay (la GPU lo copia, sin pasar por la CPU) y todo el texto
                 // va en la capa, a la resolucion con que la ventana muestra el cuadro.
                 if (shown_from_renderer)
@@ -1358,8 +1463,10 @@ struct Live {
                 const std::uint32_t w = shown.width, h = shown.height;
                 const VkExtent2D le = dream::render::vk::Presenter::layer_extent(window.extent(), w, h);
                 auto draw_ui = [&](std::uint32_t* px) {
+                    if (boxes_vis) draw_hitboxes(px, w, h, box_view);
                     if (combo_vis) draw_combo(px, w, h);
                     if (meter_vis) draw_frame_meter(px, w, h, meter_view);
+                    if (dummy_vis) draw_dummy(px, w, h, dummy_view, point_note);
                     if (replay_vis) draw_replay(px, w, h, replay_st, replay_msg_on);
                     if (show_fps) draw_counter(px, w, h);
                     if (net_hud) draw_net_hud(px, w, h);
@@ -1790,12 +1897,13 @@ struct Live {
             window.set_escape_quits(false);
             replay_was_playing = true;
             if (!system.is_open() && !menu.is_open()) {
-                if (window.pressed(Control::Back) || window.pressed(Control::B)) {
+                if (!kofxi_replay_in_takeover() && (window.pressed(Control::Back) || window.pressed(Control::B))) {
                     if (kofxi_replay_verifying()) kofxi_replay_verify_abort();
                     else kofxi_replay_stop();
                     return;
                 }
                 if (kofxi_replay_verifying()) return;  // sin pausa ni velocidades mientras se verifica
+                if (kofxi_replay_in_takeover()) return;  // TAKE OVER: el mando juega; se sale por F2 o TRAINING POINT
                 if (window.pressed(Control::Start)) kofxi_replay_toggle_pause();
                 if (window.pressed(Control::Right) || window.pressed(Control::A)) kofxi_replay_step();
                 if (window.pressed(Control::Up)) kofxi_replay_change_speed(1);
@@ -1904,6 +2012,49 @@ struct Live {
                     board_test_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
                     std::printf("system menu: BOARD TEST\n");
                 }
+                else if (action == dream::render::SystemMenu::Action::JoinP2) {
+                    // TRAINING > JOIN P2: moneda y START en el control de P2 (solo sin red; con el menu cerrado
+                    // el juego sigue y la secuencia avanza en los vblank).
+                    KofxiNetStatus join_net;
+                    if (!kofxi_net_status(join_net)) {
+                        settings = system.settings();
+                        close_system();
+                        kofxi_dummy_join_p2();
+                        std::printf("system menu: JOIN P2\n");
+                    }
+                }
+                else if (action == dream::render::SystemMenu::Action::RecRecord ||
+                         action == dream::render::SystemMenu::Action::RecPlay) {
+                    // TRAINING > RECORDING: se cierra el menu y la orden se cumple en el proximo cuadro de pelea.
+                    KofxiNetStatus rec_net;
+                    if (!kofxi_net_status(rec_net)) {
+                        settings = system.settings();
+                        close_system();
+                        kofxi_dummy_rec_cmd(action == dream::render::SystemMenu::Action::RecRecord ? RecCmd::Record
+                                                                                                  : RecCmd::Play);
+                    }
+                }
+                else if (action == dream::render::SystemMenu::Action::TakeOver ||
+                         action == dream::render::SystemMenu::Action::TakeRetry ||
+                         action == dream::render::SystemMenu::Action::TakeResume) {
+                    settings = system.settings();
+                    close_system();
+                    if (action == dream::render::SystemMenu::Action::TakeOver)
+                        kofxi_replay_takeover(settings.take_side, settings.take_other);
+                    else if (action == dream::render::SystemMenu::Action::TakeRetry)
+                        kofxi_replay_takeover_retry();
+                    else
+                        kofxi_replay_takeover_resume();
+                }
+                else if (action == dream::render::SystemMenu::Action::ReplayStop) {
+                    close_system();
+                    kofxi_replay_stop();
+                }
+                else if (action == dream::render::SystemMenu::Action::RecClear) {
+                    kofxi_dummy_rec_cmd(RecCmd::Clear);
+                    system.set_rec_slots(kofxi_dummy_rec_lengths());
+                    system.set_rec_types(kofxi_dummy_rec_types());
+                }
                 else if (action == dream::render::SystemMenu::Action::NetStart)
                     net_start();
                 else if (action == dream::render::SystemMenu::Action::NetCancel) {
@@ -2011,6 +2162,9 @@ struct Live {
         system.set_replays(std::move(rows));
     }
     void open_system() {
+        system.set_rec_slots(kofxi_dummy_rec_lengths());
+        system.set_rec_types(kofxi_dummy_rec_types());
+        system.set_replay_state(kofxi_replay_in_takeover() ? 2 : kofxi_replay_playing() ? 1 : 0);
         system.open(settings);
         refresh_replays();
         rearm_escape = false;
@@ -2757,6 +2911,47 @@ struct Live {
         }
     }
 
+    // Visor de cajas (TRAINING > HITBOXES): las cajas vienen en coordenadas del juego (640x480) desde
+    // kofxi_hitbox_view; aqui se escalan al cuadro. Relleno suave y borde: ataque rojo, cuerpo azul, guardia
+    // por cercania gris, agarre magenta y empuje amarillo (solo borde); una cruz en el origen de cada uno.
+    void draw_hitboxes(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const FdBoxView& v) {
+        using dream::render::fill_rect;
+        const int t = static_cast<int>(std::max(1u, h / 480u));
+        auto X = [&](int x) { return static_cast<int>(static_cast<long long>(x) * w / 640); };
+        auto Y = [&](int y) { return static_cast<int>(static_cast<long long>(y) * h / 480); };
+        auto frame = [&](int x0, int y0, int x1, int y1, std::uint32_t edge, std::uint32_t fill) {
+            const int ax = X(x0), ay = Y(y0), bx = X(x1), by = Y(y1);
+            if (bx <= ax || by <= ay) return;
+            if (fill) fill_rect(px, w, w, h, ax, ay, bx - ax, by - ay, fill);
+            fill_rect(px, w, w, h, ax, ay, bx - ax, t, edge);
+            fill_rect(px, w, w, h, ax, by - t, bx - ax, t, edge);
+            fill_rect(px, w, w, h, ax, ay, t, by - ay, edge);
+            fill_rect(px, w, w, h, bx - t, ay, t, by - ay, edge);
+        };
+        // Primero empuje y cuerpo, encima guardia, agarre y ataque (lo importante queda arriba).
+        static const FdBoxKind order[5] = {FdBoxKind::Push, FdBoxKind::Hurt, FdBoxKind::Guard, FdBoxKind::Throw,
+                                           FdBoxKind::Attack};
+        for (FdBoxKind k : order)
+            for (unsigned side = 0; side < 2; ++side)
+                for (unsigned i = 0; i < v.count[side]; ++i) {
+                    const FdBox& b = v.box[side][i];
+                    if (b.kind != k) continue;
+                    switch (k) {
+                        case FdBoxKind::Push: frame(b.x0, b.y0, b.x1, b.y1, 0xC020D8F0u, 0); break;
+                        case FdBoxKind::Hurt: frame(b.x0, b.y0, b.x1, b.y1, 0xFFFF9A3Cu, 0x40FF9A3Cu); break;
+                        case FdBoxKind::Guard: frame(b.x0, b.y0, b.x1, b.y1, 0xD0B4B4B4u, 0x28B4B4B4u); break;
+                        case FdBoxKind::Throw: frame(b.x0, b.y0, b.x1, b.y1, 0xFFF040E0u, 0x48F040E0u); break;
+                        case FdBoxKind::Attack: frame(b.x0, b.y0, b.x1, b.y1, 0xFF3C3CF0u, 0x583C3CF0u); break;
+                    }
+                }
+        for (unsigned side = 0; side < 2; ++side) {
+            if (!v.pivot[side]) continue;
+            const int cx = X(v.pivot_x[side]), cy = Y(v.pivot_y[side]), r = 5 * t;
+            fill_rect(px, w, w, h, cx - r, cy - t / 2, 2 * r + 1, t, 0xFFFFFFFFu);
+            fill_rect(px, w, w, h, cx - t / 2, cy - r, t, 2 * r + 1, 0xFFFFFFFFu);
+        }
+    }
+
     // Medidor de cuadros (paso 3, despues de la 9.11): dos filas de casillas abajo del juego, una por
     // jugador, con el color de la fase de cada cuadro; el largo de cada tramo dentro de el y, arriba de P1 y
     // debajo de P2, el ultimo golpe de cada uno (arranque con el primer activo incluido, como en KOF).
@@ -2858,6 +3053,83 @@ struct Live {
                 draw_text(px, w, w, h, x1 - aw, y, adv, TextStyle{adv_col, 0, static_cast<unsigned>(s)});
             }
         }
+    }
+
+    // Muneco de practica: "BLOCKED  GAP N F" sobre el lado del muneco cuando bloquea en medio de un combo, y
+    // aviso si DUMMY apunta a un lado que maneja la CPU (la CPU no lee el control).
+    void draw_dummy(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const DummyView& v, const std::string& note) {
+        using dream::render::draw_text;
+        using dream::render::fill_rect;
+        using dream::render::text_width;
+        using dream::render::TextStyle;
+        const unsigned s = std::max(1u, h / 240u);
+        const int si = static_cast<int>(s);
+        const int th = static_cast<int>(dream::render::text_height(s));
+        for (unsigned side = 0; side < 2; ++side) {
+            std::string t;
+            std::uint32_t col = 0xFFFFFFFFu;
+            if (v.gap[side]) {
+                t = "BLOCKED  GAP " + std::to_string(v.gap_frames[side]) + "F";
+                col = meter_rgb(240, 200, 80);
+            } else if (v.cpu_side[side]) {
+                t = std::string(side ? "P2" : "P1") + " IS CPU: DUMMY NEEDS A PLAYER";
+                col = meter_rgb(200, 200, 200);
+            } else {
+                continue;
+            }
+            const unsigned ts = v.gap[side] ? s : std::max(1u, s / 2);
+            const int tw = static_cast<int>(text_width(t, ts)) - static_cast<int>(ts);
+            const int tth = static_cast<int>(dream::render::text_height(ts));
+            const int cx = static_cast<int>(w * (side ? 75u : 25u) / 100u);
+            const int x = std::clamp(cx - tw / 2, 2 * si, static_cast<int>(w) - tw - 2 * si);
+            const int y = static_cast<int>(h * 22u / 100u);
+            const int pad = 3 * si;
+            fill_rect(px, w, w, h, x - pad, y - pad, tw + 2 * pad, tth + 2 * pad, 0xB0000000u);
+            draw_text(px, w, w, h, x, y, t, TextStyle{col, 0, ts});
+            (void)th;
+        }
+        // Grabacion: cartel arriba al centro; cuenta 3, 2, 1, GO grande; resultado del reversal.
+        const auto banner = [&](const std::string& t, std::uint32_t col, unsigned ts, int y) {
+            const int tsi = static_cast<int>(ts);
+            const int tw = static_cast<int>(text_width(t, ts)) - tsi;
+            const int tth = static_cast<int>(dream::render::text_height(ts));
+            const int x = static_cast<int>(w / 2) - tw / 2;
+            const int pad = 3 * tsi;
+            fill_rect(px, w, w, h, x - pad, y - pad, tw + 2 * pad, tth + 2 * pad, 0xB0000000u);
+            draw_text(px, w, w, h, x, y, t, TextStyle{col, 0, ts});
+        };
+        const std::string side = v.rec_side ? "P2" : "P1";
+        if (v.rec == RecState::Armed) {
+            banner("REC " + side + " READY - SELECT TO START", meter_rgb(240, 200, 80), s, static_cast<int>(h * 13u / 100u));
+        } else if (v.rec == RecState::Countdown) {
+            const unsigned secs = (v.countdown + 59u) / 60u;
+            banner("REVERSAL " + side + " SLOT " + std::to_string(v.rec_slot + 1) + " - DO THE MOVE AFTER GO",
+                   meter_rgb(240, 200, 80), s, static_cast<int>(h * 13u / 100u));
+            banner(std::to_string(secs), meter_rgb(255, 255, 255), s * 4u, static_cast<int>(h * 30u / 100u));
+        } else if (v.rec == RecState::Recording) {
+            char buf[32];
+            std::snprintf(buf, sizeof buf, "%.1fS", v.rec_frames / 60.0);
+            banner("REC " + side + " SLOT " + std::to_string(v.rec_slot + 1) + (v.rec_reversal ? " REV  " : "  ") + buf +
+                       "  SELECT TO STOP",
+                   meter_rgb(240, 70, 70), s, static_cast<int>(h * 13u / 100u));
+            if (v.rec_reversal && v.since_go < 30u)
+                banner("GO", meter_rgb(90, 220, 120), s * 4u, static_cast<int>(h * 30u / 100u));
+        } else if (v.rec == RecState::Playing) {
+            banner("PLAY SLOT " + std::to_string(v.rec_slot + 1), meter_rgb(90, 220, 120), s, static_cast<int>(h * 13u / 100u));
+        }
+        if (v.rev != RevResult::None) {
+            const std::string f = "REVERSAL F" + std::to_string(v.rev_late);
+            std::string t;
+            bool good = true;
+            switch (v.rev) {
+                case RevResult::Ok: t = f + "  ACT " + std::to_string(v.rev_action); break;
+                case RevResult::AirReset: t = f + "  AIR RESET"; break;
+                case RevResult::HitGround: t = f + "  HIT ON GROUND"; good = false; break;
+                default: t = "REVERSAL MISSED"; good = false; break;
+            }
+            banner(t, good ? meter_rgb(90, 220, 120) : meter_rgb(240, 70, 70), s, static_cast<int>(h * 20u / 100u));
+        }
+        if (!note.empty()) banner(note, meter_rgb(240, 200, 80), s, static_cast<int>(h * 13u / 100u));
     }
 
     // Doble toque para salir (9.9b): aviso en el centro mientras el primer Esc esta armado.
@@ -3022,6 +3294,16 @@ struct Live {
                 std::snprintf(b, sizeof b, "%u:%02u", frames / 3600u, (frames / 60u) % 60u);
                 return std::string(b);
             };
+            if (st.takeover) {
+                static const char* const kOther[] = {"REPLAY", "DUMMY", "2ND PAD"};
+                boxed(cx, static_cast<int>(124u * h / 480u),
+                      "TAKE OVER P" + std::to_string(st.takeover_side + 1) + "   OTHER: " + kOther[std::min(st.takeover_other, 2u)],
+                      s1, 0xFF50DCFFu);
+                boxed(cx, static_cast<int>(404u * h / 480u), "TRAINING POINT: TAP RETRY   HOLD BACK TO REPLAY   F2 MENU",
+                      s1, 0xFFFFFFFFu);
+                goto replay_tail;
+            }
+            {
             std::string line = mmss(st.frame) + " / " + mmss(st.frames);
             if (st.paused) line += "   PAUSED";
             else if (st.skipping) line += "   >> NEXT ROUND";
@@ -3036,7 +3318,11 @@ struct Live {
                 boxed(cx, static_cast<int>(140u * h / 480u), "OUT OF SYNC FROM " + mmss(st.desync_frame), s1, 0xFF3090FFu);
             if (info && !st.verify_total && (st.paused || st.frame < 240))
                 boxed(cx, static_cast<int>(404u * h / 480u),
-                      "ENTER PAUSE   RIGHT STEP   UP/DOWN SPEED   W/RT NEXT ROUND   ESC EXIT", s1, 0xFFFFFFFFu);
+                      st.paused ? "RIGHT STEP   TRAINING POINT: TAKE OVER   ENTER PLAY   ESC EXIT"
+                                : "ENTER PAUSE   RIGHT STEP   UP/DOWN SPEED   W/RT NEXT ROUND   ESC EXIT",
+                      s1, 0xFFFFFFFFu);
+            }
+        replay_tail:;
         }
         if (st.playing && settings.input_history && !panels_active)  // tambien en vivo (con paneles va al lado)
             draw_history_game(px, w, h, st.history);
@@ -4637,7 +4923,7 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
     if (reuse_window) {
         live->rebind(sys.memory, pvr);
         live->settings_dirty = false;
-        live->system.close();  // el menu que pidio el reinicio no debe quedar abierto sobre el juego nuevo
+        live->system.close(false);  // el menu que pidio el reinicio no debe quedar abierto sobre el juego nuevo
         std::printf("window: reiniciando el juego en la misma ventana\n");
     }
     if (window_mode) {
@@ -4907,7 +5193,52 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
             // Scripted presses win while they are held, so --press still works with a window open.
             dream::maple::ControllerState player2;
             live->read_controls(player2, 1);
-            // Repeticiones (fase 11): se graba lo que se entrega al juego, o se reemplaza por lo grabado.
+            // Muneco de practica (TRAINING > DUMMY / RECORDING): sin red, sin repeticion (salvo TAKE OVER) y fuera
+            // del modo VS de diagnostico. Va antes de la grabacion de repeticiones, asi la repeticion y el historial
+            // guardan lo que hizo el muneco.
+            const bool takeover = kofxi_replay_in_takeover();
+            const bool dummy_ok = !net_running && (!kofxi_replay_playing() || takeover) && !kofxi_versus_active();
+            const unsigned char* dummy_ram = dummy_ok ? sys.memory.ram() : nullptr;
+            // Botones de TRAINING (Controllers; R3/F5 y L3/F6 de fabrica): no son botones del juego.
+            {
+                using dream::render::PadControl;
+                const bool rec_btn = live->window.pad_held(PadControl::TrainRec, 0) && !live->system.is_open();
+                const bool pt_btn = live->window.pad_held(PadControl::TrainPoint, 0) && !live->system.is_open();
+                kofxi_dummy_hotkey(dummy_ram, rec_btn);
+                // TRAINING POINT: toque = volver al punto (en TAKE OVER: volver a intentar; en una repeticion:
+                // TAKE OVER); mantener medio segundo = guardar el punto (en TAKE OVER: seguir la repeticion).
+                static unsigned pt_frames = 0;
+                static bool pt_long = false;
+                const bool replay_free = kofxi_replay_playing() && !takeover;
+                if (!net_running && pt_btn) {
+                    if (++pt_frames == 30u && !replay_free) {
+                        pt_long = true;
+                        if (takeover) kofxi_replay_takeover_resume();
+                        else if (dummy_ok) kofxi_point_request(KofxiPoint::Save);
+                    }
+                } else {
+                    if (pt_frames > 0 && !pt_long && !net_running) {
+                        if (takeover) kofxi_replay_takeover_retry();
+                        else if (replay_free) kofxi_replay_takeover(live->settings.take_side, live->settings.take_other);
+                        else if (dummy_ok) kofxi_point_request(KofxiPoint::Load);
+                    }
+                    pt_frames = 0;
+                    pt_long = false;
+                }
+            }
+            std::uint16_t mine_pad = 0xFFFFu;
+            if (dummy_ok) {
+                dream::maple::ControllerState mine;
+                live->read_controls(mine);
+                mine_pad = mine.buttons;
+            }
+            // TRAINING > CONTROL SWAP, grabando el lado de P2 o TAKE OVER de P2: tu mando va a P2 y el segundo a P1.
+            const bool dummy_swap =
+                dummy_ok && (takeover ? kofxi_replay_takeover_side() == 1 : kofxi_dummy_swap());
+            const std::uint16_t second_pad = player2.buttons;
+            if (dummy_swap) player2.buttons = mine_pad;
+            kofxi_dummy_frame(dummy_ram, dummy_swap ? second_pad : mine_pad, player2.buttons);
+            player2.buttons = kofxi_dummy_apply(1, player2.buttons);
             if (!net_running) kofxi_replay_vblank_p2(sys.spg.frames(), player2.buttons);
             kofxi_set_p2_live_input(player2.buttons);
             if (kofxi_versus_active() && kofxi_versus_interactive()) {
@@ -4924,6 +5255,8 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
             if (!kofxi_versus_active() &&
                 (scripted.empty() || pad_ptr->state.buttons == 0xFFFFu))
                 live->read_controls(pad_ptr->state);
+            if (dummy_swap) pad_ptr->state.buttons = second_pad;
+            pad_ptr->state.buttons = kofxi_dummy_apply(0, pad_ptr->state.buttons);
             if (!net_running) kofxi_replay_vblank_p1(sys.spg.frames(), pad_ptr->state.buttons);
             if (net_running && (live->menu.is_open() || live->system.is_open()))
                 pad_ptr->state.buttons = 0xFFFFu;

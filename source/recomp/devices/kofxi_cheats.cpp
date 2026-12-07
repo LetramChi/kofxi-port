@@ -98,6 +98,7 @@ void apply_spec(CheatOptions& o, std::string spec) {
         else if (item == "p2win") o.judge = 3;
         else if (item == "same") o.same_chars = true;
         else if (item == "timestop") o.time_stop = true;
+        else if (item == "selectfree") o.select_free = true;
         else if (item == "ldm") o.ldm_any = true;
         else if (item == "cpustop") o.cpu_stop = true;
         else if (item == "vsmode") o.vs_limit = 5;
@@ -130,9 +131,9 @@ std::string describe(const CheatOptions& o) {
     char buf[320];
     std::snprintf(buf, sizeof buf,
                   "health=%d/%d super=%d/%d tag=%d/%d ko=%d/%d unlock=%d judge=%u time=%u same=%d "
-                  "timestop=%d ldm=%d cpustop=%d damage1x%u stage=%u vslimit=%u dbg=%X/%X/%X",
+                  "timestop=%d selectfree=%d ldm=%d cpustop=%d damage1x%u stage=%u vslimit=%u dbg=%X/%X/%X",
                   o.health[0], o.health[1], o.super[0], o.super[1], o.tag[0], o.tag[1], o.p1_ko,
-                  o.p2_ko, o.unlock_bosses, o.judge, o.round_time, o.same_chars, o.time_stop,
+                  o.p2_ko, o.unlock_bosses, o.judge, o.round_time, o.same_chars, o.time_stop, o.select_free,
                   o.ldm_any, o.cpu_stop, o.damage1_multiplier, o.stage, o.vs_limit,
                   static_cast<unsigned>(o.dbg[0]), static_cast<unsigned>(o.dbg[1]),
                   static_cast<unsigned>(o.dbg[2]));
@@ -199,6 +200,50 @@ void check_restart_request(dream::System& sys, std::uint64_t frame) {
     if (!restart_game(frame)) std::fprintf(stderr, "kofxi restart: no se pudo reiniciar\n");
 }
 
+namespace {
+// Tiempo de seleccion infinito. Va antes del filtro de un cuadro por numero: con run-ahead el cuadro adelantado
+// (que luego se descarta) y el real llevan el mismo numero, y si solo actuara en el primero sus escrituras se perderian.
+// Las escrituras son idempotentes, asi que repetirlas en el mismo cuadro no cambia nada.
+void apply_select_free(dream::System& sys) {
+    if (g_cheats.select_free) {
+        // Fuera de la pelea. Personajes: segundo 0x8C18EF28, subcontador 0x8C18EF2A (90 cuadros). Lider y orden:
+        // segundo 0x8C18EF2C (encontrado en el juego el 5-dic-2026), subcontador 0x8C18EF2E (60). Se reponen los
+        // subcontadores para que el segundo no llegue a bajar (sin parpadeo) y, por si otro camino lo baja igual,
+        // cada segundo se mantiene en el valor mas alto visto en esta seleccion (cada pantalla lo recarga hacia arriba;
+        // si lo recarga mas bajo queda el anterior, que solo da mas tiempo). En la pelea se olvida.
+        static std::int16_t top[2] = {-1, -1};
+        static unsigned last_scene = 0xFFFFFFFFu;
+        const auto scene = sys.memory.read16(0x8C27CB64u);
+        if (scene != 0x0303u) {
+            bool touched = false;
+            const std::uint32_t secs[2] = {0x8C18EF28u, 0x8C18EF2Cu};
+            const std::uint32_t subs[2] = {0x8C18EF2Au, 0x8C18EF2Eu};
+            const std::int16_t reload[2] = {90, 60}, max_sec[2] = {20, 20};
+            for (unsigned i = 0; i < 2; ++i) {
+                const auto cur = static_cast<std::int16_t>(sys.memory.read16(secs[i]));
+                if (cur < -1 || cur > max_sec[i]) {
+                    top[i] = -1;
+                    continue;
+                }
+                const auto sub = static_cast<std::int16_t>(sys.memory.read16(subs[i]));
+                if (sub >= 0 && sub < reload[i]) sys.memory.write16_at(0u, subs[i], static_cast<std::uint16_t>(reload[i]));
+                if (cur > top[i]) top[i] = cur;
+                if (top[i] >= 1 && cur < top[i]) {
+                    sys.memory.write16_at(0u, secs[i], static_cast<std::uint16_t>(top[i]));
+                    touched = true;
+                }
+                if (sub >= 0 && sub < reload[i]) touched = true;
+            }
+            if (touched && scene != last_scene)
+                std::printf("kofxi cheats: tiempo de seleccion detenido (escena 0x%04X)\n", static_cast<unsigned>(scene));
+            if (touched) last_scene = scene;
+        } else {
+            top[0] = top[1] = -1;
+        }
+    }
+}
+}  // namespace
+
 void apply_cheats_impl(dream::System& sys) {
     check_restart_request(sys, sys.spg.frames());
     poll_cheats_file(sys.spg.frames());
@@ -206,6 +251,7 @@ void apply_cheats_impl(dream::System& sys) {
     if (!cheats_active() && g_dbg_owned0 == 0u && g_dbg_owned1 == 0u && g_dbg_owned2 == 0u &&
         g_life_prev[0] == 0u && g_life_prev[1] == 0u && !g_damage1_armed)
         return;
+    apply_select_free(sys);
     const auto frame = sys.spg.frames();
     if (frame == g_cheat_frame) return;
     g_cheat_frame = frame;
@@ -463,7 +509,7 @@ bool cheats_active() noexcept {
     return g_cheats.health[0] || g_cheats.health[1] || g_cheats.super[0] ||
            g_cheats.super[1] || g_cheats.tag[0] || g_cheats.tag[1] || g_cheats.p2_ko ||
            g_cheats.p1_ko || g_cheats.unlock_bosses || g_cheats.judge != 0u ||
-           g_cheats.round_time != 0u || g_cheats.same_chars || g_cheats.time_stop || g_cheats.ldm_any || g_cheats.cpu_stop || g_cheats.stage != 0u || g_cheats.vs_limit != 0u ||
+           g_cheats.round_time != 0u || g_cheats.same_chars || g_cheats.time_stop || g_cheats.select_free || g_cheats.ldm_any || g_cheats.cpu_stop || g_cheats.stage != 0u || g_cheats.vs_limit != 0u ||
             g_cheats.damage1_multiplier > 1u ||
            g_cheats.dbg[0] != 0u || g_cheats.dbg[1] != 0u || g_cheats.dbg[2] != 0u;
 }

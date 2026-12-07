@@ -964,7 +964,8 @@ bool runahead_step(Ctx& c) {
     }
     if (RA.force_n) RA.want = RA.force_n;
     const bool ctx_ok = RA.want > 0 && !kofxi_net_on() && !B.on && !L.on && S.sys && !kofxi_versus_active() &&
-                        !kofxi_replay_playing();  // fase 11: la repeticion va sin run-ahead
+                        !kofxi_replay_playing() &&  // fase 11: la repeticion va sin run-ahead
+                        !kofxi_point_busy();        // punto de batalla: se rehace desde el estado nuevo
     if (!ctx_ok) {
         if (RA.running) std::fprintf(stderr, "kofxi run-ahead: apagado\n");
         RA.running = false;

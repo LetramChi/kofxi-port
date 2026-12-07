@@ -10,6 +10,8 @@
 // ADR for something that fits in a few hundred lines.
 #pragma once
 
+#include <array>
+
 #include <algorithm>
 #include <cstdint>
 #include <string>
@@ -158,6 +160,7 @@ struct SystemSettings {
     unsigned cheat_judge = 0;        // judgement fijo: 0 off, 1 gana P1 (+90), 2 empate (0), 3 gana P2 (-90)
     unsigned cheat_round_time = 0;   // tope del reloj de ronda en segundos; 0 = sin tope
     bool cheat_time_stop = false;    // reloj de ronda congelado (flag de debug Time Stop)
+    bool cheat_select_free = false;  // seleccion de personajes, lider y orden sin limite de tiempo
     bool cheat_ldm_any = false;      // LDM con cualquier personaje, no solo el líder (flag L CMD FREE)
     bool cheat_cpu_stop = false;     // la CPU no hace nada (flag de debug Seq Stop)
     // NETPLAY (fase 9.3): lo ultimo que se uso, para no escribirlo cada vez.
@@ -186,6 +189,29 @@ struct SystemSettings {
     // Medidor de cuadros (despues de la 9.11): arranque, activo, recuperacion y ventaja abajo, como el de
     // Street Fighter 6. Solo sin red y al ver una repeticion.
     bool frame_meter = false;
+    // Visor de cajas (TRAINING > HITBOXES): ataque, cuerpo, guardia, agarre y empuje sobre el juego. Solo sin
+    // red y al ver una repeticion.
+    bool hitboxes = false;
+    // Muneco de practica (TRAINING > DUMMY): lado (0 apagado, 1 P1, 2 P2, 3 ambos), guardia (0 no, 1 siempre,
+    // 2 despues del 1er golpe, 3 al azar), tipo de guardia (0 de pie, 1 agachado) y postura (0 de pie,
+    // 1 agachado, 2 saltando). Solo sin red; se maneja simulando el control de ese lado.
+    unsigned dummy_side = 0;
+    unsigned dummy_guard = 0;
+    unsigned dummy_guard_type = 0;
+    unsigned dummy_stance = 0;   // 0 de pie, 1 agachado, 2 salto, 3 salto adelante, 4 salto atras
+    bool dummy_swap = false;     // CONTROL SWAP: tu mando maneja a P2
+    // Grabacion (TRAINING > RECORDING): casilla 0..3, reproduccion (0 una vez, 1 repetir, 2 al azar,
+    // 3 al azar repitiendo), REVERSAL (0 no, 1 tras bloquear, 2 tras un golpe, 3 los dos) y atajo de seleccion.
+    unsigned rec_slot = 0;
+    unsigned rec_playback = 0;
+    unsigned rec_reversal = 0;   // 0 no, 1 tras bloquear, 2 tras un golpe, 3 al levantarse, 4 todo
+    bool rec_hotkey = true;
+    unsigned rec_type = 0;       // tipo de la proxima grabacion: 0 NORMAL, 1 REVERSAL (cuenta 3, 2, 1, GO)
+    unsigned rec_countdown = 3;  // segundos de cuenta (0..5)
+    int rec_offset = 0;          // ajuste fino del reversal en cuadros (-5..5)
+    unsigned rec_align = 0;      // REVERSAL: 0 AUTO (ancla = ultima pulsacion), 1 GO (como se grabo)
+    unsigned take_side = 0;      // TAKE OVER: lado que toma el jugador (0 P1, 1 P2)
+    unsigned take_other = 0;     // TAKE OVER: otro lado (0 sigue la repeticion, 1 muneco, 2 segundo mando)
     // 9.9.3: los tres personajes de cada equipo en los paneles laterales (solo con WINDOW 16:9).
     bool team_names = true;
     // PLAYERS (9.9.3): nombre y marcador son una sola seccion con tres estados: 0 apagado, 1 nombre,
@@ -216,7 +242,8 @@ class SystemMenu {
 public:
     enum class Action { None, Changed, Exit, Close, Launch, Reset, Controllers, ToggleFullscreen,
                         NetStart, NetCancel, NetLeave, NetDelay, BackToControllers, ReplayPlay, BoardTest, Update,
-                        OpenDownloadPage };
+                        OpenDownloadPage, JoinP2, RecRecord, RecPlay, RecClear,
+                        TakeOver, TakeRetry, TakeResume, ReplayStop };
     // Pagina REPLAYS (fase 11): una fila por repeticion, de 10 en 10.
     struct ReplayRow {
         std::string label, value, team1, team2;
@@ -294,11 +321,28 @@ public:
     // la ventana) y le dice al menu que paso mostrar. step -1: sin remapeo; 0..6: A, B, C, D, E,
     // START, COIN. done: texto del ultimo resultado ("A LP: KEY Z").
     void set_remap(int step, const std::string& last) { remap_step_ = step; remap_last_ = last; }
+    // Cuadros grabados en cada casilla, para TRAINING > RECORDING (los da el juego antes de abrir).
+    void set_rec_slots(const std::array<unsigned, 4>& frames) { rec_slots_ = frames; }
+    void set_rec_types(const std::array<bool, 4>& reversal) { rec_types_ = reversal; }
+    // 0 sin repeticion, 1 viendo una repeticion, 2 en TAKE OVER (TRAINING muestra las filas de TAKE OVER).
+    void set_replay_state(int st) { replay_state_ = st; }
     void set_remap_hold(float progress) noexcept { remap_hold_ = progress; }
     bool wants_discovery() const noexcept {
         return open_ && page_ == kNetplayPage && net_.state == 0 && !settings_.net_host && !settings_.net_watch;
     }
-    void close() { open_ = false; }
+    // Al cerrar recuerda la pagina y la fila: F2 vuelve a abrir ahi (despues de la 9.11). remember=false
+    // (reinicio del juego) vuelve a abrir en el inicio.
+    void close(bool remember = true) {
+        if (open_) {
+            resume_page_ = remember ? page_ : kHomePage;
+            resume_row_ = remember ? row_ : 0;
+            resume_net_ = net_.state;
+        } else if (!remember) {
+            resume_page_ = kHomePage;
+            resume_row_ = 0;
+        }
+        open_ = false;
+    }
     bool is_open() const noexcept { return open_; }
 
     const SystemSettings& settings() const noexcept { return settings_; }
@@ -315,7 +359,7 @@ public:
 
 private:
     enum Page : int { kHomePage, kSystemPage, kCheatsPage, kNetplayPage, kPadTestPage, kOverlayPage, kReplaysPage,
-                      kTrainingPage, kNetInfoPage };
+                      kTrainingPage, kNetInfoPage, kDummyPage, kRecordPage };
     static constexpr int kReplaysPerPage = 10;
     int replay_pages() const noexcept {
         return std::max(1, (static_cast<int>(replays_.size()) + kReplaysPerPage - 1) / kReplaysPerPage);
@@ -352,7 +396,7 @@ private:
         kCheatP1Tag,
         kCheatP2Tag,
         kCheatJudge,
-        kCheatRoundTime,
+        kCheatRoundTime, kCheatSelectTime,
         kCheatTimeStop,
         kCheatLdmAny,
         kCheatCpuStop,
@@ -384,7 +428,20 @@ private:
         kReplayOverlayRow,
         kReplay0, kReplay1, kReplay2, kReplay3, kReplay4, kReplay5, kReplay6, kReplay7, kReplay8, kReplay9,
         kInfoRow,      // ON-SCREEN INFO en el inicio (despues de la 9.11; antes INFO PANELS dentro de SYSTEM)
-        kTrainingRow   // TRAINING en el inicio
+        kTrainingRow,  // TRAINING en el inicio
+        kTrainHitboxRow,  // TRAINING > HITBOXES (visor de cajas)
+        kTrainDummyRow,   // TRAINING > DUMMY
+        kTrainGuardRow,   // TRAINING > GUARD
+        kTrainGuardTypeRow,  // TRAINING > GUARD TYPE
+        kTrainStanceRow,  // TRAINING > STANCE
+        kTrainJoinRow,    // TRAINING > JOIN P2 (une al jugador 2)
+        kTrainSwapRow,    // TRAINING > CONTROL (NORMAL / SWAP)
+        kTrainDummyPageRow,  // TRAINING > DUMMY >
+        kTrainRecPageRow,    // TRAINING > RECORDING >
+        kTrainReversalRow,   // DUMMY > REVERSAL
+        kRecSlotRow, kRecPlaybackRow, kRecRecordRow, kRecPlayRow, kRecClearRow, kRecHotkeyRow,
+        kRecTypeRow, kRecCountdownRow, kTrainRevTimingRow, kRecAlignRow,
+        kTakeSideRow, kTakeOtherRow, kTakeRetryRow, kTakeResumeRow, kTakeStopRow
     };
     std::vector<ReplayRow> replays_;
     int replay_page_ = 0;
@@ -410,6 +467,10 @@ private:
     SystemSettings settings_{};
     Page page_ = kHomePage;
     bool open_ = false;
+    int resume_page_ = 0, resume_row_ = 0, resume_net_ = 0;  // donde reabrir (ver close)
+    std::array<unsigned, 4> rec_slots_{};
+    std::array<bool, 4> rec_types_{};
+    int replay_state_ = 0;  // cuadros grabados por casilla (TRAINING > RECORDING)
     bool dirty_ = false;
     bool launcher_ = false;
     bool fullscreen_ = false;

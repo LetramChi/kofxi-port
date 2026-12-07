@@ -34,6 +34,8 @@ constexpr Entry kEntries[] = {
     {PadControl::Coin, "coin", "COIN"},
     {PadControl::Service, "service", "SERVICE"},
     {PadControl::Test, "test", "TEST"},
+    {PadControl::TrainRec, "train_rec", "TRAINING REC/PLAY"},
+    {PadControl::TrainPoint, "train_point", "TRAINING POINT"},
 };
 static_assert(sizeof kEntries / sizeof kEntries[0] == kPadControlCount,
               "every PadControl needs a file key and a label");
@@ -155,6 +157,9 @@ Bindings Bindings::defaults() {
     // KOF XI (9.9.1): TEST y SERVICE de la placa quedan sin asignar de fabrica (un toque sin querer
     // en plena pelea abria el menu de la placa y reiniciaba el juego). Se asignan en Controllers, y
     // F2 > System > BOARD TEST entra sin tecla.
+    // Despues de la 9.11: acciones de TRAINING, fuera de los botones del juego (F5/F6, R3/L3).
+    k.keyboard[PadControl::TrainRec] = key("F5");
+    k.keyboard[PadControl::TrainPoint] = key("F6");
     k.keyboard[PadControl::X] = key("Z");
     k.keyboard[PadControl::Y] = key("X");
     k.keyboard[PadControl::Start] = key("Return");
@@ -184,6 +189,8 @@ Bindings Bindings::defaults() {
     k.gamepad[PadControl::Service] = btn("leftstick");
     k.gamepad[PadControl::Test] = btn("rightstick");
 #endif
+    k.gamepad[PadControl::TrainRec] = btn("rightstick");
+    k.gamepad[PadControl::TrainPoint] = btn("leftstick");
     k.gamepad[PadControl::X] = btn("a");
     k.gamepad[PadControl::Y] = btn("b");
     k.gamepad[PadControl::Start] = btn("start");

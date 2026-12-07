@@ -40,6 +40,10 @@ struct KofxiReplayStatus {
     // Mensaje para mostrar unos segundos (error al empezar, grabacion descartada...), con su numero.
     std::string message;
     std::uint32_t message_id = 0;
+    // TAKE OVER (despues de la 9.11): el jugador maneja un lado desde un punto de la repeticion.
+    bool takeover = false;
+    unsigned takeover_side = 0;   // 0 = P1, 1 = P2
+    unsigned takeover_other = 0;  // otro lado: 0 sigue la repeticion, 1 muneco, 2 segundo mando
     // Verificacion (--verificar-replays): cuantas hay, cual va y cuantas se separaron.
     std::uint32_t verify_total = 0, verify_index = 0, verify_bad = 0;
 };
@@ -92,6 +96,28 @@ void kofxi_replay_change_speed(int delta);
 void kofxi_replay_skip_round();
 
 bool kofxi_replay_playing();
+
+// TAKE OVER (despues de la 9.11): desde una repeticion local o de red (no en vivo), el jugador toma un lado.
+// Se guarda el estado en ese cuadro (punto de batalla): RETRY vuelve a el sin salir, RESUME lo carga y la
+// repeticion sigue desde ahi. other: 0 el otro lado sigue la repeticion, 1 muneco, 2 segundo mando.
+bool kofxi_replay_takeover(unsigned side, unsigned other);
+void kofxi_replay_takeover_retry();
+void kofxi_replay_takeover_resume();
+bool kofxi_replay_in_takeover();
+unsigned kofxi_replay_takeover_side();
+unsigned kofxi_replay_takeover_other();
+
+// Punto de batalla en una pelea propia sin red (TRAINING): guardar o volver. Se cumple en el proximo punto
+// de cuadro; volver descarta la repeticion que se estaba grabando. Mientras hay un pedido o se acaba de
+// volver, el run-ahead se apaga un momento (kofxi_point_busy).
+enum class KofxiPoint { Save, Load };
+void kofxi_point_request(KofxiPoint what);
+bool kofxi_point_has();
+bool kofxi_point_busy();
+// Ultimo resultado para mostrar: 0 nada, 1 guardado, 2 cargado, 3 no hay punto; con su numero.
+unsigned kofxi_point_event(std::uint32_t& id);
+// Se llama despues de cargar un estado (punto o TAKE OVER), para que el muneco olvide lo que seguia.
+void kofxi_replay_set_load_hook(void (*hook)());
 // En el vblank: true mientras este en pausa (sin un paso pendiente).
 bool kofxi_replay_hold_vblank();
 // 0 = sin freno (saltando al round siguiente), si no x1, x2 o x4.

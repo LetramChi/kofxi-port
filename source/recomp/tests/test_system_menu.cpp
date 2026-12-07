@@ -22,6 +22,63 @@ TEST_CASE("the home menu offers Resume, System, Controllers, On-screen info, Tra
     CHECK(menu.activate() == SystemMenu::Action::None);  // TRAINING: primero FRAME METER
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK(menu.settings().frame_meter);
+    menu.move(1);  // HITBOXES
+    CHECK_FALSE(menu.settings().hitboxes);
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.settings().hitboxes);
+    menu.move(1);  // JOIN P2: une al jugador 2
+    CHECK(menu.activate() == SystemMenu::Action::JoinP2);
+    menu.move(1);  // CONTROL: NORMAL -> SWAP
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.settings().dummy_swap);
+    menu.move(1);  // DUMMY >: pagina del muneco
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    CHECK(menu.activate() == SystemMenu::Action::Changed);  // DUMMY: OFF -> P1 -> P2
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.settings().dummy_side == 2u);
+    CHECK(menu.adjust(-1) == SystemMenu::Action::Changed);
+    CHECK(menu.settings().dummy_side == 1u);
+    menu.move(1);  // GUARD: NO -> ALWAYS -> AFTER 1ST HIT
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.settings().dummy_guard == 2u);
+    menu.move(1);  // GUARD TYPE: STAND -> CROUCH
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.settings().dummy_guard_type == 1u);
+    menu.move(1);  // STANCE: STAND -> JUMP BACK (hacia la izquierda da la vuelta)
+    CHECK(menu.adjust(-1) == SystemMenu::Action::Changed);
+    CHECK(menu.settings().dummy_stance == 4u);
+    menu.move(1);  // REVERSAL: OFF -> AFTER BLOCK
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.settings().rec_reversal == 1u);
+    menu.move(1);  // REV TIMING: 0 -> -1
+    CHECK(menu.adjust(-1) == SystemMenu::Action::Changed);
+    CHECK(menu.settings().rec_offset == -1);
+    CHECK(menu.back() == SystemMenu::Action::None);  // vuelve a TRAINING, en DUMMY
+    menu.move(1);  // RECORDING >
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    CHECK(menu.activate() == SystemMenu::Action::Changed);  // SLOT 1 -> 2
+    CHECK(menu.settings().rec_slot == 1u);
+    menu.move(1);  // REC TYPE: NORMAL -> REVERSAL
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.settings().rec_type == 1u);
+    menu.move(1);  // COUNTDOWN: 3 -> 4
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.settings().rec_countdown == 4u);
+    menu.move(1);  // ALIGN: AUTO -> GO
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.settings().rec_align == 1u);
+    menu.move(1);  // PLAYBACK: ONCE -> REPEAT
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.settings().rec_playback == 1u);
+    menu.move(1);
+    CHECK(menu.activate() == SystemMenu::Action::RecRecord);
+    menu.move(1);
+    CHECK(menu.activate() == SystemMenu::Action::RecPlay);
+    menu.move(1);  // CLEAR SLOT pide confirmar
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    CHECK(menu.activate() == SystemMenu::Action::RecClear);
+    CHECK(menu.back() == SystemMenu::Action::None);  // vuelve a TRAINING, en RECORDING
     menu.move(2);  // CPU STOP, P1 LIFE
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK(menu.settings().cheat_health[0]);
@@ -531,4 +588,50 @@ TEST_CASE("system menu: P2 NAME (offline) is edited in ON-SCREEN INFO with the p
     CHECK(menu.settings().net_name == "PABLO");
     std::vector<std::uint32_t> px(640 * 480);
     menu.draw(px.data(), 640, 640, 480);
+}
+
+TEST_CASE("F2 reopens the menu on the page and row where it was closed") {
+    using namespace dream::render;
+    SystemMenu menu;
+    menu.open(SystemSettings{});
+    menu.move(4);                                       // TRAINING
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    menu.move(2);                                       // JOIN P2
+    menu.close();
+    menu.open(menu.settings());
+    CHECK(menu.activate() == SystemMenu::Action::JoinP2);  // sigue en TRAINING, en la misma fila
+    menu.move(3);                                       // RECORDING >
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    menu.move(5);                                       // RECORD
+    menu.close();
+    menu.open(menu.settings());
+    CHECK(menu.activate() == SystemMenu::Action::RecRecord);  // reabre dentro de RECORDING
+    menu.close(false);                                  // reinicio: vuelve al inicio
+    menu.open(menu.settings());
+    CHECK(menu.activate() == SystemMenu::Action::Close);   // RESUME GAME
+}
+
+TEST_CASE("TRAINING shows TAKE OVER rows while a replay plays") {
+    using namespace dream::render;
+    SystemMenu menu;
+    menu.set_replay_state(1);
+    menu.open(SystemSettings{});
+    menu.move(4);  // TRAINING
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);  // TAKE OVER: P1 -> P2
+    CHECK(menu.settings().take_side == 1u);
+    CHECK(menu.activate() == SystemMenu::Action::TakeOver);
+    menu.move(1);
+    CHECK(menu.activate() == SystemMenu::Action::Changed);  // OTHER SIDE: REPLAY -> DUMMY
+    CHECK(menu.settings().take_other == 1u);
+    menu.close(false);
+    menu.set_replay_state(2);
+    menu.open(menu.settings());
+    menu.move(4);
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    CHECK(menu.activate() == SystemMenu::Action::TakeRetry);
+    menu.move(1);
+    CHECK(menu.activate() == SystemMenu::Action::TakeResume);
+    menu.move(1);
+    CHECK(menu.activate() == SystemMenu::Action::ReplayStop);
 }

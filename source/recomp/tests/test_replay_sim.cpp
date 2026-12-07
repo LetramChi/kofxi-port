@@ -216,6 +216,48 @@ int main() {
     std::filesystem::create_directories("verif");
     std::filesystem::copy_file(list[0].path, "verif/a_buena.kxr");
     std::filesystem::copy_file("replays/alterada.kxr", "verif/b_alterada.kxr");
+    // Despues de la 9.11: TAKE OVER y punto de batalla.
+    int r5 = 0;
+    {
+        kofxi_replay_play(list[0].path, err);
+        for (int i = 0; i < 200 && kofxi_replay_playing(); ++i) frame(0x1234, 0x4321);
+        kofxi_replay_takeover(0, 0);  // P1, el otro lado sigue la repeticion
+        frame(0x1234, 0x4321);
+        const bool in_tk = kofxi_replay_in_takeover();
+        const unsigned x_point = rd(S.memory.r.data(), 0x100000, 4);
+        for (int i = 0; i < 50; ++i) frame(0xAAAA, 0x0000);  // P2 deberia seguir lo grabado, no 0x0000
+        const auto st = kofxi_replay_status();
+        const bool p2_replay = !st.history[1].empty() && st.history[1].front().first != 0xFFFF;
+        const unsigned x_diverged = rd(S.memory.r.data(), 0x100000, 4);
+        kofxi_replay_takeover_retry();
+        frame(0xAAAA, 0x0000);
+        const unsigned x_retry = rd(S.memory.r.data(), 0x100000, 4);
+        kofxi_replay_takeover_resume();
+        int n2 = 0;
+        while (kofxi_replay_playing() && n2 < 3000) { frame(0x1234, 0x4321); ++n2; }
+        const bool resumed_ok = !kofxi_replay_status().desync;
+        // tras RETRY el estado es el del punto mas un cuadro jugado con otros botones: distinto de seguir divergiendo
+        const bool ok = in_tk && p2_replay && x_diverged != x_point && x_retry != x_diverged && resumed_ok &&
+                        !kofxi_replay_in_takeover();
+        std::printf("take over: activo=%d p2 sigue la repeticion=%d volver=%d seguir sin separarse=%d -> %s\n", in_tk, p2_replay,
+                    x_retry != x_diverged, resumed_ok, ok ? "ok" : "MAL");
+        r5 |= ok ? 0 : 1;
+        // punto de batalla en una pelea propia
+        set_scene(0x0303);
+        frame(0xFFFF, 0xFFFF);
+        kofxi_point_request(KofxiPoint::Save);
+        const unsigned x_saved = rd(S.memory.r.data(), 0x100000, 4);  // se guarda al empezar el cuadro
+        frame(0xFFFF, 0xFFFF);
+        for (int i = 0; i < 30; ++i) frame(0x0F0F, 0xF0F0);
+        kofxi_point_request(KofxiPoint::Load);
+        for (;;) { try { kofxi_replay_frame_point(S); break; } catch (Resume&) { continue; } }
+        const unsigned x_loaded = rd(S.memory.r.data(), 0x100000, 4);
+        std::uint32_t id = 0;
+        const unsigned ev = kofxi_point_event(id);
+        const bool okp = kofxi_point_has() && x_loaded == x_saved && ev == 2 && kofxi_point_busy();
+        std::printf("punto de batalla: guardado=%d vuelve=%d -> %s\n", kofxi_point_has(), x_loaded == x_saved, okp ? "ok" : "MAL");
+        r5 |= okp ? 0 : 1;
+    }
     const int r1 = reached_end_state && x_after == x_expected && desync ? 0 : 1;
     const int r2 = net_test(false);
     const int r3 = net_test(true);
@@ -231,7 +273,7 @@ int main() {
     const int r4 = code == 1 && good_ok && bad_ok ? 0 : 1;
     // controles
     kofxi_replay_change_speed(1); kofxi_replay_change_speed(1); kofxi_replay_change_speed(1);
-    std::printf("resultado: sin red %s, en red %s, inicio corregido descartado %s, verificacion %s\n", r1 ? "FALLA" : "ok",
-                r2 ? "FALLA" : "ok", r3 ? "FALLA" : "ok", r4 ? "FALLA" : "ok");
-    return r1 | r2 | r3 | r4;
+    std::printf("resultado: sin red %s, en red %s, inicio corregido descartado %s, verificacion %s, take over %s\n",
+                r1 ? "FALLA" : "ok", r2 ? "FALLA" : "ok", r3 ? "FALLA" : "ok", r4 ? "FALLA" : "ok", r5 ? "FALLA" : "ok");
+    return r1 | r2 | r3 | r4 | r5;
 }

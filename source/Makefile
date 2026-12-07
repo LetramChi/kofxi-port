@@ -555,6 +555,8 @@ framedata-test:
 	mkdir -p build/framedata
 	c++ -std=c++20 -O1 -Irecomp/devices recomp/tests/test_framedata.cpp recomp/devices/kofxi_framedata.cpp -o build/framedata/test
 	cd build/framedata && ./test
+	c++ -std=c++20 -O1 -Irecomp/devices recomp/tests/test_dummy.cpp recomp/devices/kofxi_dummy.cpp recomp/devices/kofxi_dummy_rec.cpp recomp/devices/kofxi_framedata.cpp -o build/framedata/dummy
+	cd build/framedata && ./dummy
 .PHONY: framedata-test
 
 # Actualizacion automatica (9.9.1): JSON de GitHub e instalacion desde un zip con la forma del kit.

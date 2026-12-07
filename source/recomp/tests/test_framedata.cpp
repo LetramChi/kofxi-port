@@ -183,9 +183,30 @@ int main() {
         if (e.path().filename().string().rfind("actores-", 0) == 0) {
             const auto size = std::filesystem::file_size(e.path());
             // 1 + 25 + 15 + 20 + 30 + 1 + 40 + 1 + 45 cuadros de pelea = 61 registros de 4092 bytes y la cabecera
-            expect(size == 12 + 178u * 4092u, "volcado binario: un registro por cuadro de pelea");
+            expect(size == 12 + 178u * (4092u + 0x254u), "volcado binario: un registro por cuadro de pelea");
         }
     std::filesystem::remove_all(dir);
+    // Visor de cajas: Kyo parado (valores reales del volcado): cuerpo en la caja 3, centro (-4, 44), medio
+    // tamano 20 x 44; con el personaje en x 1240, y 672 y la camara en (900, 224) queda en x 292..372,
+    // y 272..448 (los pies en el suelo, y 448 de 480). Mirando a la izquierda, el centro se refleja (x 308..388).
+    {
+        FdActor k[2];
+        k[0].valid = true; k[0].x = 1240; k[0].y = 672; k[0].facing = 2; k[0].mask = 1u << 3;
+        k[0].box_x[3] = -4; k[0].box_y[3] = 44; k[0].box_w[3] = 20; k[0].box_h[3] = 44; k[0].box_cat[3] = 1;
+        k[0].box_x[0] = 64; k[0].box_y[0] = 68; k[0].box_w[0] = 32; k[0].box_h[0] = 12; k[0].box_cat[0] = 8;  // apagada
+        k[0].box_x[6] = 0; k[0].box_y[6] = 40; k[0].box_w[6] = 17; k[0].box_h[6] = 40;                      // empuje
+        k[1] = k[0];
+        k[1].facing = 0;
+        k[1].mask = (1u << 3) | 1u;  // con la caja de ataque viva
+        const FdBoxView v = kofxi_fd_boxes(k, 900, 224);
+        const FdBox& b = v.box[0][0];
+        expect(v.count[0] == 2 && b.kind == FdBoxKind::Hurt && b.x0 == 292 && b.x1 == 372 && b.y0 == 272 && b.y1 == 448,
+               "cajas: cuerpo de Kyo en pantalla");
+        expect(v.box[0][1].kind == FdBoxKind::Push && v.box[0][1].y1 == 448, "cajas: empuje desde el suelo");
+        expect(v.count[1] == 3 && v.box[1][0].kind == FdBoxKind::Attack && v.box[1][0].x1 == 340 - 128 + 64 &&
+               v.box[1][1].x0 == 308 && v.box[1][1].x1 == 388, "cajas: mirando a la izquierda se reflejan");
+        expect(v.pivot[0] && v.pivot_x[0] == 340 && v.pivot_y[0] == 448, "cajas: origen del personaje");
+    }
     // Medidor en pantalla.
     {
         FdMeter m;
