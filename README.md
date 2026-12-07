@@ -5,9 +5,9 @@ Native port of The King of Fighters XI (Atomiswave), recompiled with DreamRecomp
 | Platform | Status |
 |---|---|
 | Windows x64 | Available |
-| macOS | In development |
+| macOS (Apple Silicon, macOS 26 or later) | Beta |
 
-**Download:** the ready-to-play ZIP of each version is on the [Releases](https://github.com/LetramChi/kofxi-port/releases/latest) page. Unzip it, then follow **Preparation** below with your own `kofxi.zip`. To update an existing installation, replacing **kofxi_boot.exe** is enough.
+**Download:** the ready-to-play ZIP of each version is on the [Releases](https://github.com/LetramChi/kofxi-port/releases/latest) page. Unzip it, then follow **Preparation** below with your own `kofxi.zip`. To update an existing installation, replacing **kofxi_boot.exe** is enough. Those steps are for Windows; on a Mac see **macOS and Linux** below.
 
 On Windows, open **kofxi_boot.exe** in the root of the game folder, next to **SDL3.dll**, **libc++.dll**, and **libunwind.dll**. The game uses Vulkan and boots into the original arcade flow. Player 2 can join by inserting a coin and pressing Start.
 
@@ -159,7 +159,19 @@ To bring your Flycast unlocks, put **kofxi.zip.nvmem** and **kofxi.zip.nvmem2** 
 
 ## macOS and Linux
 
-On macOS and Linux you build the game yourself from this repository: the build translates the program from your own ROM, so there is no ready-made download. The Windows files at the top of the repository are not used there.
+### Ready-to-play ZIP for Mac
+
+For Macs with Apple Silicon and macOS 26 or later, without installing anything else:
+
+1. Download `KOFXI_<version>_macOS_arm64.zip` from the release and unzip it.
+2. Copy your **kofxi.zip** into **roms** (or choose it when asked).
+3. Double-click **KOF_XI.command**.
+
+The app is not signed with an Apple developer account, so the first time macOS blocks it: open **System Settings → Privacy & Security**, choose **Open Anyway** and open **KOF_XI.command** again. To update, download the new ZIP and copy your **roms**, **data**, **config**, **saves** and **replays** folders into it.
+
+### Building from the source
+
+On Linux, and on Macs the ZIP does not cover, you build the game yourself from this repository: the build translates the program from your own ROM. The Windows files at the top of the repository are not used there.
 
 1. Download the repository (green **Code** button → **Download ZIP**, or `git clone`) for the same version as the other players: the **v9.x** tag of the release.
 2. Copy your **kofxi.zip** into **roms**.
@@ -175,6 +187,8 @@ On macOS and Linux you build the game yourself from this repository: the build t
 **Requirements.** macOS: Xcode command line tools (`xcode-select --install`) and [Homebrew](https://brew.sh); the scripts offer to install the missing packages (`cmake ninja sdl3 vulkan-headers vulkan-loader molten-vk shaderc python`). Linux: a C++20 compiler (clang preferred), CMake 3.24+, Ninja, Python 3.11+, SDL3, the Vulkan loader and headers, `glslc` and libcurl; the script prints the install command for Ubuntu/Debian, Arch and Fedora.
 
 On a Mac keyboard the function keys may need **Fn** (for example **Fn + F2**), and macOS uses F11 for the desktop: use **Option + Enter** for fullscreen. **UPDATE GAME** is not available on macOS and Linux: download the new version and run `./compilar.sh` again (your `data`, `config`, `saves` and `replays` stay).
+
+**Making the Mac ZIP (for releases).** On a Mac with Apple Silicon that has already prepared its data, check out the release tag and run `source/scripts/empaquetar-mac.sh`. It builds a clean copy of the current commit and leaves the ZIP and `SHA256_macOS.txt` in **dist**; attach both to the release. Keep the Windows `SHA256.txt` unchanged: the Windows updater reads its first hash. The ZIP has no ROM or game data, but `kofxi_boot` contains the translated game code, as any build does.
 
 ### Netplay between Windows, macOS and Linux
 
