@@ -35,8 +35,11 @@ LOADER="$(brew --prefix vulkan-loader)"
 MVK="$(brew --prefix molten-vk)"
 cp "$SDL/lib/libSDL3.0.dylib" "$LOADER/lib/libvulkan.1.dylib" "$MVK/lib/libMoltenVK.dylib" "$KIT/lib/"
 chmod u+w "$KIT/lib/"*.dylib
-printf '%s\n' '{ "file_format_version": "1.0.0", "ICD": { "library_path": "./libMoltenVK.dylib",' \
-    '  "api_version": "1.4.0", "is_portability_driver": true } }' > "$KIT/lib/MoltenVK_icd.json"
+# El cargador de Vulkan busca aqui, junto al ejecutable, que driver usar: asi kofxi_boot tambien arranca
+# si se abre sin el lanzador.
+mkdir -p "$KIT/vulkan/icd.d"
+printf '%s\n' '{ "file_format_version": "1.0.0", "ICD": { "library_path": "../../lib/libMoltenVK.dylib",' \
+    '  "api_version": "1.4.0", "is_portability_driver": true } }' > "$KIT/vulkan/icd.d/MoltenVK_icd.json"
 
 # Las librerias se buscan junto al juego, no en Homebrew.
 for lib in libSDL3.0.dylib libvulkan.1.dylib libMoltenVK.dylib; do
@@ -68,7 +71,7 @@ cat > "$KIT/KOF_XI.command" <<'LANZADOR'
 cd "$(dirname "$0")" || exit 1
 xattr -dr com.apple.quarantine . 2>/dev/null
 export SDL_VULKAN_LIBRARY="$PWD/lib/libvulkan.1.dylib"
-export VK_DRIVER_FILES="$PWD/lib/MoltenVK_icd.json"
+export VK_DRIVER_FILES="$PWD/vulkan/icd.d/MoltenVK_icd.json"
 export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
 fail() { echo "$1"; [ -t 0 ] && read -r -p "Pulsa Enter para cerrar."; exit 1; }
 if [ ! -f data/prepared.flag ]; then
