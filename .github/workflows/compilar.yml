@@ -42,6 +42,36 @@ jobs:
       - name: Pruebas del menu F2, la ventana, la actualizacion, las repeticiones, los espectadores y el medidor de cuadros
         run: make system-menu-test update-test replay-sim-test spectate-test framedata-test
 
+  macos:
+    name: macOS · compilar y probar
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - uses: actions/checkout@v4
+      - name: Herramientas
+        run: brew install ninja sdl3 vulkan-headers vulkan-loader molten-vk shaderc
+      # Sin datos del juego: se compila todo menos el codigo traducido. El zip para el release no se
+      # puede armar aqui (necesita la ROM): source/scripts/empaquetar-mac.sh en un Mac.
+      - name: Configurar
+        run: >
+          cmake -S recomp -B build/mac -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DDREAM_RENDERER=ON -DDREAM_DEV_INTERPRETER=ON -DDREAM_WERROR=OFF
+          -DCMAKE_PREFIX_PATH="$(brew --prefix)"
+      - name: Compilar
+        run: cmake --build build/mac
+      - name: Pruebas del motor y del juego
+        working-directory: source/build/mac
+        # Las mismas exclusiones que en Linux, mas kofxi.texture_cache: falla con MoltenVK ("Metal does not
+        # support disabling primitive restart"). Pendiente de revisar.
+        run: ctest --output-on-failure --timeout 300 -E "render.unit|translator.programs|dcdisc.pytest|kofxi.texture_cache"
+      - name: Pruebas del menu F2, la ventana, la actualizacion, las repeticiones, los espectadores y el medidor de cuadros
+        run: make system-menu-test update-test replay-sim-test spectate-test framedata-test
+      - name: Revisar el script del paquete
+        run: bash -n scripts/empaquetar-mac.sh
+
   windows:
     name: Windows · compilar (LLVM-MinGW)
     runs-on: ubuntu-24.04
