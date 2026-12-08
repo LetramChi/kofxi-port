@@ -798,7 +798,7 @@ if(DREAM_DEV_INTERPRETER AND TARGET kofxi_boot)
   endif()
 endif()
 # Version del juego (fase 10.5): portada del menu F2, aviso de version nueva y propiedades del EXE.
-set(KOFXI_VERSION "9.12" CACHE STRING "Version de KOF XI que muestra el juego")
+set(KOFXI_VERSION "9.12.1" CACHE STRING "Version de KOF XI que muestra el juego")
 # Version de compatibilidad en red (version + huella de las fuentes); se recalcula en cada compilacion.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_custom_target(kofxi_compat_id

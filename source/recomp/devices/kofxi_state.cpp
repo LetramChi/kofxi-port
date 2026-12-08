@@ -37,6 +37,13 @@
 #include <utility>
 #include <vector>
 
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#include <mach-o/loader.h>
+#elif !defined(_WIN32)
+#include <link.h>
+#endif
+
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -678,6 +685,37 @@ void build_ptr_map(dream::System& sys) {
             at = static_cast<const std::uint8_t*>(mbi.BaseAddress) + mbi.RegionSize;
         add(base, static_cast<std::size_t>(at - base));
     }
+#elif defined(__APPLE__)
+    // Lo mismo en macOS: los segmentos del ejecutable (imagen 0), con el desplazamiento de ASLR de
+    // este proceso. Sin esto, cargar el estado de otra ejecucion restauraba direcciones viejas y el
+    // juego caia en el cuadro 0.
+    {
+        const auto* header = reinterpret_cast<const mach_header_64*>(_dyld_get_image_header(0));
+        const auto slide = static_cast<std::uintptr_t>(_dyld_get_image_vmaddr_slide(0));
+        const auto* command = reinterpret_cast<const load_command*>(header + 1);
+        for (std::uint32_t i = 0; i < header->ncmds; ++i) {
+            if (command->cmd == LC_SEGMENT_64) {
+                const auto* seg = reinterpret_cast<const segment_command_64*>(command);
+                if (std::strcmp(seg->segname, SEG_PAGEZERO) != 0)
+                    add(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(seg->vmaddr) + slide),
+                        static_cast<std::size_t>(seg->vmsize));
+            }
+            command = reinterpret_cast<const load_command*>(reinterpret_cast<const char*>(command) + command->cmdsize);
+        }
+    }
+#else
+    // Linux (9.12.1): los segmentos cargados del ejecutable, el primer objeto de dl_iterate_phdr.
+    dl_iterate_phdr(
+        [](dl_phdr_info* info, std::size_t, void* data) -> int {
+            auto& out = *static_cast<std::vector<std::pair<std::uintptr_t, std::uintptr_t>>*>(data);
+            for (int i = 0; i < info->dlpi_phnum; ++i) {
+                const auto& ph = info->dlpi_phdr[i];
+                if (ph.p_type == PT_LOAD && ph.p_memsz)
+                    out.emplace_back(info->dlpi_addr + ph.p_vaddr, info->dlpi_addr + ph.p_vaddr + ph.p_memsz);
+            }
+            return 1;  // solo el programa principal
+        },
+        &g_ptr.ranges);
 #endif
     using M = dream::mem::DcMemory;
     add(&sys, sizeof sys);
