@@ -37,6 +37,11 @@
 #include <utility>
 #include <vector>
 
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#include <mach-o/loader.h>
+#endif
+
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -677,6 +682,24 @@ void build_ptr_map(dream::System& sys) {
         while (VirtualQuery(at, &mbi, sizeof mbi) && mbi.AllocationBase == base && mbi.RegionSize)
             at = static_cast<const std::uint8_t*>(mbi.BaseAddress) + mbi.RegionSize;
         add(base, static_cast<std::size_t>(at - base));
+    }
+#elif defined(__APPLE__)
+    // Lo mismo en macOS: los segmentos del ejecutable (imagen 0), con el desplazamiento de ASLR de
+    // este proceso. Sin esto, cargar el estado de otra ejecucion restauraba direcciones viejas y el
+    // juego caia en el cuadro 0.
+    {
+        const auto* header = reinterpret_cast<const mach_header_64*>(_dyld_get_image_header(0));
+        const auto slide = static_cast<std::uintptr_t>(_dyld_get_image_vmaddr_slide(0));
+        const auto* command = reinterpret_cast<const load_command*>(header + 1);
+        for (std::uint32_t i = 0; i < header->ncmds; ++i) {
+            if (command->cmd == LC_SEGMENT_64) {
+                const auto* seg = reinterpret_cast<const segment_command_64*>(command);
+                if (std::strcmp(seg->segname, SEG_PAGEZERO) != 0)
+                    add(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(seg->vmaddr) + slide),
+                        static_cast<std::size_t>(seg->vmsize));
+            }
+            command = reinterpret_cast<const load_command*>(reinterpret_cast<const char*>(command) + command->cmdsize);
+        }
     }
 #endif
     using M = dream::mem::DcMemory;
