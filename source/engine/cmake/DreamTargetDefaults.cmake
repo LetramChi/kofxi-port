@@ -6,6 +6,11 @@
 #     FPSCR.RM = round-toward-zero and switches modes at run time, so a folded 1.0f/3.0f (found by
 #     the differential harness, docs/differential-harness.md) is wrong in the last bit. Hence
 #     -frounding-math and /fp:strict, which make the compiler assume a dynamic rounding mode;
+#   - no errno for math functions (-fno-math-errno, 0.9.14): with errno, LLVM-MinGW turned every sqrt into a
+#     call to the UCRT's sqrtf, which ignores the denormals-are-zero mode the guest sets with FPSCR.DN: the
+#     square root of a negative denormal gave NaN on Windows and -0 on Linux, macOS and the SH-4. Without
+#     errno the compiler emits the CPU's own sqrt instruction, which honours the mode on every host
+#     (found by the determinism probe, recomp/tests/determinism_probe.cpp);
 #   - warnings on, and as errors by default, so portability problems surface on the first platform
 #     that sees them rather than the third.
 function(dream_target_defaults tgt)
@@ -20,7 +25,7 @@ function(dream_target_defaults tgt)
   else()
     target_compile_options(${tgt} PRIVATE
       -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion
-      -ffp-contract=off -frounding-math
+      -ffp-contract=off -frounding-math -fno-math-errno
       $<$<BOOL:${DREAM_WERROR}>:-Werror>)
   endif()
   if(DREAM_DEV_INTERPRETER)
