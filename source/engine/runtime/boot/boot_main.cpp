@@ -10,6 +10,7 @@
 #include <functional>
 #include <algorithm>
 #include <chrono>
+#include <thread>
 #include <csignal>
 #include <cstdio>
 #include <exception>
@@ -338,6 +339,23 @@ void kofxi_print_thread_stack(HANDLE thread, CONTEXT ctx) {
         }
     }
 }
+// 0.9.14 (issue #5): tope para el cierre. Con la GPU detenida (un cuadro no termino en un segundo) no se
+// espera nada; si no, hay 4 s para liberar todo. Pasado eso, se termina el proceso.
+void kofxi_force_exit(int rc, const char* why) {
+    std::fprintf(stderr, "salida: %s; cierre forzado para no dejar el juego colgado\n", why);
+    std::fflush(stderr);
+    std::fflush(stdout);
+    ::TerminateProcess(::GetCurrentProcess(), static_cast<UINT>(rc));
+}
+void kofxi_arm_exit_watchdog(int rc) {
+#ifdef DREAM_WITH_RENDERER
+    if (dream::render::vk::gpu_stalled()) kofxi_force_exit(rc, "la GPU no respondia");
+#endif
+    std::thread([rc] {
+        std::this_thread::sleep_for(std::chrono::seconds(4));
+        kofxi_force_exit(rc, "liberar la ventana y la GPU tardo mas de 4 s");
+    }).detach();
+}
 void kofxi_start_hang_watchdog() {
     static bool started = false;
     if (started) return;
@@ -373,6 +391,24 @@ void kofxi_start_hang_watchdog() {
             }
             std::fflush(stderr);
         }
+    }).detach();
+}
+// (fin de la parte solo de Windows)
+#else
+// Mac y Linux: el mismo tope para el cierre (issue #5), con _exit en vez de TerminateProcess.
+void kofxi_force_exit(int rc, const char* why) {
+    std::fprintf(stderr, "salida: %s; cierre forzado para no dejar el juego colgado\n", why);
+    std::fflush(stderr);
+    std::fflush(stdout);
+    std::_Exit(rc);
+}
+void kofxi_arm_exit_watchdog(int rc) {
+#ifdef DREAM_WITH_RENDERER
+    if (dream::render::vk::gpu_stalled()) kofxi_force_exit(rc, "la GPU no respondia");
+#endif
+    std::thread([rc] {
+        std::this_thread::sleep_for(std::chrono::seconds(4));
+        kofxi_force_exit(rc, "liberar la ventana y la GPU tardo mas de 4 s");
     }).detach();
 }
 #endif
@@ -6004,6 +6040,9 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
     }
     kofxi_spect_watch_stop();     // 9.9.2: el hilo del espectador termina antes de cerrar
     kofxi_replay_shutdown(5000);  // fase 11: termina de escribir la ultima repeticion
+#ifdef DREAM_WITH_RENDERER
+    if (live) live->save_settings_if_dirty();  // 0.9.14: lo cambiado con las teclas F justo antes de cerrar
+#endif
     const double host_s =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     kofxi_host_sample_stop();
@@ -6407,5 +6446,10 @@ int main(int argc, char** argv) {
         std::fflush(stdout);
         std::fprintf(stderr, "kofxi: reiniciando el juego dentro del mismo proceso\n");
     }
+    // 0.9.14 (issue #5): el juego se cierra de verdad (no es RESTART GAME). Solo queda liberar la ventana, la
+    // GPU y el sonido (al destruir `keep`). Si el driver no responde (en AMD/Windows el proceso se quedaba
+    // colgado en vkDeviceWaitIdle y no se podia volver a abrir el juego hasta reiniciar el PC), el proceso se
+    // cierra a la fuerza y el sistema libera lo que tenia en la GPU.
+    kofxi_arm_exit_watchdog(rc);
     return rc;
 }

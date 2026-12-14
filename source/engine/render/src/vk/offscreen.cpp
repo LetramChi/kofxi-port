@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include <atomic>
 
 namespace dream::render::vk {
 namespace {
@@ -266,6 +267,11 @@ void Offscreen::destroy() {
     ctx_ = nullptr;
 }
 
+namespace {
+std::atomic<bool> g_gpu_stalled{false};
+}
+bool gpu_stalled() noexcept { return g_gpu_stalled.load(std::memory_order_relaxed); }
+
 bool Offscreen::finish() const noexcept {
     if (!pending_ || !ctx_)
         return true;
@@ -280,6 +286,7 @@ bool Offscreen::finish() const noexcept {
                    .count();
     if (wait_result != VK_SUCCESS) {
         error_ = "the GPU did not finish the frame within a second";
+        g_gpu_stalled.store(true, std::memory_order_relaxed);
         return false;
     }
     record_frame_digest(static_cast<const std::uint32_t*>(readback_.mapped()), frames, extent_.width,

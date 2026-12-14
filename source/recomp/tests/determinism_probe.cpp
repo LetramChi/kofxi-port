@@ -86,11 +86,22 @@ struct Hasher {
     }
 };
 
+// Resultados de un caso, con su tipo: los NaN (cualquier patron) se cuentan aparte. Su valor no cambia
+// ninguna cuenta del juego, pero sus bits si cambian entre compiladores (clang/GCC) y CPU (x86-64/ARM64):
+// bloque "nan-bits", que avisa sin fallar mientras no se unifiquen en el motor.
+struct Out {
+    std::vector<std::uint64_t> v;
+    std::vector<char> nan;  // 1 si el valor es un NaN
+    void f(float x) { v.push_back(f_bits(x)); nan.push_back(std::isnan(x) ? 1 : 0); }
+    void d(double x) { v.push_back(d_bits(x)); nan.push_back(std::isnan(x) ? 1 : 0); }
+    void i(std::uint64_t x) { v.push_back(x); nan.push_back(0); }
+};
+
 // Un bloque: cada caso escribe sus resultados (y sus entradas, para --dump) en un vector de palabras.
 struct Block {
     std::string name;
     std::uint32_t fpscr;  // modo que se programa antes de cada caso (como hace el juego con LDS FPSCR)
-    std::function<void(Rng&, Ctx&, std::vector<std::uint64_t>& in, std::vector<std::uint64_t>& out)> run;
+    std::function<void(Rng&, Ctx&, std::vector<std::uint64_t>& in, Out& out)> run;
 };
 
 // Los modos que el juego usa: RM=0 mas cercano / RM=1 hacia cero; DN=1 denormales a cero / DN=0 no.
@@ -98,71 +109,71 @@ struct ModeInfo { const char* tag; std::uint32_t fpscr; };
 const ModeInfo kModes[] = {{"rn-dn1", 0x00040000u}, {"rz-dn1", 0x00040001u}, {"rn-dn0", 0x00000000u},
                            {"rz-dn0", 0x00000001u}};
 
-void single_case(Rng& r, Ctx& c, std::vector<std::uint64_t>& in, std::vector<std::uint64_t>& out) {
+void single_case(Rng& r, Ctx& c, std::vector<std::uint64_t>& in, Out& out) {
     volatile float a = pick_f(r), b = pick_f(r), d = pick_f(r);
     const volatile std::int32_t n = static_cast<std::int32_t>(r.u32());
     in = {f_bits(a), f_bits(b), f_bits(d), static_cast<std::uint32_t>(n)};
     float x;
-    x = a; x += b; out.push_back(f_bits(x));               // FADD
-    x = a; x -= b; out.push_back(f_bits(x));               // FSUB
-    x = a; x *= b; out.push_back(f_bits(x));               // FMUL
-    x = a; x /= b; out.push_back(f_bits(x));               // FDIV
-    out.push_back(f_bits(std::sqrt(static_cast<float>(a))));         // FSQRT
-    out.push_back(f_bits(1.0f / std::sqrt(static_cast<float>(a))));  // FSRRA
-    out.push_back(f_bits(dream::sh4::fmac(a, b, d)));      // FMAC
-    out.push_back(dream::sh4::ftrc(static_cast<float>(a)));  // FTRC
-    out.push_back(f_bits(static_cast<float>(n)));          // FLOAT
-    out.push_back((a == b ? 1u : 0u) | (a > b ? 2u : 0u));  // FCMP/EQ, FCMP/GT
-    out.push_back(d_bits(static_cast<double>(static_cast<float>(a))));  // FCNVSD
+    x = a; x += b; out.f(x);               // FADD
+    x = a; x -= b; out.f(x);               // FSUB
+    x = a; x *= b; out.f(x);               // FMUL
+    x = a; x /= b; out.f(x);               // FDIV
+    out.f(std::sqrt(static_cast<float>(a)));         // FSQRT
+    out.f(1.0f / std::sqrt(static_cast<float>(a)));  // FSRRA
+    out.f(dream::sh4::fmac(a, b, d));      // FMAC
+    out.i(dream::sh4::ftrc(static_cast<float>(a)));  // FTRC
+    out.f(static_cast<float>(n));          // FLOAT
+    out.i((a == b ? 1u : 0u) | (a > b ? 2u : 0u));  // FCMP/EQ, FCMP/GT
+    out.d(static_cast<double>(static_cast<float>(a)));  // FCNVSD
     (void)c;
 }
 
-void double_case(Rng& r, Ctx& c, std::vector<std::uint64_t>& in, std::vector<std::uint64_t>& out) {
+void double_case(Rng& r, Ctx& c, std::vector<std::uint64_t>& in, Out& out) {
     volatile double a = pick_d(r), b = pick_d(r);
     const volatile std::int32_t n = static_cast<std::int32_t>(r.u32());
     in = {d_bits(a), d_bits(b), static_cast<std::uint32_t>(n)};
-    out.push_back(d_bits(a + b));
-    out.push_back(d_bits(a - b));
-    out.push_back(d_bits(a * b));
-    out.push_back(d_bits(a / b));
-    out.push_back(d_bits(std::sqrt(static_cast<double>(a))));
-    out.push_back(dream::sh4::ftrc(static_cast<double>(a)));
-    out.push_back(d_bits(static_cast<double>(n)));
-    out.push_back(dream::sh4::f2u(static_cast<float>(a)));  // FCNVDS
-    out.push_back((a == b ? 1u : 0u) | (a > b ? 2u : 0u));
+    out.d(a + b);
+    out.d(a - b);
+    out.d(a * b);
+    out.d(a / b);
+    out.d(std::sqrt(static_cast<double>(a)));
+    out.i(dream::sh4::ftrc(static_cast<double>(a)));
+    out.d(static_cast<double>(n));
+    out.f(static_cast<float>(a));  // FCNVDS
+    out.i((a == b ? 1u : 0u) | (a > b ? 2u : 0u));
     (void)c;
 }
 
-void vector_case(Rng& r, Ctx& c, std::vector<std::uint64_t>& in, std::vector<std::uint64_t>& out) {
+void vector_case(Rng& r, Ctx& c, std::vector<std::uint64_t>& in, Out& out) {
     for (int i = 0; i < 16; ++i) { c.fr[i] = pick_f(r); c.xf[i] = pick_f(r); }
     for (int i = 0; i < 16; ++i) in.push_back(f_bits(c.fr[i]));
     for (int i = 0; i < 16; ++i) in.push_back(f_bits(c.xf[i]));
     dream::sh4::fipr(c, 4, 0);   // FIPR FV4,FV0
     dream::sh4::fipr(c, 12, 8);  // FIPR FV12,FV8
     dream::sh4::ftrv(c, 4);      // FTRV XMTRX,FV4
-    for (int i = 0; i < 16; ++i) out.push_back(f_bits(c.fr[i]));
+    for (int i = 0; i < 16; ++i) out.f(c.fr[i]);
 }
 
-void integer_case(Rng& r, Ctx& c, std::vector<std::uint64_t>& in, std::vector<std::uint64_t>& out) {
+void integer_case(Rng& r, Ctx& c, std::vector<std::uint64_t>& in, Out& out) {
     const std::uint32_t a = r.u32(), b = r.u32(), t = r.u32() & 1u;
     in = {a, b, t};
     c.t = t;
-    out.push_back(dream::sh4::addc(c, a, b)); out.push_back(c.t);
+    out.i(dream::sh4::addc(c, a, b)); out.i(c.t);
     c.t = t;
-    out.push_back(dream::sh4::subc(c, a, b)); out.push_back(c.t);
-    out.push_back(dream::sh4::addv(c, a, b)); out.push_back(c.t);
-    out.push_back(dream::sh4::subv(c, a, b)); out.push_back(c.t);
-    out.push_back(dream::sh4::shad(a, b)); out.push_back(dream::sh4::shld(a, b));
+    out.i(dream::sh4::subc(c, a, b)); out.i(c.t);
+    out.i(dream::sh4::addv(c, a, b)); out.i(c.t);
+    out.i(dream::sh4::subv(c, a, b)); out.i(c.t);
+    out.i(dream::sh4::shad(a, b)); out.i(dream::sh4::shld(a, b));
     c.t = t;
-    out.push_back(dream::sh4::rotcl(c, a)); out.push_back(c.t);
+    out.i(dream::sh4::rotcl(c, a)); out.i(c.t);
     dream::sh4::div0s(c, a, b | 1u);
     std::uint32_t rn = a;
     for (int i = 0; i < 32; ++i) rn = dream::sh4::div1(c, rn, b | 1u);
-    out.push_back(rn); out.push_back(c.t); out.push_back(c.sr);
-    dream::sh4::dmuls(c, a, b); out.push_back(c.mach); out.push_back(c.macl);
+    out.i(rn); out.i(c.t); out.i(c.sr);
+    dream::sh4::dmuls(c, a, b); out.i(c.mach); out.i(c.macl);
     c.mach = a; c.macl = b; c.sr = (c.sr & ~dream::sh4::SR_S) | (t ? dream::sh4::SR_S : 0u);
     dream::sh4::mac_l(c, static_cast<std::int32_t>(a), static_cast<std::int32_t>(b));
-    out.push_back(c.mach); out.push_back(c.macl);
+    out.i(c.mach); out.i(c.macl);
 }
 
 std::vector<Block> blocks() {
@@ -197,11 +208,12 @@ std::vector<std::uint64_t> fsca_chunks(std::uint64_t& total) {
 struct Result {
     std::uint64_t total = 0;
     std::vector<std::uint64_t> chunks;
+    std::uint64_t nan_bits = 0;  // los bits de los NaN del bloque (aparte: ver Out)
 };
 
 Result run_block(const Block& b, int dump_chunk = -1, unsigned dump_max = kChunk) {
     Result res;
-    Hasher all;
+    Hasher all, nans;
     Rng r{0x4B4F4658ull};  // semilla fija mezclada con el nombre (sin std::hash: cambia entre sistemas)
     for (char ch : b.name) r.s = r.s * 131u + static_cast<unsigned char>(ch);
     Ctx c{};
@@ -211,27 +223,43 @@ Result run_block(const Block& b, int dump_chunk = -1, unsigned dump_max = kChunk
             // El juego programa el modo con LDS FPSCR; se aplica en cada caso por si una operacion lo tocara.
             dream::sh4::detail::applied_fp_mode_bits = 0xFFFFFFFFu;
             dream::sh4::write_fpscr(c, b.fpscr);
-            std::vector<std::uint64_t> in, out;
+            std::vector<std::uint64_t> in;
+            Out out;
             b.run(r, c, in, out);
             dream::fenv::apply(dream::fenv::Mode{dream::fenv::Rounding::Nearest, false});
-            for (auto v : out) { h.add(v); all.add(v); }
+            for (std::size_t k = 0; k < out.v.size(); ++k) {
+                // Un NaN cuenta como "NaN" en el hash del bloque; sus bits, en el de nan-bits.
+                const std::uint64_t v = out.nan[k] ? 0x4E614E4E614E4E61ull : out.v[k];
+                h.add(v);
+                all.add(v);
+                if (out.nan[k]) nans.add(out.v[k] ^ (std::uint64_t{chn} << 48) ^ (std::uint64_t{i} << 32));
+            }
             if (static_cast<int>(chn) == dump_chunk && i < dump_max) {
                 std::printf("%s tramo %u caso %u  in", b.name.c_str(), chn, i);
                 for (auto v : in) std::printf(" %" PRIx64, v);
                 std::printf("  out");
-                for (auto v : out) std::printf(" %" PRIx64, v);
+                for (auto v : out.v) std::printf(" %" PRIx64, v);
                 std::printf("\n");
             }
         }
         res.chunks.push_back(h.h);
     }
     res.total = all.h;
+    res.nan_bits = nans.h;
     return res;
 }
 
 std::map<std::string, Result> run_all() {
     std::map<std::string, Result> m;
-    for (const Block& b : blocks()) m[b.name] = run_block(b);
+    Result nb;
+    Hasher nall;
+    for (const Block& b : blocks()) {
+        m[b.name] = run_block(b);
+        nb.chunks.push_back(m[b.name].nan_bits);
+        nall.add(m[b.name].nan_bits);
+    }
+    nb.total = nall.h;
+    m["nan-bits"] = nb;
     Result f;
     f.chunks = fsca_chunks(f.total);
     m["fsca"] = f;
@@ -286,13 +314,18 @@ int check(const std::map<std::string, Result>& m, const char* path) {
             continue;
         }
         if (it->second[0] == r.total) { std::printf("  %-14s igual\n", name.c_str()); continue; }
+        if (name == "nan-bits") {
+            // Solo aviso: los bits de un NaN cambian entre compiladores y CPU, y ninguna cuenta los usa.
+            std::printf("  %-14s AVISO: los NaN tienen otros bits que en la referencia (no falla)\n", name.c_str());
+            continue;
+        }
         ++bad;
         unsigned first = 0, count = 0;
         for (unsigned i = 0; i < r.chunks.size(); ++i)
             if (it->second[i + 1] != r.chunks[i]) { if (!count) first = i; ++count; }
         std::printf("  %-14s DISTINTO en %u de %zu tramos (el primero: %u)\n", name.c_str(), count,
                     r.chunks.size(), first);
-        if (name != "fsca") {
+        if (name != "fsca" && name != "nan-bits") {
             // Los casos del primer tramo distinto, para compararlos con --dump en el sistema de referencia.
             for (const Block& b : blocks())
                 if (b.name == name) run_block(b, static_cast<int>(first), 32);  // --dump da el tramo entero

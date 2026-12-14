@@ -25,6 +25,10 @@
 
 namespace dream::render::vk {
 
+// 0.9.14 (issue #5): la GPU no termino un cuadro en un segundo. Con el driver asi, cualquier espera sin tope
+// (vkDeviceWaitIdle al cerrar) puede no volver nunca y dejar el proceso colgado en segundo plano.
+bool gpu_stalled() noexcept;
+
 class Offscreen {
 public:
     Offscreen() = default;
