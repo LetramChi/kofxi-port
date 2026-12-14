@@ -127,7 +127,7 @@ bool zip_read(const std::string& z, const Entry& e, std::vector<std::uint8_t>& o
 enum class Policy { Replace, OnlyIfMissing, Skip };
 Policy policy_for(const std::string& rel) {
     const std::string l = lower(rel);
-    for (const char* dir : {"config/", "saves/", "saves_red/", "replays/", "logs/", "data/", "roms/"})
+    for (const char* dir : {"config/", "saves/", "saves_red/", "replays/", "logs/", "data/", "roms/", "backup/"})
         if (l.rfind(dir, 0) == 0) return Policy::Skip;
     if (l.rfind("overlays/", 0) == 0) return Policy::OnlyIfMissing;
     return Policy::Replace;
@@ -219,10 +219,13 @@ bool kofxi_update_apply_zip(const std::string& zip, const std::string& expected_
         return false;
     }
     bool has_exe = false;
-    for (const auto& e : entries) has_exe |= lower(e.path) == "kofxi_boot.exe";
+    // 9.13: el programa se llama KOFXI.exe; el kit trae tambien kofxi_boot.exe (la misma copia) para las
+    // instalaciones y lanzadores viejos.
+    auto is_exe = [](const std::string& name) { return name == "kofxi.exe" || name == "kofxi_boot.exe"; };
+    for (const auto& e : entries) has_exe |= is_exe(lower(e.path));
     if (!has_exe) {
-        std::fprintf(stderr, "actualizacion: el zip no trae kofxi_boot.exe\n");
-        error_en = "THE DOWNLOADED ZIP HAS NO KOFXI_BOOT.EXE";
+        std::fprintf(stderr, "actualizacion: el zip no trae KOFXI.exe\n");
+        error_en = "THE DOWNLOADED ZIP HAS NO KOFXI.EXE";
         return false;
     }
     // 1) Todo a *.new (nada cambia todavia). 2) Cambiar uno por uno; si algo falla, deshacer.
@@ -261,7 +264,7 @@ bool kofxi_update_apply_zip(const std::string& zip, const std::string& expected_
     }
     // El exe al final: si algo falla antes, el juego actual queda intacto.
     std::stable_partition(swaps.begin(), swaps.end(),
-                          [](const Swap& s) { return lower(s.target.filename().string()) != "kofxi_boot.exe"; });
+                          [&](const Swap& s) { return !is_exe(lower(s.target.filename().string())); });
     for (auto& s : swaps) {
         const bool moved_old = !s.existed || rename_over(s.target, s.old);
         if (!moved_old || !rename_over(s.fresh, s.target)) {
@@ -327,8 +330,13 @@ bool kofxi_update_install(const KofxiUpdateInfo& info, const fs::path& root, con
 }
 
 void kofxi_update_cleanup(const fs::path& root) {
+    // 9.13: los *.old (la version anterior) ya no se borran: pasan a backup/ con su nombre normal,
+    // para poder volver atras copiandolos a la carpeta del juego. Solo se guarda una version: la
+    // actualizacion siguiente reemplaza la carpeta entera. Los *.new son restos de una instalacion
+    // a medias y se borran.
     std::error_code ec;
-    std::size_t n = 0;
+    std::vector<fs::path> olds;
+    std::size_t removed = 0;
     for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
          it != fs::recursive_directory_iterator(); it.increment(ec)) {
         if (ec) break;
@@ -338,11 +346,30 @@ void kofxi_update_cleanup(const fs::path& root) {
             continue;
         }
         const std::string ext = lower(it->path().extension().string());
-        if (ext == ".old" || ext == ".new") {
-            if (fs::remove(it->path(), ec)) ++n;
-        }
+        if (ext == ".old") olds.push_back(it->path());
+        else if (ext == ".new" && fs::remove(it->path(), ec)) ++removed;
     }
-    if (n) std::fprintf(stderr, "actualizacion: %zu archivos de la version anterior borrados\n", n);
+    if (removed) std::fprintf(stderr, "actualizacion: %zu archivos a medio instalar borrados\n", removed);
+    if (olds.empty()) return;
+    const fs::path backup = root / "backup";
+    fs::remove_all(backup, ec);  // solo la version anterior a esta
+    std::size_t moved = 0;
+    for (const auto& old : olds) {
+        fs::path rel = fs::relative(old, root, ec);
+        rel.replace_extension();  // kofxi_boot.exe.old -> kofxi_boot.exe
+        const fs::path to = backup / rel;
+        fs::create_directories(to.parent_path(), ec);
+        if (rename_over(old, to)) ++moved;
+        else fs::remove(old, ec);  // si no se puede mover, como antes
+    }
+    if (moved) {
+        std::ofstream note(backup / "LEEME.txt", std::ios::trunc);
+        note << "Version anterior del juego, guardada por la ultima actualizacion.\n"
+                "Para volver a ella: cierra el juego y copia todo lo de esta carpeta a la carpeta del juego,\n"
+                "reemplazando los archivos. Tus ajustes, partidas y repeticiones no se tocan.\n"
+                "La proxima actualizacion reemplaza esta carpeta.\n";
+    }
+    std::fprintf(stderr, "actualizacion: version anterior guardada en backup (%zu archivos)\n", moved);
 }
 
 void kofxi_update_open_page(const std::string& url) {

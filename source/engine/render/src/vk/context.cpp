@@ -38,7 +38,7 @@ Context::~Context() {
 bool Context::create(const std::vector<const char*>& surface_extensions, bool want_validation) {
     VkApplicationInfo app{};
     app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-    app.pApplicationName = "dream-recomp";
+    app.pApplicationName = "KOFXI";
     app.apiVersion = VK_API_VERSION_1_1;
 
     std::uint32_t count = 0;

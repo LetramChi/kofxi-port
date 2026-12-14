@@ -67,7 +67,7 @@ unsigned kofxi_net_suggest_delay(double rtt_ms);
 // de la flash offline y se descartan solos).
 // 8: la 3j no logro fijar los creditos (el estado de formato 7 trae 7); se descarta solo.
 // 9: en el formato 8 la bandera de credito quedaba en 2 y START no respondia.
-constexpr unsigned kKofxiStateFormat = 9;
+constexpr unsigned kKofxiStateFormat = 10;  // 9.13: estado igual en Windows, Mac y Linux
 struct KofxiStateInfo {
     unsigned format = 0;
     std::uint64_t key = 0, size = 0, frame = 0;

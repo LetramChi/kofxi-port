@@ -140,6 +140,19 @@ namespace {
 [[maybe_unused]] static unsigned g_master_volume = 10;
 // Mute rapido (F9 en la ventana): no cambia el volumen guardado.
 [[maybe_unused]] static bool g_host_muted = false;
+// 9.13 (como el port PS2): TRAINING > PAUSE (F10) y ONE FRAME ON (F12), solo sin red. Con la pausa puesta el juego
+// no avanza; cada paso deja pasar un cuadro.
+static bool g_train_paused = false;
+static unsigned g_train_steps = 0;
+// F5 / F8: guardar el punto / volver a el (lo mismo que mantener o tocar TRAINING POINT); se cumple en el vblank.
+static bool g_point_save_req = false, g_point_load_req = false;
+// Aviso corto arriba del cuadro (2 s) al cambiar algo con una tecla F, como en el port PS2.
+static std::string g_note_text;
+static std::chrono::steady_clock::time_point g_note_until{};
+static void show_note(std::string text, int ms = 2000) {
+    g_note_text = std::move(text);
+    g_note_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+}
 // El dispositivo de audio de la sesion, para pausarlo limpio durante un cambio de pantalla
 // completa (la ventana vive en Live y el audio en main).
 #ifdef DREAM_WITH_AUDIO
@@ -275,7 +288,7 @@ LONG WINAPI kofxi_crash_filter(EXCEPTION_POINTERS* info) {
         if (::SymFromAddr(proc, pc, &disp, &sym.info))
             std::fprintf(stderr, "  %s rva=0x%llx %s+0x%llx\n", mod, rva, sym.info.Name,
                          static_cast<unsigned long long>(disp));
-        else if (std::strcmp(mod, "kofxi_boot.exe") == 0)
+        else if ((_stricmp(mod, "KOFXI.exe") == 0 || _stricmp(mod, "kofxi_boot.exe") == 0))
             std::fprintf(stderr, "  %s rva=0x%llx\n", mod, rva);
         else {
             const auto mbase = reinterpret_cast<std::uintptr_t>(::GetModuleHandleA(mod));
@@ -316,7 +329,7 @@ void kofxi_print_thread_stack(HANDLE thread, CONTEXT ctx) {
         char mod[MAX_PATH] = {};
         const void* at = reinterpret_cast<const void*>(static_cast<std::uintptr_t>(pc));
         kofxi_module_name(at, mod, sizeof mod);
-        if (std::strcmp(mod, "kofxi_boot.exe") == 0)
+        if ((_stricmp(mod, "KOFXI.exe") == 0 || _stricmp(mod, "kofxi_boot.exe") == 0))
             std::fprintf(stderr, "  %s rva=0x%llx\n", mod, static_cast<unsigned long long>(kofxi_module_rva(at)));
         else {
             const auto mbase = reinterpret_cast<std::uintptr_t>(::GetModuleHandleA(mod));
@@ -396,7 +409,7 @@ struct UpdateRun {
     std::string line;
 } g_update_run;
 
-// "9.10" > "9.9": se comparan los numeros uno a uno.
+// "0.9.10" > "0.9.9": se comparan los numeros uno a uno.
 bool version_newer(const std::string& a, const std::string& b) {
     auto parts = [](const std::string& v) {
         std::vector<int> out;
@@ -409,7 +422,13 @@ bool version_newer(const std::string& a, const std::string& b) {
         if (n >= 0) out.push_back(n);
         return out;
     };
-    const auto x = parts(a), y = parts(b);
+    // Desde la 0.9.13 las versiones van como 0.9.x hasta la 1.0.0. Las de antes (8.x y 9.x, hasta la 9.12.1) se leen
+    // como 0.8.x / 0.9.x, asi una 0.9.13 no se cree mas vieja que una 9.12.1 y la 1.0.0 queda sobre todas.
+    auto normal = [](std::vector<int> v) {
+        if (!v.empty() && (v[0] == 8 || v[0] == 9)) v.insert(v.begin(), 0);
+        return v;
+    };
+    const auto x = normal(parts(a)), y = normal(parts(b));
     if (x.empty() || y.empty()) return false;
     for (std::size_t i = 0; i < std::max(x.size(), y.size()); ++i) {
         const int p = i < x.size() ? x[i] : 0, q = i < y.size() ? y[i] : 0;
@@ -547,6 +566,10 @@ dream::render::SystemSettings load_settings(const std::string& path) {
         }
         else if (key == "window")
             s.window_wide = value != "4:3";  // 9.9.3: 16:9 por defecto
+        else if (key == "overlay_image")
+            s.overlay_image = value == "default" ? std::string() : value;  // 9.13
+        else if (key == "overlay_labels")
+            s.overlay_labels = value != "off";
         else if (key == "volume")
             s.master_volume = static_cast<unsigned>(std::min(10ul, std::strtoul(value.c_str(), nullptr, 10)));
         else if (key == "cheat_p1_health")
@@ -636,6 +659,8 @@ dream::render::SystemSettings load_settings(const std::string& path) {
             s.input_history = value != "off";
         } else if (key == "frame_meter") {
             s.frame_meter = value == "on";
+        } else if (key == "meter_position") {
+            s.meter_top = value == "top";
         } else if (key == "hitboxes") {
             s.hitboxes = value == "on";
         } else if (key == "dummy" || key == "dummy_guard" || key == "dummy_guard_type" || key == "dummy_stance") {
@@ -700,6 +725,8 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
     if (s.overlay_set) out << "overlay=" << (s.overlay ? "on" : "off") << '\n';
     out << "gpu=" << (s.gpu == 1 ? "integrated" : s.gpu == 2 ? "dedicated" : "auto") << '\n';
     out << "window=" << (s.window_wide ? "16:9" : "4:3") << '\n';
+    out << "overlay_image=" << (s.overlay_image.empty() ? std::string("default") : s.overlay_image) << '\n';
+    out << "overlay_labels=" << (s.overlay_labels ? "on" : "off") << '\n';
     out << "volume=" << s.master_volume << '\n';
     out << "cheat_p1_health=" << (s.cheat_health[0] ? "on" : "off") << '\n';
     out << "cheat_p2_health=" << (s.cheat_health[1] ? "on" : "off") << '\n';
@@ -740,6 +767,7 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
     out << "replay_info=" << (s.replay_info ? "on" : "off") << '\n';
     out << "input_history=" << (s.input_history ? "on" : "off") << '\n';
     out << "frame_meter=" << (s.frame_meter ? "on" : "off") << '\n';
+    out << "meter_position=" << (s.meter_top ? "top" : "bottom") << '\n';
     out << "hitboxes=" << (s.hitboxes ? "on" : "off") << '\n';
     out << "dummy=" << s.dummy_side << '\n';
     out << "dummy_guard=" << s.dummy_guard << '\n';
@@ -943,26 +971,145 @@ struct Live {
         if (!settings.window_wide) return false;  // WINDOW 4:3: solo el juego, tambien en pantalla completa
         return e.height != 0 && static_cast<std::uint64_t>(e.width) * 100u > static_cast<std::uint64_t>(e.height) * 136u;
     }
+    // 9.13: el arte que dibuja el port (como en el port PS2): franjas diagonales finas sobre un azul
+    // oscuro, una linea naranja junto al cuadro del juego y un brillo suave. Se dibuja al tamano de la
+    // ventana, para que la linea quede justo en el borde del cuadro 4:3.
+    static void builtin_art(unsigned W, unsigned H, unsigned picture_w, std::vector<std::uint32_t>& out) {
+        // El centro transparente: el arte se dibuja despues del juego (como el PNG, que tiene el centro vacio).
+        out.assign(static_cast<std::size_t>(W) * H, 0x00000000u);
+        const int w = static_cast<int>(W), h = static_cast<int>(H);
+        const int gx = std::max(0, (w - static_cast<int>(picture_w)) / 2);
+        const int k = std::max(1, h / 720), line = 2 * k, glow = 28 * k;
+        auto px = [](int r, int g, int b) {
+            return 0xFF000000u | static_cast<std::uint32_t>(std::clamp(r, 0, 255)) |
+                   static_cast<std::uint32_t>(std::clamp(g, 0, 255)) << 8 | static_cast<std::uint32_t>(std::clamp(b, 0, 255)) << 16;
+        };
+        for (int y = 0; y < h; ++y) {
+            const double t = static_cast<double>(y) / std::max(1, h - 1);
+            const double br = 24 - 13 * t, bg = 26 - 14 * t, bb = 34 - 18 * t;
+            for (int side = 0; side < 2; ++side) {
+                const int x0 = side == 0 ? 0 : w - gx;
+                for (int x = 0; x < gx; ++x) {
+                    const int wx = x0 + x;
+                    double r = br, g = bg, b = bb;
+                    if (((wx + y) / (6 * k)) % 2) r += 3, g += 3, b += 4;
+                    const int from_picture = side == 0 ? gx - 1 - x : x;
+                    if (from_picture < line) {
+                        r = 236, g = 150, b = 40;
+                    } else if (from_picture < line + glow) {
+                        const double a = 0.22 * (1.0 - static_cast<double>(from_picture - line) / glow);
+                        r += (236 - r) * a, g += (150 - g) * a, b += (40 - b) * a;
+                    }
+                    const int from_edge = side == 0 ? x : gx - 1 - x;
+                    if (from_edge < k) r *= 0.5, g *= 0.5, b *= 0.5;
+                    out[static_cast<std::size_t>(y) * W + static_cast<std::size_t>(wx)] =
+                        px(static_cast<int>(r), static_cast<int>(g), static_cast<int>(b));
+                }
+            }
+        }
+    }
+    // 9.13 (como el port PS2): un PNG propio cubre la ventana (la escala mayor, centrado, suavizado) y solo
+    // se usan los costados, oscurecidos con un tinte azul-negro para que el texto de los paneles se lea con
+    // cualquier imagen. El centro no importa: el juego se dibuja encima.
+    static void png_art(const std::vector<std::uint32_t>& png, unsigned pw, unsigned ph, unsigned W, unsigned H,
+                        unsigned picture_w, std::vector<std::uint32_t>& out) {
+        out.assign(static_cast<std::size_t>(W) * H, 0xFF000000u);
+        if (png.empty() || !pw || !ph) return;
+        const int w = static_cast<int>(W), h = static_cast<int>(H);
+        const int gx = std::max(0, (w - static_cast<int>(picture_w)) / 2);
+        const double scale = std::max(static_cast<double>(w) / pw, static_cast<double>(h) / ph);
+        const double ox = (w - pw * scale) / 2.0, oy = (h - ph * scale) / 2.0;
+        for (int y = 0; y < h; ++y) {
+            const double sy = std::clamp((y + 0.5 - oy) / scale - 0.5, 0.0, static_cast<double>(ph - 1));
+            const int y0 = static_cast<int>(sy), y1 = std::min(y0 + 1, static_cast<int>(ph) - 1);
+            const double fy = sy - y0;
+            for (int side = 0; side < 2; ++side)
+                for (int x = 0; x < gx; ++x) {
+                    const int wx = side == 0 ? x : w - gx + x;
+                    const double sx = std::clamp((wx + 0.5 - ox) / scale - 0.5, 0.0, static_cast<double>(pw - 1));
+                    const int x0 = static_cast<int>(sx), x1 = std::min(x0 + 1, static_cast<int>(pw) - 1);
+                    const double fx = sx - x0;
+                    auto at = [&](int xx, int yy) { return png[static_cast<std::size_t>(yy) * pw + static_cast<std::size_t>(xx)]; };
+                    const std::uint32_t q[4] = {at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1)};
+                    std::uint32_t dark = 0xFF000000u;
+                    for (int c = 0; c < 3; ++c) {
+                        auto ch = [&](std::uint32_t v) { return static_cast<double>((v >> (8 * c)) & 0xFF); };
+                        const double v = (ch(q[0]) * (1 - fx) + ch(q[1]) * fx) * (1 - fy) + (ch(q[2]) * (1 - fx) + ch(q[3]) * fx) * fy;
+                        const int base = c == 2 ? 18 : 10;
+                        dark |= static_cast<std::uint32_t>((static_cast<int>(std::lround(v)) * 159 + base * 96) / 255) << (8 * c);
+                    }
+                    out[static_cast<std::size_t>(y) * W + static_cast<std::size_t>(wx)] = dark;
+                }
+        }
+    }
+    // VIDEO > OVERLAY IMAGE: vacio = el PNG del perfil (overlays/kofxi.png); "builtin" = el arte del
+    // port; otro nombre = un .png de la misma carpeta. Si un PNG no se lee, queda el arte del port.
+    std::filesystem::path overlay_folder() const {
+        const std::filesystem::path png(display.png);
+        return png.has_parent_path() ? png.parent_path() : std::filesystem::path("overlays");
+    }
     void prepare_artwork(VkCommandBuffer cmd) {
-        if (artwork_ready || artwork_tried || !display.overlay_enabled || display.png.empty() ||
-            !overlay_fits()) return;
+        if (!display.overlay_enabled || !overlay_fits()) return;
+        const VkExtent2D e = window.extent();
+        if (!e.width || !e.height) return;
+        const bool builtin = settings.overlay_image == "builtin" || (settings.overlay_image.empty() && display.png.empty());
+        const std::string source = builtin ? std::string() : settings.overlay_image.empty()
+                                                              ? display.png.string()
+                                                              : (overlay_folder() / settings.overlay_image).string();
+        // Como en el PS2: se vuelve a componer solo cuando cambia el tamano de la ventana o la imagen.
+        const std::string key = (builtin ? std::string("builtin") : source) + " " + std::to_string(e.width) + "x" + std::to_string(e.height);
+        // Un PNG que no se pudo leer (al arrancar Windows puede tenerlo tomado un momento) se reintenta
+        // cada 2 segundos, hasta 5 veces; mientras tanto queda el arte del port.
+        const bool retry = !builtin && key == artwork_key && artwork_png_failed && artwork_png_tries < 5 &&
+                           std::chrono::steady_clock::now() >= artwork_retry_at;
+        if (key == artwork_key && (artwork_ready || artwork_tried) && !retry) return;
+        artwork_key = key;
         artwork_tried = true;
-        VkPhysicalDeviceProperties props{};
-        vkGetPhysicalDeviceProperties(window.context().physical_device(), &props);
-        unsigned width = 0, height = 0;
+        if (!builtin && (source != art_png_source || retry)) {
+            if (source != art_png_source) artwork_png_tries = 0;
+            VkPhysicalDeviceProperties props{};
+            vkGetPhysicalDeviceProperties(window.context().physical_device(), &props);
+            unsigned pw = 0, ph = 0;
+            std::vector<std::uint32_t> png;
+            const bool read = kofxi::desktop::read_overlay(source, props.limits.maxImageDimension2D, pw, ph, png);
+            artwork_png_failed = !read;
+            ++artwork_png_tries;
+            artwork_retry_at = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            if (read) {
+                art_png = std::move(png);
+                art_png_w = pw;
+                art_png_h = ph;
+                art_png_source = source;
+                std::printf("overlay: %s %ux%u\n", source.c_str(), pw, ph);
+            } else {
+                art_png.clear();
+                art_png_source.clear();
+                std::fprintf(stderr, "overlay: no se pudo leer %s (intento %d), queda el arte del port\n", source.c_str(), artwork_png_tries);
+            }
+        }
+        const bool use_png = !builtin && !art_png.empty() && art_png_source == source;
+        const VkExtent2D pic = dream::render::vk::Presenter::layer_extent(e, kGuestWidth, kGuestHeight);
+        const unsigned width = e.width, height = e.height;
         std::vector<std::uint32_t> rgba;
-        if (!kofxi::desktop::read_overlay(display.png, props.limits.maxImageDimension2D, width, height, rgba))
-            return;
-        artwork.artwork = true;
-        artwork.smooth = true;
-        if (!artwork.create(window.context(), window.render_pass()) ||
-            !artwork.upload(cmd, rgba.data(), width, height)) {
+        if (use_png) png_art(art_png, art_png_w, art_png_h, width, height, pic.width, rgba);
+        else builtin_art(width, height, pic.width, rgba);
+        if (!artwork_created) {
+            artwork.artwork = true;
+            artwork.smooth = true;
+            if (!artwork.create(window.context(), window.render_pass())) {
+                std::fprintf(stderr, "overlay Vulkan: %s\n", artwork.error().c_str());
+                artwork.destroy();
+                artwork_ready = false;
+                return;
+            }
+            artwork_created = true;
+        }
+        if (!artwork.upload(cmd, rgba.data(), width, height)) {
             std::fprintf(stderr, "overlay Vulkan: %s\n", artwork.error().c_str());
-            artwork.destroy();
+            artwork_ready = false;
             return;
         }
         artwork_ready = true;
-        std::printf("overlay PNG: %ux%u\n", width, height);
     }
 #endif
 
@@ -1045,8 +1192,50 @@ struct Live {
                             pvr_->reg_block() + 0x1000 / 4, palette_format());
         std::printf("window: %s, drawing at %ux%u\n", window.context().caps().device_name.c_str(),
                     w, h);
+#ifdef KOFXI_WINDOWS_UI
+        present_startup();
+#endif
         return true;
     }
+#ifdef KOFXI_WINDOWS_UI
+    // 9.13: un primer cuadro con solo el arte del overlay (negro en el centro), antes de que el juego
+    // arranque: la ventana se muestra ya con los laterales, sin el fondo blanco de Windows.
+    void present_startup() {
+        // 9.13: en pantalla completa la ventana se muestra antes del primer cuadro (al mostrarla toma el tamano de
+        // la pantalla); en ventana, despues, para que no se vea el rectangulo blanco.
+        if (window.hidden_fullscreen()) window.show();
+        for (int attempt = 0; attempt < 3; ++attempt) {
+            std::uint32_t image = 0;
+            VkCommandBuffer cmd = VK_NULL_HANDLE;
+            if (!window.begin_frame(image, cmd)) {
+                window.recreate_swapchain();
+                continue;
+            }
+            prepare_artwork(cmd);
+            VkClearValue clears[2]{};
+            clears[0].color = {{0.0f, 0.0f, 0.0f, 1.0f}};
+            clears[1].depthStencil = {0.0f, 0};
+            VkRenderPassBeginInfo rpbi{};
+            rpbi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+            rpbi.renderPass = window.render_pass();
+            rpbi.framebuffer = window.framebuffer(image);
+            rpbi.renderArea.extent = window.extent();
+            rpbi.clearValueCount = 2;
+            rpbi.pClearValues = clears;
+            vkCmdBeginRenderPass(cmd, &rpbi, VK_SUBPASS_CONTENTS_INLINE);
+            const VkViewport viewport{0.0f, 0.0f, static_cast<float>(window.extent().width),
+                                      static_cast<float>(window.extent().height), 0.0f, 1.0f};
+            const VkRect2D scissor{{0, 0}, window.extent()};
+            vkCmdSetViewport(cmd, 0, 1, &viewport);
+            vkCmdSetScissor(cmd, 0, 1, &scissor);
+            if (display.overlay_enabled && artwork_ready && overlay_fits()) artwork.draw(cmd, window.extent());
+            vkCmdEndRenderPass(cmd);
+            if (window.end_frame(image)) break;
+            window.recreate_swapchain();
+        }
+        window.show();
+    }
+#endif
 
     // The guest has handed the hardware a display list. Draw it, then put the result where the
     // hardware would have put it.
@@ -1452,8 +1641,10 @@ struct Live {
             const bool replay_msg_on = !replay_msg.empty() && std::chrono::steady_clock::now() < replay_msg_until;
             const bool replay_vis = ui_ok && (replay_st.playing || replay_msg_on);
             const bool quit_vis = ui_ok && window.quit_prompt();  // 9.9b: "PRESS ESC AGAIN TO EXIT"
+            if (!g_note_text.empty() && std::chrono::steady_clock::now() >= g_note_until) g_note_text.clear();
+            const bool note_vis = ui_ok && !g_note_text.empty() && !menu.is_open() && !system.is_open();
             ui_visible = false;
-            if (ui_ok && (show_fps || net_hud || combo_vis || meter_vis || boxes_vis || dummy_vis || replay_vis || quit_vis || menu.is_open() || system.is_open())) {
+            if (ui_ok && (show_fps || net_hud || combo_vis || meter_vis || boxes_vis || dummy_vis || replay_vis || quit_vis || note_vis || menu.is_open() || system.is_open())) {
                 // El cuadro va como sin overlay (la GPU lo copia, sin pasar por la CPU) y todo el texto
                 // va en la capa, a la resolucion con que la ventana muestra el cuadro.
                 if (shown_from_renderer)
@@ -1462,7 +1653,17 @@ struct Live {
                     presenter.upload(cmd, source_px(), shown.width, shown.height);
                 const std::uint32_t w = shown.width, h = shown.height;
                 const VkExtent2D le = dream::render::vk::Presenter::layer_extent(window.extent(), w, h);
+                // 9.13 (como el menu del port PS2): con un menu abierto la capa cubre toda la ventana, a su
+                // resolucion. El menu se dibuja 1:1 (letras de pixeles enteros, nitidas) y usa tambien el ancho
+                // del overlay; lo demas sigue sobre el cuadro 4:3, en el centro.
+                const bool full = menu.is_open() || system.is_open();
+                const VkExtent2D ext = window.extent();
+                const VkExtent2D lay = full && ext.width && ext.height ? ext : le;
+                const int view_x = static_cast<int>(lay.width - le.width) / 2, view_y = static_cast<int>(lay.height - le.height) / 2;
+                ui_draw_w = full ? lay.width : w;  // para llevar el raton a las coordenadas del menu
+                ui_draw_h = full ? lay.height : h;
                 auto draw_ui = [&](std::uint32_t* px) {
+                    if (full) dream::render::set_layer_view(view_x, view_y, le.width, le.height, w, h);
                     if (boxes_vis) draw_hitboxes(px, w, h, box_view);
                     if (combo_vis) draw_combo(px, w, h);
                     if (meter_vis) draw_frame_meter(px, w, h, meter_view);
@@ -1471,22 +1672,24 @@ struct Live {
                     if (show_fps) draw_counter(px, w, h);
                     if (net_hud) draw_net_hud(px, w, h);
                     if (quit_vis) draw_quit_prompt(px, w, h);
+                    if (note_vis) draw_note(px, w, h, g_note_text);
+                    if (full) dream::render::set_layer_view(0, 0, lay.width, lay.height, lay.width, lay.height);
                     if (menu.is_open())
-                        menu.draw(px, w, w, h, window.devices());
+                        menu.draw(px, lay.width, lay.width, lay.height, window.devices());
                     else if (system.is_open())
-                        system.draw(px, w, w, h);
+                        system.draw(px, lay.width, lay.width, lay.height);
                 };
                 std::uint32_t unused = 0;
-                dream::render::begin_layer(nullptr, le.width, le.height, w, h);
+                dream::render::begin_layer(nullptr, lay.width, lay.height, w, h);
                 draw_ui(&unused);
                 const std::uint64_t hash = dream::render::end_layer();
                 ++ui_frames;
-                if (le.width && le.height && (hash != ui_hash || !ui_uploaded)) {
-                    ui_buf.assign(static_cast<std::size_t>(le.width) * le.height, 0u);
-                    dream::render::begin_layer(ui_buf.data(), le.width, le.height, w, h);
+                if (lay.width && lay.height && (hash != ui_hash || !ui_uploaded)) {
+                    ui_buf.assign(static_cast<std::size_t>(lay.width) * lay.height, 0u);
+                    dream::render::begin_layer(ui_buf.data(), lay.width, lay.height, w, h);
                     draw_ui(ui_buf.data());
                     dream::render::end_layer();
-                    ui_uploaded = ui_layer.upload(cmd, ui_buf.data(), le.width, le.height);
+                    ui_uploaded = ui_layer.upload(cmd, ui_buf.data(), lay.width, lay.height);
                     ui_hash = hash;
                     ++ui_uploads;
                 }
@@ -1520,6 +1723,8 @@ struct Live {
                 if (net_hud)
                     draw_net_hud(px, w, h);
                 // Last, so the screen sits over the counter rather than under it.
+                ui_draw_w = w;  // 9.13: el raton (sin capa, el menu va sobre el cuadro)
+                ui_draw_h = h;
                 if (menu.is_open())
                     menu.draw(px, w, w, h, window.devices());
                 else if (system.is_open())
@@ -1555,11 +1760,12 @@ struct Live {
             const VkRect2D scissor{{0, 0}, window.extent()};
             vkCmdSetViewport(cmd, 0, 1, &viewport);
             vkCmdSetScissor(cmd, 0, 1, &scissor);
-            presenter.draw(cmd, window.extent());
 #ifdef KOFXI_WINDOWS_UI
+            // 9.13 (como el port PS2): los laterales son el fondo; el juego se dibuja encima.
             if (display.overlay_enabled && artwork_ready && overlay_fits())
                 artwork.draw(cmd, window.extent());
 #endif
+            presenter.draw(cmd, window.extent());
 #ifdef KOFXI_WINDOWS_UI
             if (panels_active)
                 for (unsigned i = 0; i < 2; ++i)
@@ -1636,6 +1842,7 @@ struct Live {
             g_host_muted = !g_host_muted;
             std::printf("audio: %s (F9)\n", g_host_muted ? "muted" : "unmuted");
         }
+        training_keys();
         if (window.pressed(dream::render::vk::Control::Screenshot))
             screenshot();
         if (window.pressed(dream::render::vk::Control::Capture))
@@ -1964,7 +2171,18 @@ struct Live {
         }
         if (system.is_open() && !menu.is_open()) {
             if (!window.typed().empty()) system.type_text(window.typed());
-            if (window.pressed(Control::Back)) {
+            // 9.13: el raton, como en el menu del port PS2: el puntero resalta, el clic izquierdo elige, el
+            // derecho vuelve y la rueda mueve.
+            bool mouse_choose = false, mouse_back = window.mouse_clicked(3);
+            {
+                int mx = 0, my = 0;
+                if ((window.mouse_moved() || window.mouse_clicked(1)) && menu_point(mx, my)) {
+                    const bool over = system.select_at(mx, my);
+                    mouse_choose = over && window.mouse_clicked(1);
+                }
+                if (window.mouse_wheel()) system.move(-window.mouse_wheel());
+            }
+            if (window.pressed(Control::Back) || mouse_back) {
                 if (system.back() == dream::render::SystemMenu::Action::Close) close_system();
                 else save_settings_if_dirty();
                 return;
@@ -1987,7 +2205,7 @@ struct Live {
             // En la fila NAME las letras se escriben: la Z (boton A del menu) o el espacio no deben
             // ademas activar la fila.
             const bool typing = system.on_text_row() && !window.typed().empty();
-            if (!typing && (window.pressed(Control::Start) || window.pressed(Control::A))) {
+            if (!typing && (window.pressed(Control::Start) || window.pressed(Control::A) || mouse_choose)) {
                 const auto action = system.activate();
                 apply_display_action(action);
                 if (action == dream::render::SystemMenu::Action::Controllers)
@@ -2011,6 +2229,14 @@ struct Live {
                     close_system();
                     board_test_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
                     std::printf("system menu: BOARD TEST\n");
+                }
+                else if (action == dream::render::SystemMenu::Action::Pause ||
+                         action == dream::render::SystemMenu::Action::FrameStep) {
+                    // 9.13: TRAINING > PAUSE / ONE FRAME ON cierran el menu y paran el juego (F10 / F12).
+                    settings = system.settings();
+                    close_system();
+                    if (action == dream::render::SystemMenu::Action::Pause) toggle_pause();
+                    else frame_step();
                 }
                 else if (action == dream::render::SystemMenu::Action::JoinP2) {
                     // TRAINING > JOIN P2: moneda y START en el control de P2 (solo sin red; con el menu cerrado
@@ -2161,11 +2387,37 @@ struct Live {
         }
         system.set_replays(std::move(rows));
     }
+    // 9.13: el puntero del raton en las coordenadas en que se dibuja el menu (la capa de la interfaz es
+    // el cuadro 4:3 centrado en la ventana).
+    bool menu_point(int& x, int& y) const {
+        const VkExtent2D e = window.extent();
+        if (!ui_draw_w || !ui_draw_h || !e.width || !e.height || window.mouse_x() < 0) return false;
+        const VkExtent2D le = dream::render::vk::Presenter::layer_extent(e, ui_draw_w, ui_draw_h);
+        if (!le.width || !le.height) return false;
+        const int lx = window.mouse_x() - static_cast<int>(e.width - le.width) / 2;
+        const int ly = window.mouse_y() - static_cast<int>(e.height - le.height) / 2;
+        x = static_cast<int>(static_cast<long long>(lx) * ui_draw_w / le.width);
+        y = static_cast<int>(static_cast<long long>(ly) * ui_draw_h / le.height);
+        return true;
+    }
     void open_system() {
+        {  // VIDEO > OVERLAY IMAGE: los .png de la carpeta del overlay
+            std::vector<std::string> pngs;
+            std::error_code ec;
+            for (const auto& entry : std::filesystem::directory_iterator(overlay_folder(), ec)) {
+                if (!entry.is_regular_file(ec)) continue;
+                std::string name = entry.path().filename().string(), low = name;
+                for (auto& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                if (low.size() > 4 && low.compare(low.size() - 4, 4, ".png") == 0) pngs.push_back(name);
+            }
+            std::sort(pngs.begin(), pngs.end());
+            system.set_overlay_images(std::move(pngs));
+        }
         system.set_rec_slots(kofxi_dummy_rec_lengths());
         system.set_rec_types(kofxi_dummy_rec_types());
         system.set_replay_state(kofxi_replay_in_takeover() ? 2 : kofxi_replay_playing() ? 1 : 0);
         system.open(settings);
+        system.set_paused(g_train_paused);
         refresh_replays();
         rearm_escape = false;
         // While the screen is up, escape backs out of it rather than ending the run.
@@ -2584,7 +2836,7 @@ struct Live {
         if (ns.remote_gone) {
             title = net_gone_text(ns.remote_reason, ns.peer_name);
             detail = "THE NETPLAY SESSION HAS ENDED";
-            hint = "ENTER OR A: PLAY OFFLINE    F2: MENU";
+            hint = "ENTER OR A: PLAY OFFLINE    F1: MENU";
         } else if (ns.unstable) {
             title = "CONNECTION UNSTABLE";
             detail = "RECONNECTING... " + std::to_string(ns.unstable_left);
@@ -2638,6 +2890,7 @@ struct Live {
     static constexpr std::uint32_t kHudGrey = 0xFFBEBEBEu, kHudWhite = 0xFFFFFFFFu;
     static constexpr std::uint32_t kHudYellow = 0xFF2DD7FFu;  // marcador
     static constexpr std::uint32_t kHudLeader = 0xFF50DC46u;  // verde de la barra del lider en el juego
+    static constexpr std::uint32_t kHudKo = 0xFF484878u;  // 9.13: personaje derrotado (rojo oscuro, el del port PS2)
     struct HudPiece {
         std::string text;
         std::uint32_t fg;
@@ -2991,7 +3244,8 @@ struct Live {
         const int cells_x = x0 + label_w;
         const int row_h = 12 * s, gap = 3 * s;
         const int info_h = th + 4 * s;
-        const int top = static_cast<int>(h * 742u / 1000u);  // por debajo de los personajes, encima de las barras
+        // Abajo: por debajo de los personajes, encima de las barras de poder. Arriba (9.13): bajo las de vida.
+        const int top = static_cast<int>(h * (settings.meter_top ? 205u : 742u) / 1000u);
         const int box_h = info_h + row_h + gap + row_h + 4 * s + info_h;
         fill_rect(px, w, w, h, x0 - 2 * s, top - s, x1 - x0 + 4 * s, box_h + 2 * s, 0x8C000000u);  // 55%
         const int row_y[2] = {top + info_h, top + info_h + row_h + gap};
@@ -3133,6 +3387,92 @@ struct Live {
     }
 
     // Doble toque para salir (9.9b): aviso en el centro mientras el primer Esc esta armado.
+    // 9.13: las teclas F del port PS2 (F2 aspecto, F3 historial, F5/F8 punto, F6 medidor, F7 cajas, F10 pausa,
+    // F12 un cuadro). Con un menu abierto no hacen nada (el menu tiene las mismas opciones).
+    void training_keys() {
+        using dream::render::vk::Control;
+        if (menu.is_open() || system.is_open()) return;
+        auto onoff = [](bool on) { return on ? std::string("ON") : std::string("OFF"); };
+        KofxiNetStatus ns;
+        const bool online = kofxi_net_status(ns);
+        if (window.pressed(Control::PictureLook)) {
+            const int f = ((settings.sharp_plus ? 1 : settings.smooth ? 2 : 0) + 1) % 3;
+            settings.sharp_plus = f == 1;
+            settings.smooth = f == 2;
+            presenter.sharp_plus = settings.sharp_plus;
+            presenter.set_smooth(settings.smooth || settings.sharp_plus);
+            settings_dirty = true;
+            show_note(std::string("PICTURE LOOK: ") + (f == 1 ? "SHARP+" : f == 2 ? "SMOOTH" : "SHARP"));
+        }
+        if (window.pressed(Control::History)) {
+            settings.input_history = !settings.input_history;
+            settings_dirty = true;
+            show_note("INPUT HISTORY: " + onoff(settings.input_history));
+        }
+        if (window.pressed(Control::FrameMeter)) {
+            settings.frame_meter = !settings.frame_meter;
+            settings_dirty = true;
+            show_note("FRAME METER: " + onoff(settings.frame_meter) + (online ? " (NOT ONLINE)" : ""));
+        }
+        if (window.pressed(Control::Hitboxes)) {
+            settings.hitboxes = !settings.hitboxes;
+            settings_dirty = true;
+            show_note("HITBOXES: " + onoff(settings.hitboxes) + (online ? " (NOT ONLINE)" : ""));
+        }
+        if (window.pressed(Control::PointSave) || window.pressed(Control::PointLoad)) {
+            if (online) show_note("TRAINING POINT: NOT ONLINE");
+            else if (window.pressed(Control::PointSave)) g_point_save_req = true;
+            else g_point_load_req = true;
+        }
+        // F12 mantenida: un cuadro tras otro (despues de un tercio de segundo).
+        static std::chrono::steady_clock::time_point step_held_at{};
+        const bool step_now = window.pressed(Control::FrameStep);
+        bool step_repeat = false;
+        if (window.held(Control::FrameStep)) {
+            const auto now = std::chrono::steady_clock::now();
+            if (step_now) step_held_at = now;
+            else if (now - step_held_at > std::chrono::milliseconds(330)) step_repeat = true;
+        }
+        if (window.pressed(Control::Pause)) toggle_pause();
+        if (step_now || step_repeat) frame_step();
+    }
+
+    void toggle_pause() {
+        KofxiNetStatus ns;
+        if (kofxi_net_status(ns)) { show_note("PAUSE: NOT ONLINE"); return; }
+        if (kofxi_replay_playing() && !kofxi_replay_in_takeover()) {  // la repeticion tiene su propia pausa
+            kofxi_replay_toggle_pause();
+            return;
+        }
+        g_train_paused = !g_train_paused;
+        g_train_steps = 0;
+        std::printf("training: %s (F10)\n", g_train_paused ? "pausa" : "sigue");
+        if (g_train_paused) show_note("PAUSED: F10 GOES ON, F12 ONE FRAME", 0x40000000);
+        else show_note("GOING ON", 1000);
+    }
+
+    void frame_step() {
+        KofxiNetStatus ns;
+        if (kofxi_net_status(ns)) { show_note("ONE FRAME ON: NOT ONLINE"); return; }
+        if (kofxi_replay_playing() && !kofxi_replay_in_takeover()) {
+            kofxi_replay_step();
+            return;
+        }
+        if (!g_train_paused) { toggle_pause(); return; }
+        if (g_train_steps < 2) ++g_train_steps;  // una tecla mantenida no se adelanta a la imagen
+    }
+
+    void draw_note(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const std::string& t) {
+        const unsigned s = std::max(1u, h / 240u);
+        const int tw = static_cast<int>(dream::render::text_width(t, s)) - static_cast<int>(s);
+        const int th = static_cast<int>(dream::render::text_height(s));
+        const int x = static_cast<int>(w / 2) - tw / 2, y = static_cast<int>(h / 20);
+        const int pad = 4 * static_cast<int>(s);
+        dream::render::fill_rect(px, w, w, h, x - pad, y - pad, tw + 2 * pad, th + 2 * pad, 0xD0000000u);
+        dream::render::fill_rect(px, w, w, h, x - pad, y - pad, tw + 2 * pad, static_cast<int>(s), dream::render::kUiOrange);
+        dream::render::draw_text(px, w, w, h, x, y, t, dream::render::TextStyle{0xFFFFFFFFu, 0, s});
+    }
+
     void draw_quit_prompt(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
         const unsigned s = std::max(1u, h / 240u);
         const std::string t = "PRESS ESC AGAIN TO EXIT";
@@ -3299,7 +3639,7 @@ struct Live {
                 boxed(cx, static_cast<int>(124u * h / 480u),
                       "TAKE OVER P" + std::to_string(st.takeover_side + 1) + "   OTHER: " + kOther[std::min(st.takeover_other, 2u)],
                       s1, 0xFF50DCFFu);
-                boxed(cx, static_cast<int>(404u * h / 480u), "TRAINING POINT: TAP RETRY   HOLD BACK TO REPLAY   F2 MENU",
+                boxed(cx, static_cast<int>(404u * h / 480u), "TRAINING POINT: TAP RETRY   HOLD BACK TO REPLAY   F1 MENU",
                       s1, 0xFFFFFFFFu);
                 goto replay_tail;
             }
@@ -3335,6 +3675,7 @@ struct Live {
     struct PanelData {
         unsigned side = 0;
         bool show_tag = true;
+        bool any = true;  // 9.13: el panel tiene algo (con o sin P1 / P2)
         std::string tag, name;
         std::uint32_t name_ink = kHudWhite;
         bool show_wins = false;
@@ -3342,6 +3683,8 @@ struct Live {
         bool show_team = false;
         std::string team[3];
         int leader = -1;  // miembro lider: insignia L y nombre en verde (como su barra en el juego)
+        bool team_ko[3] = {false, false, false};  // 9.13: derrotados
+        int on_screen = -1;  // 9.13: el que esta en pantalla (-1 no se sabe)
         std::vector<std::pair<std::uint16_t, std::uint32_t>> history;
         std::vector<HudPiece> foot;  // lineas al pie, de abajo hacia arriba no: en el orden en que se leen
     };
@@ -3414,7 +3757,12 @@ struct Live {
                     fill_rect(px, pw, pw, ph, m, y - si, bw, bh, kHudLeader);
                     text(m + si, y, "L", 0xFF0A0A0Au, s);
                 }
-                text(nx, y, member.empty() ? "-" : member.substr(0, ncpl), leader ? kHudLeader : kHudWhite, s);
+                // 9.13 (como el port PS2): derrotado en rojo oscuro, lider en verde, el que esta en pantalla en blanco
+                // y los que esperan en gris. Sin saber quien esta en pantalla, todos en blanco como antes.
+                const std::uint32_t ink = d.team_ko[i] ? kHudKo
+                                        : leader ? kHudLeader
+                                        : d.on_screen < 0 || d.on_screen == i ? kHudWhite : kHudGrey;
+                text(nx, y, member.empty() ? "-" : member.substr(0, ncpl), ink, s);
                 y += lh;
             }
             y += si;
@@ -3491,8 +3839,12 @@ struct Live {
             // Seccion TEAM.
             if (settings.team_names && fight_known) {
                 d.show_team = true;
-                for (unsigned i = 0; i < 3; ++i) d.team[i] = fv.team[side][i];
+                for (unsigned i = 0; i < 3; ++i) {
+                    d.team[i] = fv.team[side][i];
+                    d.team_ko[i] = fv.ko[side][i];
+                }
                 d.leader = fv.leader[side];
+                d.on_screen = fv.on_screen[side];
             }
             // Seccion INPUT HISTORY: repeticion o partida en vivo, o la pelea propia sin red. Lo que juega la
             // CPU no tiene botones que mostrar.
@@ -3508,7 +3860,9 @@ struct Live {
                 if (d.history.size() > 40) d.history.resize(40);
             }
             // La etiqueta P1 / P2 solo aparece si queda alguna seccion encendida en ese panel.
-            d.show_tag = !d.name.empty() || d.show_team || history_on;
+            // 9.13: VIDEO > P1 / P2 LABELS (como en el port PS2) los quita.
+            d.any = !d.name.empty() || d.show_team || history_on;
+            d.show_tag = settings.overlay_labels && d.any;
         }
         // Pie izquierdo: FPS y datos de red (F10). Pie derecho: quien mira.
         if (show_fps) {
@@ -3542,7 +3896,7 @@ struct Live {
         if (panel_buf.size() < static_cast<std::size_t>(pw) * ph) panel_buf.resize(static_cast<std::size_t>(pw) * ph);
         for (unsigned i = 0; i < 2; ++i) {
             // Sin secciones ni pie, el panel no se dibuja: queda solo el arte.
-            if (!data[i].show_tag && data[i].foot.empty()) continue;
+            if (!data[i].any && data[i].foot.empty()) continue;
             std::uint32_t unused = 0;
             dream::render::begin_layer(nullptr, pw, ph, pw, ph);
             draw_panel(&unused, pw, ph, data[i]);
@@ -3709,6 +4063,7 @@ struct Live {
     bool panels_active = false;  // WINDOW 16:9 y las franjas miden lo suficiente: la info va al costado
 #ifdef KOFXI_WINDOWS_UI
     dream::render::vk::Presenter panel_layer[2];
+    std::uint32_t ui_draw_w = 0, ui_draw_h = 0;  // 9.13: tamano con que se dibujo el menu (raton)
     bool panel_ok = false;
     bool panel_uploaded[2] = {false, false}, panel_visible[2] = {false, false};
     std::uint64_t panel_hash[2] = {0, 0};
@@ -3719,7 +4074,14 @@ struct Live {
 #ifdef KOFXI_WINDOWS_UI
     kofxi::desktop::PlayerDisplay display;
     dream::render::vk::Presenter artwork;
-    bool artwork_ready = false, artwork_tried = false;
+    bool artwork_ready = false, artwork_tried = false, artwork_created = false;
+    std::string artwork_key;  // 9.13: que arte esta subido (archivo, o el del port y su tamano)
+    bool artwork_png_failed = false;
+    std::vector<std::uint32_t> art_png;  // 9.13: el PNG ya leido, para volver a componer al cambiar de tamano
+    unsigned art_png_w = 0, art_png_h = 0;
+    std::string art_png_source;
+    int artwork_png_tries = 0;
+    std::chrono::steady_clock::time_point artwork_retry_at{};
 #endif
     dream::render::DisplayList decoder;
     dream::render::vk::FrameGeometry geometry;
@@ -4187,7 +4549,7 @@ void usage(const char* argv0, std::FILE* out) {
         "                         whole run to the panel, so --unthrottled with a window measures\n"
         "                         the refresh rate rather than the emulator.\n"
         "  --bindings FILE        controller bindings; the default is one file per user, shared\n"
-        "                         by every title. Open Controllers from the F2 menu.\n"
+        "                         by every title. Open Controllers from the F1 menu.\n"
         "  --launch-menu          open the main menu before playing (--window)\n"
         "  --registrar-cuadros [DIR]  log both fighters frame by frame and a summary of every attack\n"
         "                         (startup, active, recovery, advantage) to DIR (default: logs/cuadros); offline only\n"
@@ -4195,9 +4557,9 @@ void usage(const char* argv0, std::FILE* out) {
         "                         the result goes to logs/verificacion-replays.txt (exit code 1 if one drifts)\n"
         "  --settings FILE        video, audio and cheats for the player menu\n"
 #ifdef KOFXI_WINDOWS_UI
-        "                         the game TOML stores the portable profile. F2 opens the menu.\n"
+        "                         the game TOML stores the portable profile. F1 opens the menu.\n"
 #else
-        "                         the default is settings.txt next to the bindings. F2 opens it.\n"
+        "                         the default is settings.txt next to the bindings. F1 opens it.\n"
 #endif
         "  --vmu FILE             a 128 KB memory-card image; writes are saved back to it.\n"
         "  --flash-persist        write the console flash back to the --flash file at the stop and\n"
@@ -4213,11 +4575,14 @@ void usage(const char* argv0, std::FILE* out) {
         "\n"
         "In the window: arrow keys are the d-pad, Z X A S are A B X Y, return is start, Q and W\n"
         #ifdef KOFXI_WINDOWS_UI
-        "are the triggers, F10 toggles FPS, F11/Alt+Enter fullscreen, Ctrl+F11 captures, F12 writes\n"
+        "are the triggers, F10 pauses, F12 one frame, F11/Alt+Enter fullscreen, Ctrl+F11 captures,\n"
+        "Print Screen writes a screenshot, F1 opens the menu, escape quits.\n"
+        "F2 picture look, F3 input history, F5/F8 save/load the training point, F6 frame meter, F7 hitboxes,\n"
+        "F9 mute.\n"
 #else
         "are the triggers, F10 toggles the frame-rate counter, F11 captures the frame, F12 writes\n"
-#endif
         "a screenshot, F2 opens mode and video settings, escape quits.\n"
+#endif
         "\n"
         "How long to run:\n"
         "  --max-frames N         stop after N guest frames. Without it, and without\n"
@@ -4951,7 +5316,7 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
         // down for a human, and a config without one still gets a window with a name on it.
         if (!live->start(
                 scale, validation, smooth_present,
-                cfg.title.empty() ? std::string("Dream Recomp") : cfg.title + " - Dream Recomp")) {
+                cfg.title.empty() ? std::string("KOF XI") : cfg.title)) {  // 9.13: solo el juego, como en el port PS2
             std::fprintf(stderr, "window: %s\n", live->error.c_str());
             return 2;
         }
@@ -5028,7 +5393,8 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
         }
       }  // !reuse_window
 #ifdef KOFXI_WINDOWS_UI
-        std::printf("F2 / Select+RB: Controllers, System, Cheats. Select: ficha. F11 / Alt+Enter: pantalla completa.\n");
+        std::printf("F1 / Select+RB: menu. Select: ficha. F11 / Alt+Enter: pantalla completa. F2 aspecto, F3 historial, "
+                    "F5/F8 punto, F6 medidor, F7 cajas, F10 pausa, F12 un cuadro, Impr Pant: captura.\n");
 #else
         std::printf("F2 opens the main menu: Controllers, System, Cheats\n");
 #endif
@@ -5104,6 +5470,27 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
                         std::chrono::duration<double>(cut));
                 }
                 replay_prev_cycles = sys.ctx.cycles;
+            }
+            // 9.13: TRAINING > SPEED (75/50/25 %), sin red y fuera de las repeticiones: cada cuadro dura mas.
+            {
+                static std::uint64_t speed_prev_cycles = 0;
+                KofxiNetStatus speed_net;
+                const unsigned pct = (kofxi_net_status(speed_net) || kofxi_replay_playing())
+                                         ? 100u : std::clamp(live->settings.speed, 25u, 100u);
+                if (pct < 100 && speed_prev_cycles && sys.ctx.cycles > speed_prev_cycles) {
+                    const double dt = static_cast<double>(sys.ctx.cycles - speed_prev_cycles) / 200e6;
+                    paused_for += std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                        std::chrono::duration<double>(dt * (100.0 / pct - 1.0)));
+                }
+                speed_prev_cycles = sys.ctx.cycles;
+#ifdef DREAM_WITH_AUDIO
+                static unsigned speed_applied = 100;
+                if (g_live_sink && pct != speed_applied) {
+                    g_live_sink->set_speed(pct / 100.0);
+                    speed_applied = pct;
+                    std::printf("training: velocidad %u%%\n", pct);
+                }
+#endif
             }
             // Wait before polling SDL, so the next guest frame receives fresh input.
             if (!unthrottled) {
@@ -5190,6 +5577,21 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
                 }
                 if (waited) paused_for += std::chrono::steady_clock::now() - paused_at;
             }
+            // 9.13: TRAINING > PAUSE (F10) / ONE FRAME ON (F12), sin red: el juego espera; cada paso deja pasar uno.
+            if (g_train_paused && (net_running || (kofxi_replay_playing() && !kofxi_replay_in_takeover()))) {
+                g_train_paused = false;  // empezo una partida en red o una repeticion
+                g_note_text.clear();
+            }
+            if (g_train_paused && !net_running) {
+                const auto paused_at = std::chrono::steady_clock::now();
+                while (g_train_paused && g_train_steps == 0) {
+                    if (!live->present(sys.spg.frames(), sys.ctx.cycles))
+                        throw StopRun{"the window was closed"};
+                    std::this_thread::sleep_for(std::chrono::milliseconds(8));
+                }
+                if (g_train_steps > 0) --g_train_steps;
+                paused_for += std::chrono::steady_clock::now() - paused_at;
+            }
             // Scripted presses win while they are held, so --press still works with a window open.
             dream::maple::ControllerState player2;
             live->read_controls(player2, 1);
@@ -5210,6 +5612,17 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
                 static unsigned pt_frames = 0;
                 static bool pt_long = false;
                 const bool replay_free = kofxi_replay_playing() && !takeover;
+                // 9.13: F5 = mantener (guardar el punto / seguir la repeticion), F8 = tocar (volver / reintentar).
+                if (!net_running && g_point_save_req && !replay_free) {
+                    if (takeover) kofxi_replay_takeover_resume();
+                    else if (dummy_ok) kofxi_point_request(KofxiPoint::Save);
+                }
+                if (!net_running && g_point_load_req) {
+                    if (takeover) kofxi_replay_takeover_retry();
+                    else if (replay_free) kofxi_replay_takeover(live->settings.take_side, live->settings.take_other);
+                    else if (dummy_ok) kofxi_point_request(KofxiPoint::Load);
+                }
+                g_point_save_req = g_point_load_req = false;
                 if (!net_running && pt_btn) {
                     if (++pt_frames == 30u && !replay_free) {
                         pt_long = true;

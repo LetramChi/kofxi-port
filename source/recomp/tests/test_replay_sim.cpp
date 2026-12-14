@@ -21,6 +21,10 @@ void kofxi_team_ids(const unsigned char*, unsigned side, unsigned out[3]) { out[
 const char* kofxi_char_name(unsigned id) { static const char* n[] = {"ASH","OSWALD"}; return id < 2 ? n[id] : id==30 ? "KYO" : "IORI"; }
 static int g_stub_leader[2] = {0, 2};  // P1: primer miembro, P2: el tercero (como Tizoc en el ejemplo)
 int kofxi_team_leader(const unsigned char*, unsigned side) { return g_stub_leader[side]; }
+void kofxi_team_state(const unsigned char*, unsigned, bool ko[3], unsigned place[3], int& on_screen) {
+    for (unsigned i = 0; i < 3; ++i) { ko[i] = false; place[i] = i; }
+    on_screen = -1;
+}
 bool kofxi_versus_active() { return false; }
 bool g_kofxi_net_inputs_on = false; std::uint16_t g_kofxi_net_inputs[2] = {0xFFFF, 0xFFFF};
 bool kofxi_net_on() { return false; }

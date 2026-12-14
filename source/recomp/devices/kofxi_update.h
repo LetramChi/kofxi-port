@@ -6,7 +6,8 @@
 // se comprueba con el SHA256.txt adjunto al mismo release, y se reemplazan los archivos del programa
 // (exe, dll, README, licencias...). Nunca se tocan config/, saves/, replays/, logs/, data/ ni
 // overlays/ (si ya existen). Windows no deja escribir sobre un exe en uso pero si renombrarlo: cada
-// archivo reemplazado queda como <nombre>.old y se borra en el siguiente arranque. Si algo falla a
+// archivo reemplazado queda como <nombre>.old y en el siguiente arranque pasa a backup/ (9.13; antes se
+// borraba). Si algo falla a
 // mitad, se deshacen los cambios y el juego sigue como estaba.
 #include <cstddef>
 #include <filesystem>
@@ -44,7 +45,7 @@ bool kofxi_update_install(const KofxiUpdateInfo& info, const std::filesystem::pa
 bool kofxi_update_apply_zip(const std::string& zip_bytes, const std::string& expected_sha,
                             const std::filesystem::path& root, std::string& error_en);
 
-// Al arrancar: borra los *.old que dejo una actualizacion anterior.
+// Al arrancar: mueve a backup/ los *.old que dejo una actualizacion (reemplaza el backup anterior) y borra los *.new.
 void kofxi_update_cleanup(const std::filesystem::path& root);
 
 // Abre la pagina del release en el navegador (si la actualizacion automatica no se pudo hacer).

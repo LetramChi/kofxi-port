@@ -27,6 +27,7 @@ void kofxi_state_load_portable(dream::System& sys, const std::vector<std::uint8_
 std::uint32_t kofxi_match_signature(const unsigned char* ram);
 void kofxi_team_ids(const unsigned char* ram, unsigned side, unsigned out[3]);
 int kofxi_team_leader(const unsigned char* ram, unsigned side);
+void kofxi_team_state(const unsigned char* ram, unsigned side, bool ko[3], unsigned place[3], int& on_screen);
 const char* kofxi_char_name(unsigned id);
 bool kofxi_versus_active();
 
@@ -337,9 +338,26 @@ KofxiFightView kofxi_fight_view(const unsigned char* ram) {
     for (unsigned side = 0; side < 2; ++side) {
         unsigned ids[3];
         kofxi_team_ids(ram, side, ids);
-        for (unsigned i = 0; i < 3; ++i) {
+        bool ko[3];
+        unsigned place[3];
+        int on = -1;
+        kofxi_team_state(ram, side, ko, place, on);
+        for (unsigned i = 0; i < 3; ++i) {  // i = miembro (orden de eleccion); place[i] = su lugar en la pelea
             const char* n = kofxi_char_name(ids[i]);
-            if (n) v.team[side][i] = n;
+            if (n) v.team[side][place[i]] = n;
+            v.ko[side][place[i]] = ko[i];
+        }
+        v.on_screen[side] = on >= 0 ? static_cast<int>(place[on]) : -1;
+        {   // 9.13: en startup.log cada cambio del equipo (para comprobar el orden de pelea y quien esta en pantalla)
+            static std::string last[2];
+            char line[160];
+            std::snprintf(line, sizeof line, "lugares %u%u%u, en pantalla %d, KO %d%d%d", place[0], place[1], place[2], on,
+                          ko[0] ? 1 : 0, ko[1] ? 1 : 0, ko[2] ? 1 : 0);
+            if (last[side] != line) {
+                last[side] = line;
+                std::printf("equipo P%u: %s (%s / %s / %s)\n", side + 1, line, v.team[side][0].c_str(),
+                            v.team[side][1].c_str(), v.team[side][2].c_str());
+            }
         }
         LeaderMemo& memo = g_leader_memo[side];
         const bool same_team = memo.ids[0] == ids[0] && memo.ids[1] == ids[1] && memo.ids[2] == ids[2];
@@ -350,7 +368,7 @@ KofxiFightView kofxi_fight_view(const unsigned char* ram) {
         } else if (!same_team) {
             memo = LeaderMemo{};
         }
-        v.leader[side] = memo.slot;
+        v.leader[side] = memo.slot >= 0 && memo.slot < 3 ? static_cast<int>(place[memo.slot]) : -1;
     }
     return v;
 }

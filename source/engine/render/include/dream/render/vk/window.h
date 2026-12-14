@@ -57,7 +57,17 @@ enum class Control : unsigned {
     ToggleOverlay,
     ToggleFullscreen,
 #endif
-    ToggleNames,  // F7: nombres de los jugadores en red (fase 9.4b)
+    ToggleNames,  // 9.13: sin tecla (antes F7); PLAYERS en el menu
+    // 9.13: las teclas del programa iguales a las del port PS2.
+    PictureLook,  // F2: SHARP / SHARP+ / SMOOTH
+    History,      // F3: historial de entradas
+    TrainRecKey,  // F4: (reservada; la grabacion va por el boton TRAINING REC/PLAY, F4 de fabrica)
+    PointSave,    // F5: guardar el punto de batalla (como mantener TRAINING POINT)
+    FrameMeter,   // F6
+    Hitboxes,     // F7
+    PointLoad,    // F8: volver al punto (como tocar TRAINING POINT)
+    Pause,        // F10
+    FrameStep,    // F12: un cuadro
     Count
 };
 
@@ -83,6 +93,10 @@ public:
     void destroy();
 #ifdef KOFXI_WINDOWS_UI
     void start_fullscreen(bool enabled) noexcept { initial_fullscreen_ = enabled; }
+    // 9.13: la ventana se crea oculta y aparece con el primer cuadro (o al llamar a show()).
+    void show();
+    // 9.13: arranca en pantalla completa y sigue oculta (show() la muestra con el tamano de la pantalla).
+    bool hidden_fullscreen() const noexcept { return hidden_ && initial_fullscreen_; }
     bool fullscreen() const noexcept;
     bool set_fullscreen(bool enabled);
     // Forma de la ventana (9.9.3): 16:9 (juego 4:3 al centro, marco a los lados) o 4:3. start_ fija la
@@ -120,6 +134,13 @@ public:
     // Digitos, punto, dos puntos y retroceso ('\b') tecleados desde el poll() anterior, para los
     // campos de texto del menu (la IP de NETPLAY). No cambia lo que llega al juego.
     const std::string& typed() const noexcept { return typed_; }
+    // 9.13: el raton, para el menu (como el del port PS2). Posicion en pixeles de la ventana (los del
+    // swapchain), y lo que paso desde el poll() anterior: si se movio, clics (1 izquierdo, 3 derecho) y rueda.
+    int mouse_x() const noexcept { return mouse_x_; }
+    int mouse_y() const noexcept { return mouse_y_; }
+    bool mouse_moved() const noexcept { return mouse_moved_; }
+    bool mouse_clicked(int button) const noexcept { return button >= 1 && button <= 3 && mouse_click_[button - 1]; }
+    int mouse_wheel() const noexcept { return mouse_wheel_; }
     // Copia un texto al portapapeles del sistema (codigo de partida, fase 10.5).
     void set_clipboard(const std::string& text);
 
@@ -219,6 +240,8 @@ private:
     bool held_[static_cast<unsigned>(Control::Count)]{};
     bool pressed_[static_cast<unsigned>(Control::Count)]{};
     std::string typed_;
+    int mouse_x_ = -1, mouse_y_ = -1, mouse_wheel_ = 0;
+    bool mouse_moved_ = false, mouse_click_[3] = {false, false, false};
     bool running_ = true;
     std::string error_;
 
@@ -271,6 +294,9 @@ private:
     std::uint64_t quit_armed_ms_ = 0;
 #ifdef KOFXI_WINDOWS_UI
     bool initial_fullscreen_ = false, block_return_ = false;
+    bool hidden_ = false;
+    int windowed_w_ = 0, windowed_h_ = 0;  // 9.13: tamano de la ventana al salir de pantalla completa
+    std::uint32_t windowed_display_ = 0;
     bool wide_target_ = true, shape_pending_ = false;
     std::array<kofxi::desktop::ArcadeButtons, 2> arcade_buttons_{};
     bool desktop_button(SDL_Gamepad* g, int code) const;

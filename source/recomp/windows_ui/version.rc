@@ -1,5 +1,9 @@
 #include <winver.h>
 
+// 9.13: el icono del port PS2 de KOF XI (engine/assets/kofxi.ico de kofxi-ps2-port, 16 a 256 px), el mismo en
+// los dos ports. Explorer, los accesos directos, la barra de tareas y la ventana del juego lo muestran.
+1 ICON "kofxi.ico"
+
 LANGUAGE 0x09, 0x01
 
 VS_VERSION_INFO VERSIONINFO
@@ -17,8 +21,8 @@ BEGIN
         BEGIN
             VALUE "FileDescription", "KOF XI (Atomiswave) for Windows"
             VALUE "FileVersion", "9.8"
-            VALUE "InternalName", "kofxi_boot"
-            VALUE "OriginalFilename", "kofxi_boot.exe"
+            VALUE "InternalName", "KOFXI"
+            VALUE "OriginalFilename", "KOFXI.exe"
             VALUE "ProductName", "KOF XI (Atomiswave)"
             VALUE "ProductVersion", "9.8"
         END

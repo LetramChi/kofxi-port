@@ -51,6 +51,10 @@ public:
     std::uint64_t holds = 0, held_dropped = 0;
     // Sends whatever is buffered, whether or not it fills a block. For the end of a run.
     void flush();
+    // 9.13 (TRAINING > SPEED): el sonido se toca a esta velocidad (0.25 a 1.0), mas lento y mas grave, al
+    // ritmo del juego lento. Se combina con el ajuste de ritmo.
+    void set_speed(double speed);
+    double speed() const noexcept { return speed_; }
 
     // How many samples the device still has to play. The launcher uses it to tell "the guest is
     // ahead" from "the guest is behind" when it reports.
@@ -95,6 +99,7 @@ private:
     std::uint64_t last_block_ms_ = 0;  // reloj real del ultimo bloque (para distinguir pausas)
     std::vector<std::int16_t> block_;
     unsigned rate_ = 44100;
+    double speed_ = 1.0;
     std::string error_;
 };
 

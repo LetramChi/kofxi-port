@@ -107,6 +107,7 @@ struct Layer {
     u32* buf = nullptr;  // nullptr: solo la huella
     int w = 0, h = 0;
     float fx = 1.0f, fy = 1.0f;  // pixeles de la capa por pixel del cuadro
+    int ox = 0, oy = 0;          // 9.13: donde empieza el cuadro dentro de la capa (set_layer_view)
     std::uint64_t hash = 0;
 };
 Layer g_layer;
@@ -119,8 +120,8 @@ void mix(std::uint64_t v) {
     }
 }
 
-int to_x(int v) { return static_cast<int>(std::lround(static_cast<float>(v) * g_layer.fx)); }
-int to_y(int v) { return static_cast<int>(std::lround(static_cast<float>(v) * g_layer.fy)); }
+int to_x(int v) { return g_layer.ox + static_cast<int>(std::lround(static_cast<float>(v) * g_layer.fx)); }
+int to_y(int v) { return g_layer.oy + static_cast<int>(std::lround(static_cast<float>(v) * g_layer.fy)); }
 
 // Rectangulo en coordenadas de la capa: colour (alfa normal) sobre la capa (premultiplicada).
 void layer_rect(int x, int y, int w, int h, u32 colour) {
@@ -161,6 +162,18 @@ void begin_layer(u32* layer, unsigned layer_w, unsigned layer_h, unsigned frame_
     g_layer.hash = 1469598103934665603ull;
     mix(layer_w);
     mix(layer_h);
+    mix(frame_w);
+    mix(frame_h);
+}
+
+void set_layer_view(int origin_x, int origin_y, unsigned used_w, unsigned used_h, unsigned frame_w, unsigned frame_h) {
+    g_layer.ox = origin_x;
+    g_layer.oy = origin_y;
+    g_layer.fx = frame_w ? static_cast<float>(used_w) / static_cast<float>(frame_w) : 1.0f;
+    g_layer.fy = frame_h ? static_cast<float>(used_h) / static_cast<float>(frame_h) : 1.0f;
+    mix(static_cast<std::uint64_t>(origin_x) << 32 | static_cast<std::uint32_t>(origin_y));
+    mix(used_w);
+    mix(used_h);
     mix(frame_w);
     mix(frame_h);
 }

@@ -22,6 +22,9 @@ if(WIN32 AND TARGET kofxi_boot)
     "${CMAKE_CURRENT_SOURCE_DIR}/portable_win.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/version.rc")
   target_link_libraries(kofxi_boot PRIVATE comdlg32)  # elegir kofxi.zip la primera vez (fase 10.5)
+  # 9.13: en Windows el programa se llama KOFXI.exe, como en el port PS2 (el target sigue siendo kofxi_boot).
+  set_target_properties(kofxi_boot PROPERTIES OUTPUT_NAME "KOFXI")
+  set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/version.rc" APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/kofxi.ico")
   target_include_directories(kofxi_boot PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   if(MSVC)
     target_link_options(kofxi_boot PRIVATE /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)

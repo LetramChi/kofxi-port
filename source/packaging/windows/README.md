@@ -1,15 +1,15 @@
 # KOF XI (Atomiswave) para Windows x64 · Versión 1.0
 
-Abre **kofxi_boot.exe** desde la carpeta del juego. RetroFE, CoinOPS y Playnite pueden lanzar ese mismo archivo con los argumentos vacíos. Necesitas un controlador gráfico con Vulkan y una carpeta en la que puedas guardar cambios.
+Abre **KOFXI.exe** desde la carpeta del juego. RetroFE, CoinOPS y Playnite pueden lanzar ese mismo archivo con los argumentos vacíos. Necesitas un controlador gráfico con Vulkan y una carpeta en la que puedas guardar cambios.
 
 ## Si ya jugabas con la Fase 8.3
 
-Cierra el juego y copia el **kofxi_boot.exe** de esta entrega sobre el de tu instalación. Puedes usar tu configuración, el cartucho preparado, los guardados y los marcos actuales. Puedes consultar la versión en **Propiedades → Detalles** del EXE.
+Cierra el juego y copia el **KOFXI.exe** de esta entrega sobre el de tu instalación. Puedes usar tu configuración, el cartucho preparado, los guardados y los marcos actuales. Puedes consultar la versión en **Propiedades → Detalles** del EXE.
 
 ## Primera instalación con tu copia de kofxi.zip
 
 1. Extrae el ZIP del juego entero en una carpeta.
-2. Abre **kofxi_boot.exe**. La primera vez pide tu **kofxi.zip** (el set de Atomiswave), lo verifica y prepara el juego en unos segundos. Si dejas kofxi.zip en **roms** o junto al EXE, o lo arrastras sobre el EXE, no pregunta nada. No hace falta Python.
+2. Abre **KOFXI.exe**. La primera vez pide tu **kofxi.zip** (el set de Atomiswave), lo verifica y prepara el juego en unos segundos. Si dejas kofxi.zip en **roms** o junto al EXE, o lo arrastras sobre el EXE, no pregunta nada. No hace falta Python.
 3. Desde ahí se juega directamente desde el EXE.
 
 ## Qué incluir al compartir
@@ -18,7 +18,7 @@ El ZIP de jugadores contiene el port compilado y el preparador. Cada persona pue
 
 | En la carpeta del juego | Uso |
 |---|---|
-| kofxi_boot.exe, SDL3.dll, libc++.dll, libunwind.dll | Los cuatro archivos van juntos en la raíz. |
+| KOFXI.exe, SDL3.dll, libc++.dll, libunwind.dll | Los cuatro archivos van juntos en la raíz. |
 | config/kofxi.toml | Configuración de arranque, pantalla, controles y trucos. Para un perfil nuevo, usa el TOML del ZIP de jugadores. |
 | config/extracted/kofxi_payload.bin | Programa del juego extraído de tu ROM. El EXE lo necesita al arrancar. |
 | data/*.dec | Ocho chips del cartucho preparado. Conserva todos. Si faltan, el EXE vuelve a pedir kofxi.zip. |

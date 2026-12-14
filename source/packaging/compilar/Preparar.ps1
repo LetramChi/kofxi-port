@@ -1,4 +1,4 @@
-# Prepara tu ROM y compila kofxi_boot.exe en este PC, solo con las herramientas de la carpeta tools.
+# Prepara tu ROM y compila KOFXI.exe en este PC, solo con las herramientas de la carpeta tools.
 # Uso: doble clic en Preparar.cmd, o  .\Preparar.ps1 [ruta\a\kofxi.zip]
 # -SoloComprobar: sin ROM, compila lo que no depende del juego (lo usa GitHub para probar el kit).
 param([string]$Rom = "", [switch]$SoloComprobar)
@@ -41,5 +41,5 @@ if ($SoloComprobar) {
 Ejecutar "cmake" @("--build", $build, "--target", "kofxi_boot")
 
 Write-Host "3/3  Copiando el juego..." -ForegroundColor Yellow
-Copy-Item "$build\games\kofxi\kofxi_boot.exe" . -Force
-Write-Host "Listo: abre kofxi_boot.exe" -ForegroundColor Green
+Copy-Item "$build\games\kofxi\KOFXI.exe" . -Force
+Write-Host "Listo: abre KOFXI.exe" -ForegroundColor Green

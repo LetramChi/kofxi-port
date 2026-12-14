@@ -1234,6 +1234,43 @@ int kofxi_team_leader(const unsigned char* ram, unsigned side) {
     const unsigned slot = read(ram, team + 0x51, 1);
     return slot < 3 ? static_cast<int>(slot) : -1;
 }
+// 9.13 (como el panel TEAM del port PS2): de cada miembro (en el orden en que se eligieron), si esta derrotado
+// (vida 0xFFFF, el mismo dato que usa el dano del combo) y su lugar en el orden de pelea (byte de posicion
+// team + 0x15C + 0x20 * miembro, sin el bit 7). place[] queda {0,1,2} si los tres lugares no son 0, 1 y 2.
+// on_screen: el miembro que esta en pantalla, por los personajes vivos de la tabla de objetos (el byte team+0x53
+// puede quedarse en el anterior durante un cambio); -1 si no se sabe.
+void kofxi_team_state(const unsigned char* ram, unsigned side, bool ko[3], unsigned place[3], int& on_screen) {
+    const unsigned team = kTeam + side * kStride;
+    bool seen[3] = {false, false, false};
+    bool ok = true;
+    for (unsigned slot = 0; slot < 3; ++slot) {
+        ko[slot] = read(ram, team + 0x154 + slot * 0x20, 2) > 0x7FFFu;
+        place[slot] = read(ram, team + 0x15C + slot * 0x20, 1) & 0x7Fu;
+        if (place[slot] > 2 || seen[place[slot]]) ok = false;
+        else seen[place[slot]] = true;
+    }
+    if (!ok)
+        for (unsigned slot = 0; slot < 3; ++slot) place[slot] = slot;
+    const unsigned point = read(ram, team + kPoint, 1);
+    bool live[3] = {false, false, false};
+    unsigned count = 0;
+    for (unsigned i = 0; i < 12; ++i) {
+        const auto p = read(ram, 0x217FD0 + 4 * i);
+        if (!pointer(p, 0x35A)) continue;
+        const auto descriptor = read(ram, (p & 0xFFFFFF) + 0xDC);
+        const auto slot = (descriptor >> 4) & 3u;
+        if (!(descriptor & 0x300u) || (descriptor & 3u) != side || slot >= 3 || ko[slot]) continue;
+        if (!live[slot]) ++count;
+        live[slot] = true;
+    }
+    on_screen = -1;
+    if (count == 1) {
+        for (unsigned slot = 0; slot < 3; ++slot)
+            if (live[slot]) on_screen = static_cast<int>(slot);
+    } else if (point < 3 && (count == 0 || live[point]) && !ko[point]) {
+        on_screen = static_cast<int>(point);
+    }
+}
 const char* kofxi_char_name(unsigned id) {
     static const char* const kNames[] = {
         "ASH", "OSWALD", "SHEN WOO", "ELISABETH", "DUO LON", "BENIMARU", "TERRY", "KIM",

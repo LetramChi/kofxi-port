@@ -158,8 +158,9 @@ Bindings Bindings::defaults() {
     // en plena pelea abria el menu de la placa y reiniciaba el juego). Se asignan en Controllers, y
     // F2 > System > BOARD TEST entra sin tecla.
     // Despues de la 9.11: acciones de TRAINING, fuera de los botones del juego (F5/F6, R3/L3).
-    k.keyboard[PadControl::TrainRec] = key("F5");
-    k.keyboard[PadControl::TrainPoint] = key("F6");
+    // 9.13: las teclas F son las del port PS2 (F5 guarda el punto, F8 vuelve a el; F6 es el medidor). La
+    // grabacion queda en F4 y TRAINING POINT, en el teclado, son F5/F8 (en el mando sigue L3).
+    k.keyboard[PadControl::TrainRec] = key("F4");
     k.keyboard[PadControl::X] = key("Z");
     k.keyboard[PadControl::Y] = key("X");
     k.keyboard[PadControl::Start] = key("Return");
@@ -225,7 +226,7 @@ Bindings Bindings::defaults() {
 
 std::string Bindings::to_text() const {
     std::ostringstream o;
-    o << "# dream-recomp input bindings. Rewritten whenever they change in the UI.\n"
+    o << "# KOF XI input bindings. Rewritten whenever they change in the UI.\n"
       << "# Physical inputs are SDL's own names, so this file survives an SDL upgrade.\n"
       << "version = 1\n"
       << "deadzone = " << deadzone_percent << "\n"
@@ -320,6 +321,10 @@ Bindings Bindings::from_text(std::string_view text, std::string* warnings) {
         }
         (*current)[c] = b;
     }
+    // 9.13: archivos de antes, con las teclas de TRAINING de fabrica en F5/F6 (ahora son del programa).
+    auto is_key = [](const Binding& b, const char* name) { return b.source == BindSource::Key && b.code == name; };
+    if (is_key(out.keyboard[PadControl::TrainRec], "F5")) out.keyboard[PadControl::TrainRec] = Binding{BindSource::Key, "F4", 1};
+    if (is_key(out.keyboard[PadControl::TrainPoint], "F6")) out.keyboard[PadControl::TrainPoint] = Binding{};
     return out;
 }
 

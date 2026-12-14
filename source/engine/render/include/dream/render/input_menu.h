@@ -192,6 +192,11 @@ struct SystemSettings {
     // Visor de cajas (TRAINING > HITBOXES): ataque, cuerpo, guardia, agarre y empuje sobre el juego. Solo sin
     // red y al ver una repeticion.
     bool hitboxes = false;
+    // 9.13 (como el port PS2): TRAINING > METER POSITION, abajo (sobre las barras de poder) o arriba (bajo las
+    // de vida). Se guarda.
+    bool meter_top = false;
+    // TRAINING > SPEED: 100, 75, 50 o 25 %, solo sin red y solo en esta corrida (no se guarda).
+    unsigned speed = 100;
     // Muneco de practica (TRAINING > DUMMY): lado (0 apagado, 1 P1, 2 P2, 3 ambos), guardia (0 no, 1 siempre,
     // 2 despues del 1er golpe, 3 al azar), tipo de guardia (0 de pie, 1 agachado) y postura (0 de pie,
     // 1 agachado, 2 saltando). Solo sin red; se maneja simulando el control de ese lado.
@@ -214,6 +219,10 @@ struct SystemSettings {
     unsigned take_other = 0;     // TAKE OVER: otro lado (0 sigue la repeticion, 1 muneco, 2 segundo mando)
     // 9.9.3: los tres personajes de cada equipo en los paneles laterales (solo con WINDOW 16:9).
     bool team_names = true;
+    // 9.13: arte del overlay (VIDEO > OVERLAY IMAGE): vacio = el PNG del perfil (overlays/kofxi.png),
+    // "builtin" = el arte que dibuja el port (como en el port PS2), o el nombre de un .png de overlays/.
+    std::string overlay_image;
+    bool overlay_labels = true;  // P1 / P2 arriba de cada lado del overlay
     // PLAYERS (9.9.3): nombre y marcador son una sola seccion con tres estados: 0 apagado, 1 nombre,
     // 2 nombre + marcador. Se guardan como los dos ajustes de siempre (net_show_names / net_show_score).
     unsigned players_state() const noexcept { return !net_show_names ? 0u : net_show_score ? 2u : 1u; }
@@ -243,7 +252,8 @@ public:
     enum class Action { None, Changed, Exit, Close, Launch, Reset, Controllers, ToggleFullscreen,
                         NetStart, NetCancel, NetLeave, NetDelay, BackToControllers, ReplayPlay, BoardTest, Update,
                         OpenDownloadPage, JoinP2, RecRecord, RecPlay, RecClear,
-                        TakeOver, TakeRetry, TakeResume, ReplayStop };
+                        TakeOver, TakeRetry, TakeResume, ReplayStop,
+                        Pause, FrameStep };  // 9.13: TRAINING > PAUSE / ONE FRAME ON
     // Pagina REPLAYS (fase 11): una fila por repeticion, de 10 en 10.
     struct ReplayRow {
         std::string label, value, team1, team2;
@@ -356,10 +366,24 @@ public:
     void set_fullscreen(bool enabled) noexcept { fullscreen_ = enabled; }
 
     void draw(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height) const;
+    // 9.13 (menu como el del port PS2): dos columnas. A la izquierda las acciones y las categorias; a la
+    // derecha las opciones de la categoria. right_focus(): las opciones tienen el foco.
+    bool right_focus() const noexcept { return open_ && page_ != kHomePage; }
+    // Raton: resalta la fila bajo el puntero (coordenadas del dibujo de draw). false si no hay ninguna.
+    bool select_at(int x, int y);
+    // Pruebas y atajos: pone el cursor en la fila de esa etiqueta en la pagina abierta.
+    bool select_label(const std::string& label);
+    std::string current_label() const;
+    // Archivos .png de overlays/ para OVERLAY IMAGE (el juego los lista al abrir el menu).
+    void set_overlay_images(std::vector<std::string> names) { overlay_images_ = std::move(names); }
+    // 9.13: el juego en pausa de TRAINING (F10), para la fila PAUSE.
+    void set_paused(bool paused) noexcept { paused_ = paused; }
 
 private:
     enum Page : int { kHomePage, kSystemPage, kCheatsPage, kNetplayPage, kPadTestPage, kOverlayPage, kReplaysPage,
-                      kTrainingPage, kNetInfoPage, kDummyPage, kRecordPage };
+                      kTrainingPage, kNetInfoPage, kDummyPage, kRecordPage,
+                      kVideoPage, kControlsPage,
+                      kPracticePage };  // 9.13: PRACTICE (muneco, grabacion y ayudas; propio de este port)  // 9.13: VIDEO y CONTROLS, como en el port PS2
     static constexpr int kReplaysPerPage = 10;
     int replay_pages() const noexcept {
         return std::max(1, (static_cast<int>(replays_.size()) + kReplaysPerPage - 1) / kReplaysPerPage);
@@ -441,7 +465,20 @@ private:
         kTrainReversalRow,   // DUMMY > REVERSAL
         kRecSlotRow, kRecPlaybackRow, kRecRecordRow, kRecPlayRow, kRecClearRow, kRecHotkeyRow,
         kRecTypeRow, kRecCountdownRow, kTrainRevTimingRow, kRecAlignRow,
-        kTakeSideRow, kTakeOtherRow, kTakeRetryRow, kTakeResumeRow, kTakeStopRow
+        kTakeSideRow, kTakeOtherRow, kTakeRetryRow, kTakeResumeRow, kTakeStopRow,
+        // 9.13
+        kGapRow,         // linea separadora (no se puede elegir); cada una con su id propio abajo
+        kGapRow2, kGapRow3,
+        kVideoRow,       // VIDEO en el inicio
+        kCtlKeysRow,     // CONTROLS > CHANGE KEYS (abre CONTROLLERS)
+        kCtlTestRow,     // CONTROLS > TEST CONTROLLER
+        kOvlImageRow,    // VIDEO > OVERLAY IMAGE
+        kOvlLabelsRow,   // VIDEO > P1 / P2 LABELS
+        kTrainMeterPosRow,  // TRAINING > METER POSITION
+        kTrainSpeedRow,     // TRAINING > SPEED
+        kTrainPauseRow,     // TRAINING > PAUSE (F10)
+        kTrainStepRow,      // TRAINING > ONE FRAME ON (F12)
+        kPracticeRow        // PRACTICE en el inicio
     };
     std::vector<ReplayRow> replays_;
     int replay_page_ = 0;
@@ -451,7 +488,24 @@ private:
     std::string replay_note_;
 
     // Las filas visibles dependen de la página; row_ es el índice dentro de esa lista.
-    std::vector<int> visible_rows() const;
+    std::vector<int> visible_rows() const { return rows_of(page_); }
+    std::vector<int> rows_of(Page page) const;
+    static bool is_gap(int id) noexcept { return id == kGapRow || id == kGapRow2 || id == kGapRow3; }
+    Page page_of_home_row(int id) const;  // la pagina que abre una fila del inicio (kHomePage si es una accion)
+    int home_row_of(Page page) const;     // la fila del inicio de la que cuelga una pagina
+    struct Entry {
+        std::string label, value, key;  // key: la tecla del programa para lo mismo (en gris)
+        bool restart = false;           // se usa al proximo inicio
+        bool has_value = false;         // izquierda/derecha cambian algo
+    };
+    Entry describe(int id) const;
+    std::string help_of(int id) const;
+    std::vector<std::string> overlay_images_;
+    bool paused_ = false;
+    mutable std::vector<std::array<int, 5>> hits_;  // x, y, w, h, fila (o -1000 - fila del inicio)
+    // 9.13: primera fila visible de la columna derecha cuando la pagina no cabe (scroll, como zn-fighters).
+    mutable int scroll_ = 0;
+    mutable int scroll_page_ = -1;
     void cycle_net_mode(int step);
     bool update_row_visible() const;
     int current_row() const {
@@ -491,6 +545,7 @@ private:
     std::string update_line_;
     unsigned pad_test_player_ = 0;          // jugador que se prueba (desde CONTROLLERS puede ser P2)
     bool pad_test_from_controllers_ = false;
+    bool pad_test_from_controls_ = false;  // 9.13: abierta desde CONTROLS > TEST CONTROLLER
     float remap_hold_ = 0;  // 0..1 mientras se mantiene START para empezar el remapeo
     // NAME con mando o flechas: igual que HOST IP, con letras.
     bool name_edit_ = false;

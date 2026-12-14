@@ -109,3 +109,19 @@ TEST_CASE("a silly dead zone is clamped, not obeyed") {
     CHECK(Bindings::from_text("deadzone = 5000\n").deadzone_percent == 90);
     CHECK(Bindings::from_text("deadzone = -3\n").deadzone_percent == 0);
 }
+
+TEST_CASE("9.13: training keys leave F5/F6 to the program, also in an older file") {
+    const Bindings d = Bindings::defaults();
+    CHECK(d.keyboard[PadControl::TrainRec].text() == "key:F4");
+    CHECK_FALSE(d.keyboard[PadControl::TrainPoint].bound());
+    CHECK(d.gamepad[PadControl::TrainPoint].text() == "button:leftstick");
+    Bindings old = Bindings::defaults();
+    old.keyboard[PadControl::TrainRec] = Binding{BindSource::Key, "F5", 1};
+    old.keyboard[PadControl::TrainPoint] = Binding{BindSource::Key, "F6", 1};
+    const Bindings b = Bindings::from_text(old.to_text());
+    CHECK(b.keyboard[PadControl::TrainRec].text() == "key:F4");
+    CHECK_FALSE(b.keyboard[PadControl::TrainPoint].bound());
+    // Un atajo propio que no es el de fabrica se respeta.
+    old.keyboard[PadControl::TrainRec] = Binding{BindSource::Key, "T", 1};
+    CHECK(Bindings::from_text(old.to_text()).keyboard[PadControl::TrainRec].text() == "key:T");
+}

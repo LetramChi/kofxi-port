@@ -67,11 +67,26 @@ int main(int argc, char** argv) {
     CHECK(slurp(root / "overlays/kofxi.png") == "MI OVERLAY");   // ya existia
     CHECK(slurp(root / "replays/a.kxr") == "REPETICION");
     CHECK(!fs::exists(root / "saves/console.bin"));              // el zip la trae, no se copia
-    // 3) Arranque siguiente: se borran los .old.
+    // 3) Arranque siguiente: los .old pasan a backup/ con su nombre normal (9.13).
+    put(root / "backup/de_antes.txt", "BACKUP MAS VIEJO");
+    put(root / "kofxi_boot.exe.new", "A MEDIAS");
     kofxi_update_cleanup(root);
     CHECK(!fs::exists(root / "kofxi_boot.exe.old"));
     CHECK(!fs::exists(root / "README.md.old"));
-    CHECK(fs::exists(root / "kofxi_boot.exe"));
+    CHECK(!fs::exists(root / "kofxi_boot.exe.new"));
+    CHECK(slurp(root / "kofxi_boot.exe") == "EXE NUEVO");
+    CHECK(slurp(root / "backup/kofxi_boot.exe") == "VIEJO");
+    CHECK(slurp(root / "backup/README.md") == "readme viejo");
+    CHECK(fs::exists(root / "backup/LEEME.txt"));
+    CHECK(!fs::exists(root / "backup/de_antes.txt"));  // solo una version
+    // 4) Sin .old nuevos, el backup se queda como esta.
+    kofxi_update_cleanup(root);
+    CHECK(slurp(root / "backup/kofxi_boot.exe") == "VIEJO");
+    // 5) Otra actualizacion: el backup pasa a ser la version que se reemplazo ahora.
+    put(root / "kofxi_boot.exe.old", "INTERMEDIO");
+    kofxi_update_cleanup(root);
+    CHECK(slurp(root / "backup/kofxi_boot.exe") == "INTERMEDIO");
+    CHECK(!fs::exists(root / "backup/README.md"));
     std::printf("resultado: %s\n", fails ? "FALLA" : "ok");
     return fails ? 1 : 0;
 }

@@ -59,6 +59,11 @@ unsigned Sink::queued_samples() const {
     return static_cast<unsigned>(bytes) / 4u;  // 16-bit stereo
 }
 
+void Sink::set_speed(double speed) {
+    speed_ = std::clamp(speed, 0.25, 1.0);
+    if (stream_) SDL_SetAudioStreamFrequencyRatio(stream_, static_cast<float>((buffering_ ? 1.0 : drc_ratio) * speed_));
+}
+
 void Sink::push(std::int16_t left, std::int16_t right) {
     if (!stream_)
         return;
@@ -91,7 +96,7 @@ void Sink::push(std::int16_t left, std::int16_t right) {
         const std::uint64_t now_ms = SDL_GetTicks();
         // Mas de 250 ms sin bloques es el juego en pausa (menu F2, ventana minimizada): la cola se
         // vacia sin que sea un corte, asi que no se cuenta.
-        const bool paused = last_block_ms_ != 0 && now_ms - last_block_ms_ > 250;
+        const bool paused = last_block_ms_ != 0 && now_ms - last_block_ms_ > static_cast<std::uint64_t>(250.0 / speed_);
         if (paused) since_resume = 0;  // vuelve de una pausa: tampoco cuenta como juego en marcha
         // SDL deja unas pocas muestras en el remuestreador cuando el ajuste de ritmo no es 1.0 (la cola
         // queda en 7 y nunca llega a 0, pruebas 5b-5d): eso tambien es una cola vacia. Antes, al volver de un
@@ -104,7 +109,7 @@ void Sink::push(std::int16_t left, std::int16_t right) {
             SDL_PauseAudioStreamDevice(stream_);
             buffering_ = true;
             drc_ratio = 1.0;  // se vuelve a partir con el colchon lleno, sin ajuste heredado
-            SDL_SetAudioStreamFrequencyRatio(stream_, 1.0f);
+            SDL_SetAudioStreamFrequencyRatio(stream_, static_cast<float>(speed_));
         } else {
             if (queued < min_queued) min_queued = queued;
             if (since_resume > 43 && queued < steady_min_queued) steady_min_queued = queued;
@@ -118,7 +123,7 @@ void Sink::push(std::int16_t left, std::int16_t right) {
         const double err = (static_cast<double>(queued) - mid) / mid;
         const double want = 1.0 + std::clamp(err * 0.05, -0.02, 0.005);
         drc_ratio += (want - drc_ratio) * 0.25;  // suave: unos 4 bloques (45 ms) para llegar
-        SDL_SetAudioStreamFrequencyRatio(stream_, static_cast<float>(drc_ratio));
+        SDL_SetAudioStreamFrequencyRatio(stream_, static_cast<float>(drc_ratio * speed_));
         drc_min = std::min(drc_min, drc_ratio);
         drc_max = std::max(drc_max, drc_ratio);
         if (since_resume > 43) {

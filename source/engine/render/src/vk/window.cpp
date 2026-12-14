@@ -17,7 +17,7 @@ constexpr std::uint32_t kFramesInFlight = 2;
 // The keyboard layout, in Control order. Scancodes rather than key codes, so the physical key is
 // the same wherever the layout puts the letter on it.
 #ifdef KOFXI_WINDOWS_UI
-constexpr auto kBindingsKey = SDL_SCANCODE_UNKNOWN;
+constexpr auto kBindingsKey = SDL_SCANCODE_F1;  // 9.13: F1 abre el menu, como en el port PS2 (F2 tambien)
 constexpr auto kBindingsButton = SDL_GAMEPAD_BUTTON_INVALID;
 #else
 constexpr auto kBindingsKey = SDL_SCANCODE_F1;
@@ -26,13 +26,18 @@ constexpr auto kBindingsButton = SDL_GAMEPAD_BUTTON_BACK;
 constexpr SDL_Scancode kScancodes[static_cast<unsigned>(Control::Count)] = {
     SDL_SCANCODE_UP,     SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
     SDL_SCANCODE_Z,      SDL_SCANCODE_X,    SDL_SCANCODE_A,    SDL_SCANCODE_S,
-    SDL_SCANCODE_RETURN, SDL_SCANCODE_Q,    SDL_SCANCODE_W,    SDL_SCANCODE_F12,
-    SDL_SCANCODE_F11,    SDL_SCANCODE_F10,  kBindingsKey,   SDL_SCANCODE_ESCAPE,
-    SDL_SCANCODE_F2,     SDL_SCANCODE_F9,
+    SDL_SCANCODE_RETURN, SDL_SCANCODE_Q,    SDL_SCANCODE_W,
+    // 9.13: las teclas F como en el port PS2. La captura pasa a Impr Pant; FPS + STATS, PLAYERS y el overlay
+    // quedan en el menu (F10, F7 y F8 son ahora pausa, cajas y volver al punto). F2 ya no abre el menu (F1).
+    SDL_SCANCODE_PRINTSCREEN,
+    SDL_SCANCODE_F11,    SDL_SCANCODE_UNKNOWN, kBindingsKey,   SDL_SCANCODE_ESCAPE,
+    SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_F9,
 #ifdef KOFXI_WINDOWS_UI
-    SDL_SCANCODE_F8, SDL_SCANCODE_UNKNOWN,
+    SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_UNKNOWN,
 #endif
-    SDL_SCANCODE_F7,
+    SDL_SCANCODE_UNKNOWN,
+    SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_F5, SDL_SCANCODE_F6,
+    SDL_SCANCODE_F7, SDL_SCANCODE_F8, SDL_SCANCODE_F10, SDL_SCANCODE_F12,
 };
 
 // The same controls on a pad, so somebody rebinding a pad does not have to reach for the keyboard
@@ -51,6 +56,9 @@ constexpr SDL_GamepadButton kNavButtons[static_cast<unsigned>(Control::Count)] =
     SDL_GAMEPAD_BUTTON_INVALID,    SDL_GAMEPAD_BUTTON_INVALID,
 #endif
     SDL_GAMEPAD_BUTTON_INVALID,
+    SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_BUTTON_INVALID,
+    SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_BUTTON_INVALID,
+    SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_BUTTON_INVALID,
 };
 }  // namespace
 
@@ -64,11 +72,21 @@ bool Window::create(const char* title, int width, int height, bool want_validati
     // be a poor trade.
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
         SDL_ClearError();
+#ifdef _WIN32
+    // 9.13: la ventana usa el icono del programa (recurso 1 de version.rc), como en el port PS2.
+    SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON, "1");
+    SDL_SetHint(SDL_HINT_WINDOWS_INTRESOURCE_ICON_SMALL, "1");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         error_ = std::string("SDL_Init: ") + SDL_GetError();
         return false;
     }
     SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE;
+#ifdef KOFXI_WINDOWS_UI
+    // 9.13: oculta hasta el primer cuadro (show()): sin el rectangulo blanco de Windows al abrir.
+    flags |= SDL_WINDOW_HIDDEN;
+    hidden_ = true;
+#endif
 #ifdef KOFXI_WINDOWS_UI
     if (initial_fullscreen_) flags |= SDL_WINDOW_FULLSCREEN;
 #endif
@@ -77,6 +95,41 @@ bool Window::create(const char* title, int width, int height, bool want_validati
         error_ = std::string("SDL_CreateWindow: ") + SDL_GetError();
         return false;
     }
+#ifdef KOFXI_WINDOWS_UI
+    // 9.13: como en el port PS2, la ventana mide tres cuartos del alto de la pantalla (en multiplos de 8),
+    // con la forma pedida (16:9 o 4:3) y nunca mas del 95% del ancho. Se calcula en pixeles reales y se
+    // pasa a las coordenadas de la ventana, que con la escala de Windows (125%, 150%) no son pixeles.
+    // Tambien al arrancar en pantalla completa: es el tamano que toma la ventana al salir con F11.
+    if (width > 0 && height > 0) {
+        const SDL_DisplayID display = SDL_GetDisplayForWindow(window_) ? SDL_GetDisplayForWindow(window_) : SDL_GetPrimaryDisplay();
+        const SDL_DisplayMode* mode = display ? SDL_GetDesktopDisplayMode(display) : nullptr;
+        if (mode && mode->w > 0 && mode->h > 0) {
+            const float density = mode->pixel_density > 0 ? mode->pixel_density : 1.0f;
+            const int dw = static_cast<int>(std::lround(mode->w * density)), dh = static_cast<int>(std::lround(mode->h * density));
+            const double ratio = static_cast<double>(width) / static_cast<double>(height);
+            int ph = std::max(480, dh * 3 / 4 / 8 * 8);
+            int pw = static_cast<int>(std::lround(ph * ratio));
+            if (pw > dw * 95 / 100) {
+                pw = dw * 95 / 100;
+                ph = static_cast<int>(std::lround(pw / ratio));
+            }
+            const float per = SDL_GetWindowPixelDensity(window_) > 0 ? SDL_GetWindowPixelDensity(window_) : 1.0f;  // pixeles por coordenada
+            const int nw = static_cast<int>(std::lround(pw / per)), nh = static_cast<int>(std::lround(ph / per));
+            if (nw > 0 && nh > 0) {
+                // En pantalla completa SDL lo guarda como el tamano de la ventana para cuando se salga.
+                SDL_SetWindowSize(window_, nw, nh);
+                windowed_w_ = nw;
+                windowed_h_ = nh;
+                windowed_display_ = display;
+                if (!initial_fullscreen_) {
+                    SDL_SetWindowPosition(window_, SDL_WINDOWPOS_CENTERED_DISPLAY(display), SDL_WINDOWPOS_CENTERED_DISPLAY(display));
+                    windowed_w_ = windowed_h_ = 0;  // ya tiene su tamano
+                }
+            }
+            std::printf("window: pantalla %dx%d, ventana %dx%d pixeles\n", dw, dh, pw, ph);
+        }
+    }
+#endif
 #ifdef KOFXI_WINDOWS_UI
     fullscreen_target_ = initial_fullscreen_;
     // KOFXI_SYNC_WINDOW=1 vuelve a esperar a que Windows termine el cambio de modo (comportamiento
@@ -408,6 +461,13 @@ bool Window::set_fullscreen(bool enabled) {
         std::fprintf(stderr, "display mode: %s\n", SDL_GetError());
         return false;
     }
+    if (!enabled && windowed_w_ > 0) {
+        // 9.13: el juego arranco en pantalla completa: al salir, la ventana toma el tamano calculado al
+        // crearla (tres cuartos del alto de la pantalla), una sola vez; despues se respeta el que se elija.
+        SDL_SetWindowSize(window_, windowed_w_, windowed_h_);
+        SDL_SetWindowPosition(window_, SDL_WINDOWPOS_CENTERED_DISPLAY(windowed_display_), SDL_WINDOWPOS_CENTERED_DISPLAY(windowed_display_));
+        windowed_w_ = windowed_h_ = 0;
+    }
     const double sdl_ms = static_cast<double>(SDL_GetTicksNS() - t0) / 1e6;
     fullscreen_target_ = enabled;
     ++mode_changes_;
@@ -563,6 +623,9 @@ bool Window::poll() {
     // reach the game on the same frame.
     bool captured_this_poll = false;
     typed_.clear();
+    mouse_moved_ = false;
+    mouse_wheel_ = 0;
+    mouse_click_[0] = mouse_click_[1] = mouse_click_[2] = false;
 #ifdef KOFXI_WINDOWS_UI
     using Pad = kofxi::desktop::ArcadeButtons;
     bool open_system = false, capture_frame = false, toggle_art = false, toggle_fullscreen = false;
@@ -620,7 +683,6 @@ bool Window::poll() {
                 }
                 continue;
             }
-            if (ev.key.scancode == SDL_SCANCODE_F8) { toggle_art = true; continue; }
         }
         if (!capturing_ && !captured_this_poll &&
             (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || ev.type == SDL_EVENT_GAMEPAD_BUTTON_UP)) {
@@ -638,6 +700,17 @@ bool Window::poll() {
             }
         }
 #endif
+        if (ev.type == SDL_EVENT_MOUSE_MOTION || ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+            // Puntos de la ventana a pixeles (pantallas con escala, Retina).
+            const float density = window_ ? SDL_GetWindowPixelDensity(window_) : 1.0f;
+            const float mx = ev.type == SDL_EVENT_MOUSE_MOTION ? ev.motion.x : ev.button.x;
+            const float my = ev.type == SDL_EVENT_MOUSE_MOTION ? ev.motion.y : ev.button.y;
+            mouse_x_ = static_cast<int>(mx * (density > 0 ? density : 1.0f));
+            mouse_y_ = static_cast<int>(my * (density > 0 ? density : 1.0f));
+            if (ev.type == SDL_EVENT_MOUSE_MOTION) mouse_moved_ = true;
+            else if (ev.button.button >= 1 && ev.button.button <= 3) mouse_click_[ev.button.button - 1] = true;
+        }
+        if (ev.type == SDL_EVENT_MOUSE_WHEEL) mouse_wheel_ += ev.wheel.y > 0 ? 1 : ev.wheel.y < 0 ? -1 : 0;
         switch (ev.type) {
             case SDL_EVENT_QUIT:
             case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
@@ -897,6 +970,21 @@ bool Window::pressed(Control c) const noexcept {
     return pressed_[static_cast<unsigned>(c)];
 }
 
+void Window::show() {
+    if (!hidden_ || !window_) return;
+    hidden_ = false;
+    SDL_ShowWindow(window_);
+    if (!initial_fullscreen_) {
+        SDL_RaiseWindow(window_);
+        return;
+    }
+    // 9.13: oculta, la ventana de pantalla completa todavia mide lo de la ventana normal; la pantalla completa
+    // se aplica al mostrarla. Se espera ese cambio y se rehace la swapchain con el tamano de la pantalla, asi el
+    // primer cuadro no sale en una esquina.
+    SDL_SyncWindow(window_);
+    recreate_swapchain();
+}
+
 bool Window::begin_frame(std::uint32_t& image_index, VkCommandBuffer& cmd) {
     if (settle_frames_ > 0)
         --settle_frames_;
@@ -967,6 +1055,7 @@ bool Window::end_frame(std::uint32_t image_index) {
     pi.pSwapchains = &swapchain_;
     pi.pImageIndices = &image_index;
     const VkResult r = vkQueuePresentKHR(ctx_.queue(), &pi);
+    if (hidden_) show();  // por si nadie la mostro: con el primer cuadro
     frame_ = (frame_ + 1) % kFramesInFlight;
     if (r == VK_ERROR_OUT_OF_DATE_KHR) ++present_out_of_date_;
     bool ok = r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR;
@@ -1125,7 +1214,8 @@ void Window::destroy() {
 // SDL layer rather than beside the binding model: the model stays free of SDL so it can be tested
 // on a runner with no window.
 std::string default_bindings_path() {
-    char* dir = SDL_GetPrefPath("dream-recomp", "dream-recomp");
+    // 9.13: solo si no hay carpeta config (no pasa en el kit).
+    char* dir = SDL_GetPrefPath("LetramChi", "KOFXI");
     if (!dir)
         return {};
     std::string path = std::string(dir) + "bindings.txt";

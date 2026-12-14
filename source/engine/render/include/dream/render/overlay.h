@@ -49,6 +49,10 @@ void draw_text(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned hei
 // capa que no cambio. end_layer() devuelve esa huella.
 void begin_layer(std::uint32_t* layer, unsigned layer_w, unsigned layer_h, unsigned frame_w,
                  unsigned frame_h);
+// 9.13: dentro de una capa abierta, desde ahora el cuadro (frame_w x frame_h) se dibuja en el rectangulo
+// de la capa que empieza en (origin_x, origin_y) y mide used_w x used_h. Sirve para que el menu use toda la
+// ventana a su resolucion (1:1) y lo demas siga sobre el cuadro 4:3 del juego.
+void set_layer_view(int origin_x, int origin_y, unsigned used_w, unsigned used_h, unsigned frame_w, unsigned frame_h);
 std::uint64_t end_layer();
 
 }  // namespace dream::render

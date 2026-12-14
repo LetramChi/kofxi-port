@@ -7,51 +7,59 @@ Native port of The King of Fighters XI (Atomiswave), recompiled with DreamRecomp
 | Windows x64 | Available |
 | macOS (Apple Silicon, macOS 26 or later) | Beta |
 
-**Download:** the ready-to-play ZIP of each version is on the [Releases](https://github.com/LetramChi/kofxi-port/releases/latest) page. Unzip it, then follow **Preparation** below with your own `kofxi.zip`. To update an existing installation, replacing **kofxi_boot.exe** is enough. Those steps are for Windows; on a Mac see **macOS and Linux** below.
+**Download:** the ready-to-play ZIP of each version is on the [Releases](https://github.com/LetramChi/kofxi-port/releases/latest) page. Unzip it, then follow **Preparation** below with your own `kofxi.zip`. To update an existing installation, use **UPDATE GAME** in the menu, or replace **KOFXI.exe** by hand. Those steps are for Windows; on a Mac see **macOS and Linux** below.
 
-On Windows, open **kofxi_boot.exe** in the root of the game folder, next to **SDL3.dll**, **libc++.dll**, and **libunwind.dll**. The game uses Vulkan and boots into the original arcade flow. Player 2 can join by inserting a coin and pressing Start.
+On Windows, open **KOFXI.exe** in the root of the game folder, next to **SDL3.dll**, **libc++.dll**, and **libunwind.dll**. Since 9.13 the program is called **KOFXI.exe** and carries the same icon as the KOF XI PS2 port; **kofxi_boot.exe** is still included as an identical copy, so shortcuts and front ends (RetroFE, CoinOPS, Playnite) that open it keep working. The game uses Vulkan and boots into the original arcade flow. Player 2 can join by inserting a coin and pressing Start.
 
 ## Game Menu
 
-**F2** or **Select + RB** opens the main menu and pauses the game. The version appears at the top right (for example **V9.12**). The game checks GitHub once at startup; when a newer version is published, the main menu shows **UPDATE GAME** (see **Updating** below). Set `KOFXI_UPDATE_CHECK=0` to skip the check. The main screen lists:
+**F1** (or **Select + RB** on a gamepad) opens the menu and pauses the game. It is laid out like the menu of the KOF XI PS2 port: on the left the actions and the categories, on the right the options of the highlighted category with their values, and at the bottom what the highlighted line does and the keys to use. The version appears at the top right (for example **V0.9.13**). The game checks GitHub once at startup; when a newer version is published, the left column shows **UPDATE GAME** (see **Updating** below). Set `KOFXI_UPDATE_CHECK=0` to skip the check.
 
-| Entry | Functions |
+| Left column | What is on the right |
 |---|---|
-| Resume Game | Closes the menu and returns to the game. The cursor starts here, so **F2** then **Enter** resumes at once. |
-| System | Display mode, **Window** (16:9 or 4:3), scale, filter (**SHARP**, **SHARP+** or **SMOOTH**), textures, presentation (vsync), **Input Lag** (low / classic), **Run-Ahead** (off / 1 frame, offline only), **GPU** (auto / integrated / dedicated), master volume, and **Board Test** (the Atomiswave TEST menu; second press to confirm; leaving it restarts the game; offline only). |
-| Controllers | Choose P1 or P2. **Device** starts on that player's gamepad when one is connected (P1 uses the first gamepad, P2 the second) and on the keyboard otherwise; the keyboard is always the last option. Below Trigger Ramp are **Test Controller** and **Quick Remap** (the cursor starts on Quick Remap, so **Enter** maps A–E, Start and Coin one by one). Then the buttons (Start, Coin, A–E, directions, Service, Test), deadzone and reset. The KEYBOARD page only accepts keys and the GAMEPAD page only accepts buttons and sticks. If P2 takes a key P1 was using, it is removed from P1. |
-| On-screen Info | What you see on screen in every mode: **Frame Art**, **Players** (names and score), **P2 Name**, **Team Names**, **Input History** and **FPS + Stats**. See **Window, frame art and info panels**. |
-| Training | Offline only (hidden in netplay). **Frame Meter**, **Hitboxes**, **Join P2**, **Control** (swap sides), **Dummy >** and **Recording >** (see **Training** below), then **CPU STOP** (the CPU stands still, as a dummy), life, super and TAG per player, and **TIME STOP**. While watching a replay it also offers **TAKE OVER**. |
-| Cheats | Game rules: all bosses, duplicate characters, LDM with any character, stage, win limit, round time and JUDGEMENT, and **SELECT TIME** (infinite time in character, leader and order select). Offline only. |
-| Netplay | Play against another PC on the local network or over the internet, or watch a match as a spectator (beta). **Netplay Info** holds what only matters online: stats detail, spectator count and the live-match notice. See **Netplay** below. |
-| Replays | Every fight you play is saved by itself (**Save Replays** turns it off). Pick one to watch it. **Replay Info** shows or hides the notice while watching. See **Replays** below. |
-| Update to V9.x | Only when a newer version is published. Downloads and installs it, then restarts. See **Updating** below. |
-| Reset Game | Restarts the ROM. Requires a second press to confirm. |
-| Exit Game | Closes the game. Requires a second press to confirm. |
+| Resume | Back to the game. The cursor starts here, so **F1** then **Enter** resumes at once. |
+| Video | **Full Screen** (F11), **Window Shape** (16:9 or 4:3), **Overlay Beside the Picture**, **Overlay Image**, **P1 / P2 Labels**, **Resolution** (1x, 2x, 3x; at the next start), **Picture Look** (F2: **SHARP**, **SHARP+** or **SMOOTH**) and **Textures**. See **Window, overlay and info panels**. |
+| On-screen Info | What the port shows over the game in every mode: **Players** (names and score), **P2 Name**, **Team Names**, **Input History** (F3) and **FPS + Stats**. The combo damage is always shown. |
+| Training | Tools to look at the game in any mode, offline and in replays (hidden in netplay), as in the KOF XI PS2 port: **Frame Meter** (F6), **Meter Position**, **Hitboxes** (F7), **Speed**, **Pause** (F10) and **One Frame On** (F12). See **Training** below. |
+| Practice | Offline only (hidden in netplay). **Join P2**, **Control** (swap sides), **Dummy** and **Recording** (see **Practice** below), then **CPU STOP** (the CPU stands still) and life, super and TAG per player. While watching a replay it also offers **TAKE OVER**. |
+| Game | The rules of the match (before 9.13, **Cheats**): all bosses, duplicate characters, LDM with any character, stage, win limit, round time, **TIME STOP** (the round clock stands still), **SELECT TIME** (infinite time in character, leader and order select) and JUDGEMENT. Offline only. |
+| Controls | **Change Keys** opens the controllers screen: choose P1 or P2 and the device (each player's gamepad, or the keyboard), then **Test Controller**, **Quick Remap** (maps A–E, Start and Coin one by one), the buttons (Start, Coin, A–E, directions, Service, Test), dead zone and reset. **Test Controller** shows what reaches the game. |
+| System | **Input Lag** (low / classic), **Run-Ahead** (off / 1 frame, offline only), **Present** (vsync / immediate / mailbox), **Graphics Card** (auto / integrated / dedicated; at the next start), **Master Volume** (F9 mutes), and **Board Test** (the Atomiswave TEST menu; asks twice; leaving it restarts the game; offline only). |
+| Netplay | Play against another PC on the local network or over the internet, or watch a match as a spectator (beta). **Netplay Info** holds what only matters online. See **Netplay** below. |
+| Replays | Every fight you play is saved by itself (**Save Replays** turns it off). Pick one to watch it. See **Replays** below. |
+| Update Game | Only when a newer version is published. Downloads and installs it, then restarts. See **Updating** below. |
+| Restart Game | Starts the game again from the boot. Asks once (**REALLY RESTART?**). |
+| Quit Game | Closes the game. Asks once (**REALLY QUIT?**). |
 
-Navigate with the arrow keys or D-pad. **Enter** or the bottom gamepad button opens a section. **Esc** or the right button returns to the main menu, with the cursor on the section you left. From the main screen, **Esc** resumes the game. **F2** also closes the menu; the next **F2** reopens it on the page you left (Resume Game first if you closed it from the main screen). While binding a button, **Esc** cancels the capture (on the KEYBOARD page the gamepad's right button also cancels) and **Del** leaves the row unbound ("--"), for example to disable Service or Test. Del cannot be bound to a control. **Select** inserts a coin when released; it is never used by the training tools.
+**Keys.** Up/Down choose. **Right** or **Enter** opens a category; on an option, **Left/Right** change its value and **Enter** changes it or does it. **Esc**, the gamepad's right button or **Left** on a line without a value go back to the left column, with the cursor on the category you left. From the left column, **Esc** resumes the game. **F1** also closes the menu; the next **F1** reopens it where you left it. The **mouse** works too: the pointer highlights a line, the left button chooses it, the right button goes back and the wheel moves. Options marked **RESTART** are saved at once and used the next time the game starts. While binding a button, **Esc** cancels the capture (on the KEYBOARD page the gamepad's right button also cancels) and **Del** leaves the row unbound ("--"), for example to disable Service or Test. **Select** inserts a coin when released; it is never used by the menu or the training tools.
 
-The menu uses a dark card over the game (85% opaque) with the orange title bar. Changes in Controllers and options in every section are saved to **config/kofxi.toml**. Scale and GPU take effect on the next launch. If **config/kofxi.toml** is missing, the game creates it again with the factory settings (all cheats off). Buttons still held when a menu closes do not reach the game until you release them.
+The menu uses the same look as the PS2 port's: a dark panel over the game with an orange accent. Changes are saved to **config/kofxi.toml** (controls) and **settings.txt** (the rest). If **config/kofxi.toml** is missing, the game creates it again with the factory settings (all cheats off). Buttons still held when a menu closes do not reach the game until you release them.
 
 ### Keys
 
-All function keys, F1 to F12:
+All function keys, F1 to F12. Since 9.13 they are the same as in the KOF XI PS2 port:
 
 | Key | Function |
 |---|---|
-| F1 | Not used. |
-| F2 | Main menu (**Select + RB** on a gamepad). In netplay the game keeps running while the menu is open. |
-| F3, F4 | Not used. Board TEST and SERVICE have no key by default (see below). |
-| F5 | **Training Rec/Play** (gamepad: right stick click). Bindable in **Controllers**. |
-| F6 | **Training Point** (gamepad: left stick click). Bindable in **Controllers**. |
-| F7 | Player names: off, name, or name + score, in turn (same as **F2 → On-screen Info → Players**). Offline too. |
-| F8 | Show or hide the frame art (same as **F2 → On-screen Info → Frame Art**). |
+| F1 | The menu (**Select + RB** on a gamepad). In netplay the game keeps running while the menu is open. |
+| F2 | **Picture Look**: SHARP, SHARP+ and SMOOTH in turn. |
+| F3 | **Input History** on or off. |
+| F4 | **Training Rec/Play** (gamepad: right stick click). Bindable in **Controls → Change Keys**. |
+| F5 | Save the training point (like holding **Training Point**). |
+| F6 | **Frame Meter** on or off. |
+| F7 | **Hitboxes** on or off. |
+| F8 | Back to the training point (like a tap of **Training Point**). |
 | F9 | Mute or unmute without changing the saved volume. |
-| F10 | FPS counter at the bottom right. In netplay it also shows or hides the network stats on the same line (ping, input delay, rollback). Saved as **F2 → On-screen Info → FPS + Stats**. |
+| F10 | **Pause**: the game stops with no menu over it; F10 again goes on. |
 | F11 | Fullscreen or windowed (also **Alt + Enter**). **Ctrl + F11** captures the presented frame. |
-| F12 | Screenshot. |
+| F12 | **One frame on**: pauses the game, then moves it one frame each time (held: one frame after another). |
+| Print Screen | Screenshot. |
 
-Other keys: **Esc** goes back in menus, **Enter** confirms. While playing, **Esc** twice within 2 seconds closes the game (the first press only shows PRESS ESC AGAIN TO EXIT). The function keys are fixed, except F5 and F6, which are the default bindings of the two training buttons.
+Each F key that changes an option shows its name and new value at the top of the picture for 2 seconds (for example **FRAME METER: ON**). Pause, One frame on, the training point, the frame meter and the hitboxes do nothing in netplay. While watching a replay, F10 and F12 use the replay's own pause and frame step.
+
+Before 9.13, F2 also opened the menu, F7 changed the player names, F8 the overlay and F10 the FPS line: those are now only in the menu (**On-screen Info → Players** and **FPS + Stats**, **Video → Overlay Beside the Picture**). A keyboard layout saved by an older version with the training buttons on F5 and F6 moves them by itself (Rec/Play to F4; Training Point stays on the left stick click, with F5 and F8 on the keyboard).
+
+Other keys: **Esc** goes back in menus, **Enter** confirms. While playing, **Esc** twice within 2 seconds closes the game (the first press only shows PRESS ESC AGAIN TO EXIT). The function keys are fixed, except F4, the default binding of Training Rec/Play.
 
 ### Default buttons
 
@@ -63,26 +71,28 @@ Since 9.11 the factory buttons follow the official arcade layout, in two rows: *
 | Keyboard | A · S · D | Z · X |
 | Gamepad | X · Y · RB | A · B |
 
-An existing installation keeps the buttons saved in its **config/kofxi.toml**. To go back to the factory layout, use **Controllers → Reset this device**.
+An existing installation keeps the buttons saved in its **config/kofxi.toml**. To go back to the factory layout, use **Controls → Change Keys → Reset this device**.
 
-**Board TEST and SERVICE.** Since 9.9.1 they have no key or button by default: a stray press in the middle of a fight opened the board menu and restarted the game. Use **F2 → System → Board Test**, or bind them in **Controllers** (rows SERVICE and TEST). Installations from 9.9 or older keep their old keys (F3, F4, F5, 9 and the stick clicks); clear them in Controllers with **Del** if you want.
+**Board TEST and SERVICE.** Since 9.9.1 they have no key or button by default: a stray press in the middle of a fight opened the board menu and restarted the game. Use **F1 → System → Board Test**, or bind them in **Controls → Change Keys** (rows SERVICE and TEST). Installations from 9.9 or older keep their old keys (F3, F4, F5, 9 and the stick clicks); clear them in Controls → Change Keys with **Del** if you want.
 
 ## Updating
 
-When a newer version is published, **F2** shows **UPDATE GAME** (TO V9.x) on the main screen. Press it twice (the second press confirms): the game downloads the new kit from this repository's release, checks it against the `SHA256.txt` published with it, replaces the program files and restarts by itself. The progress shows at the bottom of the menu; you can close the menu and keep playing meanwhile. Your settings (`config`), saves, replays, logs, game data and overlay are never touched. The previous files stay as `*.old` until the next start, and if anything fails half way the update is undone and the game stays as it was. If it cannot update (no internet, an antivirus blocks it, or a release without the Windows zip), the entry becomes **DOWNLOAD PAGE** and opens the release page in your browser. Updating is not available during netplay. Versions older than 9.9.1 do not have it: update those by hand once.
+**Version numbers.** Since **0.9.13** the versions are numbered 0.9.x until the first stable release, which will be **1.0.0**. Version 0.9.13 comes right after 9.12.1 (the old 9.x numbers count as 0.9.x). Installations of 9.12.1 or older do not see 0.9.13 as newer: download it by hand once; from then on **UPDATE GAME** works as usual.
+
+When a newer version is published, the menu (**F1**) shows **UPDATE GAME** in the left column. Press it twice (the second press confirms): the game downloads the new kit from this repository's release, checks it against the `SHA256.txt` published with it, replaces the program files and restarts by itself. The progress shows at the bottom of the menu; you can close the menu and keep playing meanwhile. Your settings (`config`), saves, replays, logs, game data and overlay are never touched. On the next start the replaced files move to the **backup** folder with their normal names, so you can go back to the previous version by closing the game and copying everything in `backup` into the game folder. Only the last previous version is kept: the next update replaces the folder. If anything fails half way the update is undone and the game stays as it was. If it cannot update (no internet, an antivirus blocks it, or a release without the Windows zip), the entry becomes **DOWNLOAD PAGE** and opens the release page in your browser. Updating is not available during netplay. Versions older than 9.9.1 do not have it: update those by hand once.
 
 ## Netplay (LAN and internet, beta)
 
 Two PCs can play a versus match with rollback netcode ([GekkoNet](https://github.com/HeatXD/GekkoNet)), on the same home network or over the internet with a match code, without a VPN and without opening ports. Both PCs need **the same version**: the same compatibility version and the same game data prepared from the same ROM. If either differs, the connection is refused with a message. Internet play has been tested between a home connection and a phone hotspot.
 
-**Before you play.** Map your controls on each PC in **F2 → Controllers** as **player 1** (**Quick Remap** is the fastest way) and close the screen to save them, or use the quick remap in **Test Controller** (below). In netplay every player uses the player 1 controls of their own PC, even the one who appears as player 2. Controls are not sent to the other PC.
+**Before you play.** Map your controls on each PC in **F1 → Controls → Change Keys** as **player 1** (**Quick Remap** is the fastest way) and close the screen to save them, or use the quick remap in **Test Controller** (below). In netplay every player uses the player 1 controls of their own PC, even the one who appears as player 2. Controls are not sent to the other PC.
 
-**Your name.** The first row of **F2 → Netplay** is **NAME**, up to 24 characters (letters, digits, space, `-`, `.` and `|`, for example `SDX | LETRAM`). It starts as the computer name. Type it on the keyboard or paste it with **Ctrl+V**; with a gamepad press the bottom button on the row, change each letter with Up/Down, move with Left/Right and press the button again to finish. Letters are shown in capitals because the game font has no lowercase.
+**Your name.** The first row of **F1 → Netplay** is **NAME**, up to 24 characters (letters, digits, space, `-`, `.` and `|`, for example `SDX | LETRAM`). It starts as the computer name. Type it on the keyboard or paste it with **Ctrl+V**; with a gamepad press the bottom button on the row, change each letter with Up/Down, move with Left/Right and press the button again to finish. Letters are shown in capitals because the game font has no lowercase.
 
 **Connecting from the menu.**
 
-1. On the host PC: **F2 → Netplay**, set **Mode** to **HOST (PLAYER 1)** and choose **WAIT FOR PLAYER 2**.
-2. On the other PC: **F2 → Netplay**, set **Mode** to **JOIN (PLAYER 2)**. The page searches the local network and lists the games waiting there with the host's name and IP: choose one and press Enter. The IP is always shown because two players may use the same name. A game marked **OTHER VERSION** has a different compatibility version or game data and cannot be joined.
+1. On the host PC: **F1 → Netplay**, set **Mode** to **HOST (PLAYER 1)** and choose **WAIT FOR PLAYER 2**.
+2. On the other PC: **F1 → Netplay**, set **Mode** to **JOIN (PLAYER 2)**. The page searches the local network and lists the games waiting there with the host's name and IP: choose one and press Enter. The IP is always shown because two players may use the same name. A game marked **OTHER VERSION** has a different compatibility version or game data and cannot be joined.
 3. If no game is listed, type the host's IP in **Host IP / Code** and choose **CONNECT**. To find it, run `ipconfig` in PowerShell on the host and look for the IPv4 address (for example `192.168.1.20`). On the keyboard, type the digits and dots, or press **Ctrl+V** to paste a copied IP. On a gamepad, press the bottom button on Host IP / Code, change each character with Up/Down, move with Left/Right and press the bottom button again to finish. The last hosts you connected to appear under **RECENT**, with their name and IP.
 4. The host sends its save memories to the guest and both games restart in netplay mode at the versus character select. The host is player 1 and the guest is player 2.
 
@@ -101,7 +111,7 @@ On Windows, the first time, Windows Firewall may ask for permission: allow **pri
 | Input Delay | Frames of input delay, 0–6 or **AUTO** (default). Only the host chooses it. AUTO measures the ping before starting: on a home network (ping under 20 ms) it picks **1**, and rollback corrects the few inputs that arrive late; over longer distances it adds one frame for every 16 ms of one-way delay. |
 | Your Input Delay | During a session: your own input delay, 0–6. It changes only your side (the other player keeps theirs) and is applied at once; the line at the bottom right shows **DELAY YOU x / RIVAL y**. Best changed between rounds. |
 | Max Rollback | Most frames the game may rewind to correct a late input, 4–8 (default 6). Only the host chooses it. |
-| Netplay Info | What only matters online: **Stats Detail** (simple or full), **Spectator Count** and **Live Info** (the notice while you watch a match). Players, input history and FPS + stats are in **F2 → On-screen Info**. Saved to config/kofxi.toml. Available before, while waiting and during a session. |
+| Netplay Info | What only matters online: **Stats Detail** (simple or full), **Spectator Count** and **Live Info** (the notice while you watch a match). Players, input history and FPS + stats are in **F1 → On-screen Info**. Saved to config/kofxi.toml. Available before, while waiting and during a session. |
 | Test Controller | Shows the stick and the A–D, E, Start and Coin buttons exactly as netplay sends them. Available before connecting, while the host waits and during a session. **Hold Start for 2 seconds** for a quick remap: press, one by one, A LP, B LK, C HP, D HK, E, Start and Coin. A key goes to your keyboard and a button or stick to your gamepad; if it was on another control it is removed there. **Esc** skips one, **Del** clears the key. It is saved when you finish. Hold Esc to go back. |
 | Leave Netplay | Ends the session and restarts the game offline with your own save memories. Requires a second press. |
 
@@ -111,23 +121,23 @@ On Windows, the first time, Windows Firewall may ask for permission: allow **pri
 
 **Arcade rules.** As in an arcade or Fightcade, the winner keeps playing against the CPU. The loser rejoins with **Coin** and **Start**. There is no automatic rematch and no free play.
 
-**During a session.** Each player's name and score stay visible on every screen: in the side panels when the window has room for them (see **Window, frame art and info panels**), otherwise at the top, under their **CHALLENGER**, on every screen (character select, fight, winner, continue) and against the CPU too: P1 on the left in red, P2 on the right in blue (for example `P1 SDX | LETRAM  1`). The score counts **versus fights only** (both sides human), one per full match, and starts at 0 on every connection; wins against the CPU do not count. **F7** goes through off, name, and name + score.
+**During a session.** Each player's name and score stay visible on every screen: in the side panels when the window has room for them (see **Window, overlay and info panels**), otherwise at the top, under their **CHALLENGER**, on every screen (character select, fight, winner, continue) and against the CPU too: P1 on the left in red, P2 on the right in blue (for example `P1 SDX | LETRAM  1`). The score counts **versus fights only** (both sides human), one per full match, and starts at 0 on every connection; wins against the CPU do not count. **F1 → On-screen Info → Players** goes through off, name, and name + score.
 
-A grey line at the bottom right, between CREDIT(S) and the P2 power gauge, shows the FPS, the ping, the input delay and the last rollback (for example `60 FPS 1.00X   32MS D2 RB0`). **F10** shows or hides it. With **Stats detail: full** (F2 → Netplay → Netplay Info) a second line shows the jitter and the average and maximum rollback; in a fight it sits at the bottom left so it does not cover the power gauges. **F2 does not pause in netplay**: the game keeps running for both players and your controls are released while the menu is open. Cheats, board TEST and SERVICE are disabled. Use **F2 → Netplay → Leave Netplay** to go back to offline play.
+A grey line at the bottom right, between CREDIT(S) and the P2 power gauge, shows the FPS, the ping, the input delay and the last rollback (for example `60 FPS 1.00X   32MS D2 RB0`). **F1 → On-screen Info → FPS + Stats** shows or hides it. With **Stats detail: full** (F1 → Netplay → Netplay Info) a second line shows the jitter and the average and maximum rollback; in a fight it sits at the bottom left so it does not cover the power gauges. **The menu does not pause in netplay**: the game keeps running for both players and your controls are released while the menu is open. Cheats, board TEST and SERVICE are disabled. Use **F1 → Netplay → Leave Netplay** to go back to offline play.
 
 **Starting a session.** While the game goes to character select and while it waits for the other player, a large notice in the middle of the screen says so (**GOING TO CHARACTER SELECT**, **WAITING FOR THE OTHER PLAYER**) with the rival's name.
 
-**Disconnections.** A large notice appears when the connection becomes unstable (**CONNECTION UNSTABLE, RECONNECTING**), when it recovers (**CONNECTION RESTORED**) and when the session ends (**<NAME> LEFT THE MATCH**, **<NAME> CLOSED THE GAME** or **CONNECTION LOST**). After the session ends, **Enter** or **A** continues offline and **F2** opens the menu. **DESYNC DETECTED** appears if the two games ever drift apart. A short pause on your own PC (for example loading a window) is not reported as a network problem.
+**Disconnections.** A large notice appears when the connection becomes unstable (**CONNECTION UNSTABLE, RECONNECTING**), when it recovers (**CONNECTION RESTORED**) and when the session ends (**<NAME> LEFT THE MATCH**, **<NAME> CLOSED THE GAME** or **CONNECTION LOST**). After the session ends, **Enter** or **A** continues offline and **F1** opens the menu. **DESYNC DETECTED** appears if the two games ever drift apart. A short pause on your own PC (for example loading a window) is not reported as a network problem.
 
 **Watching a match (spectator, beta).** A third PC can watch a netplay match live, without playing and without slowing it down. Up to 8 people can watch the same match.
 
-1. On the watching PC: **F2 → Netplay**, set **Mode** to **WATCH (BETA)**.
+1. On the watching PC: **F1 → Netplay**, set **Mode** to **WATCH (BETA)**.
 2. Type the host's IP (same network) or the same internet code the guest used in **Host IP / Code**, and choose **WATCH THE MATCH**. During the session the host's Netplay page shows **CODE TO WATCH: ABC-D23** and how many are watching.
 3. The game downloads the match (a few seconds on the same network, 10 to 40 seconds over the internet) and plays it about 2 seconds behind, checking every frame against the host. **Esc** in the game stops watching.
 
-The watcher needs the same version and game data as the players. A notice tells the players when someone starts watching, and **Spectator Count** in **F2 → Netplay → Netplay Info** shows how many are watching. Watching over the internet is new in 9.10 and still being tested; if it fails, the notice says why (for example, **NO ANSWER FROM THE HOST**). Watching on the same network was tested first.
+The watcher needs the same version and game data as the players. A notice tells the players when someone starts watching, and **Spectator Count** in **F1 → Netplay → Netplay Info** shows how many are watching. Watching over the internet is new in 9.10 and still being tested; if it fails, the notice says why (for example, **NO ANSWER FROM THE HOST**). Watching on the same network was tested first.
 
-**Windows Defender (Windows only).** Some versions of Defender report `kofxi_boot.exe` as `Trojan:Win32/Bearfoos.B!ml` and delete it. The `!ml` suffix means a machine-learning guess, not a known virus: the EXE is not signed and opens network sockets. If it happens, restore the file from **Protection history** and add the game folder as an exclusion in **Virus & threat protection → Manage settings → Exclusions**.
+**Windows Defender (Windows only).** Some versions of Defender report `KOFXI.exe` as `Trojan:Win32/Bearfoos.B!ml` and delete it. The `!ml` suffix means a machine-learning guess, not a known virus: the EXE is not signed and opens network sockets. If it happens, restore the file from **Protection history** and add the game folder as an exclusion in **Virus & threat protection → Manage settings → Exclusions**.
 
 **Save memories.** The guest plays with a copy of the host's save memories in **saves_red**. Your own **saves** folder is never changed by netplay, and nothing played online is saved.
 
@@ -137,7 +147,7 @@ The watcher needs the same version and game data as the players. A notice tells 
 
 Every fight is saved by itself to the **replays** folder, offline (versus or against the CPU) and in netplay, on both PCs. A replay keeps the game as it was when the fight started and the buttons of both players, so it is small: about 4–8 MB each. The newest 50 are kept; older ones are deleted.
 
-**F2 → Replays** lists them, newest first, with the date, the type (**NET**, **VS** or **CPU**) and the two names; the teams of the selected one appear at the bottom. **Left/Right** change the page. **Enter** plays it. When the replay ends, or when you leave it, you are back on the list with the same replay selected, so you can pick another; the game you were playing waits behind the menu exactly where it was. The first row, **SAVE REPLAYS**, turns recording on or off (on by default; off saves nothing, offline or in netplay).
+**F1 → Replays** lists them, newest first, with the date, the type (**NET**, **VS** or **CPU**) and the two names; the teams of the selected one appear at the bottom. **Left/Right** change the page. **Enter** plays it. When the replay ends, or when you leave it, you are back on the list with the same replay selected, so you can pick another; the game you were playing waits behind the menu exactly where it was. The first row, **SAVE REPLAYS**, turns recording on or off (on by default; off saves nothing, offline or in netplay).
 
 | While watching | Key or button |
 |---|---|
@@ -149,11 +159,11 @@ Every fight is saved by itself to the **replays** folder, offline (versus or aga
 
 The buttons of each side appear at the sides of the screen, below the combo counter: the direction as on a number pad (**5** neutral, **6** forward to the right, **2** down, **3** down-right...), then **A** to **E**, and in grey how many frames each change lasted. Your save memories are never written while a replay plays. The replay checks itself frame by frame; if it ever drifts from what was recorded (for example a replay made with an older version), **OUT OF SYNC** appears with the time. A fight is not saved if a cheat changes during it. Setting `KOFXI_NO_REPLAYS=1` also turns recording off.
 
-**Checking replays.** `Verificar_Repeticiones.cmd` (in the game folder) plays every replay in the **replays** folder at full speed and writes the result to `logs/verificacion-replays.txt`: **IGUAL** (same) when the replay matches what was recorded frame by frame, or **PROBLEMA** with where it drifts. It takes a few seconds per fight; **Esc** stops it. The same check runs with `kofxi_boot.exe --verificar-replays [folder]`.
+**Checking replays.** `Verificar_Repeticiones.cmd` (in the game folder) plays every replay in the **replays** folder at full speed and writes the result to `logs/verificacion-replays.txt`: **IGUAL** (same) when the replay matches what was recorded frame by frame, or **PROBLEMA** with where it drifts. It takes a few seconds per fight; **Esc** stops it. The same check runs with `KOFXI.exe --verificar-replays [folder]`.
 
 ## Preparation
 
-No Python needed. Open **kofxi_boot.exe**: the first time it asks for your **kofxi.zip** (the Atomiswave set, the same one Flycast and MAME use), checks it and prepares the game in a few seconds, then starts. If **kofxi.zip** is already in **roms** or next to the EXE, or you drag it onto the EXE, it does not ask. This happens only once.
+No Python needed. Open **KOFXI.exe**: the first time it asks for your **kofxi.zip** (the Atomiswave set, the same one Flycast and MAME use), checks it and prepares the game in a few seconds, then starts. If **kofxi.zip** is already in **roms** or next to the EXE, or you drag it onto the EXE, it does not ask. This happens only once.
 
 To bring your Flycast unlocks, put **kofxi.zip.nvmem** and **kofxi.zip.nvmem2** next to your kofxi.zip or in **nvram** before the first start. For `nvmem2` the BIOS **awbios.zip** (or **bios0.ic23**) must be in that same folder. An existing profile in **saves** is never overwritten.
 
@@ -175,7 +185,7 @@ To update, download the new ZIP and copy your **roms**, **data**, **config**, **
 
 On Linux, and on Macs the ZIP does not cover, you build the game yourself from this repository: the build translates the program from your own ROM. The Windows files at the top of the repository are not used there.
 
-1. Download the repository (green **Code** button → **Download ZIP**, or `git clone`) for the same version as the other players: the **v9.x** tag of the release.
+1. Download the repository (green **Code** button → **Download ZIP**, or `git clone`) for the same version as the other players: the **v0.9.x** tag of the release (before 0.9.13, the tags were **v9.x**).
 2. Copy your **kofxi.zip** into **roms**.
 3. Run `./jugar.sh` in Terminal. The first time it builds the ROM preparer, prepares the data, builds the game (several minutes) and starts it. Afterwards it starts at once. On macOS you can double-click **KOF_XI.command** instead, which opens Terminal for you.
 
@@ -188,7 +198,7 @@ On Linux, and on Macs the ZIP does not cover, you build the game yourself from t
 
 **Requirements.** macOS: Xcode command line tools (`xcode-select --install`) and [Homebrew](https://brew.sh); the scripts offer to install the missing packages (`cmake ninja sdl3 vulkan-headers vulkan-loader molten-vk shaderc python`). Linux: a C++20 compiler (clang preferred), CMake 3.24+, Ninja, Python 3.11+, SDL3, the Vulkan loader and headers, `glslc` and libcurl; the script prints the install command for Ubuntu/Debian, Arch and Fedora.
 
-On a Mac keyboard the function keys may need **Fn** (for example **Fn + F2**), and macOS uses F11 for the desktop: use **Option + Enter** for fullscreen. **UPDATE GAME** is not available on macOS and Linux: download the new version and run `./compilar.sh` again (your `data`, `config`, `saves` and `replays` stay).
+On a Mac keyboard the function keys may need **Fn** (for example **Fn + F1**), and macOS uses F11 for the desktop: use **Option + Enter** for fullscreen. **UPDATE GAME** is not available on macOS and Linux: download the new version and run `./compilar.sh` again (your `data`, `config`, `saves` and `replays` stay).
 
 **Making the Mac ZIP (for releases).** On a Mac with Apple Silicon that has already prepared its data, check out the release tag and run `source/scripts/empaquetar-mac.sh`. It builds a clean copy of the current commit and leaves the ZIP and `SHA256_macOS.txt` in **dist**; attach both to the release. Keep the Windows `SHA256.txt` unchanged: the Windows updater reads its first hash. The ZIP has no ROM or game data, but `kofxi_boot` contains the translated game code, as any build does.
 
@@ -204,7 +214,7 @@ Status: the macOS build (Apple M2 Pro, macOS 26) replayed a session recorded on 
 
 ### Windows kit that builds on your PC
 
-From the **Actions** tab (**Compilar → Run workflow**) GitHub can publish a pre-release named `kit-N` with `KOFXI-kit-<version>.zip`: sources, build tools and the ROM preparer, without game data. Extract it to a short path, put your `kofxi.zip` in `roms`, open `Preparar.cmd`, then `kofxi_boot.exe`. Most players should use the normal release instead.
+From the **Actions** tab (**Compilar → Run workflow**) GitHub can publish a pre-release named `kit-N` with `KOFXI-kit-<version>.zip`: sources, build tools and the ROM preparer, without game data. Extract it to a short path, put your `kofxi.zip` in `roms`, open `Preparar.cmd`, then `KOFXI.exe`. Most players should use the normal release instead.
 
 ## Which files to keep
 
@@ -226,7 +236,7 @@ Once the game has started, verify your unlocks. You can archive **roms/kofxi.zip
 
 ## Training
 
-**F2 → Training** gathers the practice tools. They work offline and while watching a replay, never in netplay. Two bindable buttons control them during the fight: **Training Rec/Play** (F5, right stick click) and **Training Point** (F6, left stick click); Select (coin) is not used.
+**F1 → Training** has the tools to look at the game (frame meter, hitboxes, slow motion and pause) in any mode, offline and in replays. **F1 → Practice** has the dummy, the recording and the fight helpers. Neither works in netplay. Two bindable buttons control the practice tools during the fight: **Training Rec/Play** (F4, right stick click) and **Training Point** (left stick click; on the keyboard F5 saves the point and F8 goes back to it); Select (coin) is not used.
 
 **Frame Meter** (off by default). Two rows of cells at the bottom of the game, one per player, like the frame meter of modern fighting games: each cell is one frame (1/60 s) coloured by what the character is doing.
 
@@ -243,15 +253,23 @@ Once the game has started, verify your unlocks. You can archive **roms/kofxi.zip
 
 The number inside each segment is its length in frames. While both characters are frozen by the hit stop (the pause on contact), the meter does not advance; if only one is still frozen, its cell is darker. Above P1 and below P2 the last attack of each player shows **STARTUP** (the frame of the first active frame, as in KOF frame data tables), **ACTIVE** and **RECOVERY**, and on the right the advantage **ON HIT** or **ON BLOCK** (green in your favour, red against). The meter starts when either player leaves neutral and stops after 20 frames with both idle; it stays on screen until the next attack. Kyo's normals were checked against the KOF XI frame data on [wiki.hardedge.org](https://wiki.hardedge.org/index.php?title=Kyo_Kusanagi(KOFXI)) (startup, active frames and advantage on hit and on block match).
 
-**Frame log.** `Registrar_Cuadros.cmd` (or `kofxi_boot.exe --registrar-cuadros`) opens the game and writes, for every fight offline or every replay you watch, a frame-by-frame CSV of both characters, a summary of every attack and a raw memory dump to **logs/cuadros**. It is a research tool for the frame meter and future training features; send those files if the meter shows something odd.
+**Frame log.** `Registrar_Cuadros.cmd` (or `KOFXI.exe --registrar-cuadros`) opens the game and writes, for every fight offline or every replay you watch, a frame-by-frame CSV of both characters, a summary of every attack and a raw memory dump to **logs/cuadros**. It is a research tool for the frame meter and future training features; send those files if the meter shows something odd.
 
 **Hitboxes** (off by default) draws the collision boxes of both characters over the game.
+
+**Meter Position**: **BOTTOM** (under the fighters, over the power gauges) or **TOP** (under the life bars). Saved.
+
+**Speed**: slow motion at **100%**, **75%**, **50%** or **25%**, to look at a move. The sound slows down (and gets lower) with it. Offline only, and only for this run: the game always starts at 100%. Replays keep their own speeds.
+
+**Pause** (F10) stops the game with no menu over it, so the boxes and the meter can be looked at; F10 again goes on. **One Frame On** (F12) pauses the game if it runs, then moves it on one frame each time; held, one frame after another. Both close the menu when chosen there.
+
+## Practice
 
 **Join P2** inserts a coin and presses Start on the P2 side, so a second player (or the dummy) joins without touching the coin button. **Control → Swap** makes you play the P2 character with the P1 controller.
 
 ### Dummy
 
-**F2 → Training → Dummy** turns the CPU (or any side) into a practice dummy.
+**F1 → Practice → Dummy** turns the CPU (or any side) into a practice dummy.
 
 | Row | Options |
 |---|---|
@@ -266,7 +284,7 @@ After a reversal the screen shows **REVERSAL F#** (the frame it came out), **MIS
 
 ### Recording
 
-**F2 → Training → Recording** has 4 slots. Each slot is saved in **saves/training** and survives restarts.
+**F1 → Practice → Recording** has 4 slots. Each slot is saved in **saves/training** and survives restarts.
 
 | Row | Options |
 |---|---|
@@ -277,35 +295,45 @@ After a reversal the screen shows **REVERSAL F#** (the frame it came out), **MIS
 | Playback | Once, repeat, random slot or random repeat. |
 | Record / Play / Clear Slot | The same as the training button below, from the menu. |
 
-The **Training Rec/Play** button (F5, right stick click): a tap plays the slot (another tap stops it). A double tap arms the recording (**REC** on screen, you control the dummy's side); a tap starts it (with the countdown, if set) and another tap stops and saves it. A double tap while recording cancels without saving.
+The **Training Rec/Play** button (F4, right stick click): a tap plays the slot (another tap stops it). A double tap arms the recording (**REC** on screen, you control the dummy's side); a tap starts it (with the countdown, if set) and another tap stops and saves it. A double tap while recording cancels without saving.
 
 ### Battle point and TAKE OVER
 
-The **Training Point** button (F6, left stick click): hold it for half a second to save the current moment of the fight, tap it to go back to that moment. Practise the same situation as many times as you want.
+The **Training Point** button (left stick click): hold it for half a second to save the current moment of the fight, tap it to go back to that moment. On the keyboard, **F5** saves it and **F8** goes back. Practise the same situation as many times as you want.
 
-While watching a replay, **Training → TAKE OVER** (or a tap of Training Point) lets you take control of P1 or P2 from that moment, like the replay takeover of SF6. **Other Side** chooses who plays the opponent: the replay itself, the dummy, or a second controller. Then **Retry** (tap Training Point) goes back to the takeover point, and **Back to Replay** (hold Training Point) continues the replay where it was.
+While watching a replay, **Practice → TAKE OVER** (or a tap of Training Point) lets you take control of P1 or P2 from that moment, like the replay takeover of SF6. **Other Side** chooses who plays the opponent: the replay itself, the dummy, or a second controller. Then **Retry** (tap Training Point) goes back to the takeover point, and **Back to Replay** (hold Training Point) continues the replay where it was.
 
-## Window, frame art and info panels
+## Window, overlay and info panels
 
-**F2 → System → Window** chooses the shape of the picture, windowed and in fullscreen:
+**F1 → Video → Window Shape** chooses the shape of the picture, windowed and in fullscreen:
 
-- **16:9** (default): a 1280 x 720 window with the 4:3 game in the middle and the frame art at the sides.
-- **4:3**: only the game, without frame art. In fullscreen on a wide monitor the sides stay black.
+- **16:9** (default): a 1280 x 720 window with the 4:3 game in the middle and the overlay at the sides.
+- **4:3**: only the game, without overlay. In fullscreen on a wide monitor the sides stay black.
 
-Dragging the window border resizes it by hand without changing the setting. **On-screen Info → Frame Art** (or **F8**) shows or hides the PNG frame.
+Dragging the window border resizes it by hand without changing the setting. **Video → Overlay Beside the Picture** shows or hides the overlay.
 
-**Info panels.** When there is room at each side of the game (about 120 pixels or more), the information goes into **side panels**: over the frame art in 16:9, or over the black bars in 4:3 fullscreen. P1 is on the left and P2 on the right. Text grows with the space available, so on a 3:2 laptop screen it is smaller than on a 16:9 monitor. Each section is turned on or off in **F2 → On-screen Info** (the netplay-only ones in **F2 → Netplay → Netplay Info**, and the replay notice in **F2 → Replays**):
+**Overlay image** (9.13, as in the PS2 port) chooses the art beside the picture:
+
+- **KOFXI.PNG** (default): `overlays/kofxi.png`, or the file set in **archivo_overlay**.
+- **BUILT-IN**: art drawn by the port itself, with no image file: dark fine diagonal stripes and an orange line along the picture. It is drawn at the window's size, so the line always sits on the edge of the game.
+- Any other **.png** in the same folder as kofxi.png (for example your own 1920 x 1080 art).
+
+As in the PS2 port, the art is the background of the window and the game is drawn over it, so the middle of the image does not matter. A PNG covers the window (scaled up to fill it, centred) and only its two sides are used, darkened a little so the text on the panels reads on any image. It is redrawn only when the window changes size or another image is chosen.
+
+The side panels go over whichever art you choose. **P1 / P2 Labels** shows or hides the P1 and P2 tags at the top of each panel. If a PNG cannot be read, the built-in art is used.
+
+**Info panels.** When there is room at each side of the game (about 120 pixels or more), the information goes into **side panels**: over the overlay art in 16:9, or over the black bars in 4:3 fullscreen. P1 is on the left and P2 on the right. Text grows with the space available, so on a 3:2 laptop screen it is smaller than on a 16:9 monitor. Each section is turned on or off in **F1 → On-screen Info** (the netplay-only ones in **F1 → Netplay → Netplay Info**, and the replay notice in **F1 → Replays**):
 
 | Section | Shows |
 |---|---|
-| Players | **OFF**, **NAME** or **NAME + SCORE** (**F7** goes through them). Offline, P1 uses the **Name** from Netplay and P2 the **P2 Name** on this page; without a name it reads PLAYER 1 / PLAYER 2. Against the CPU your name goes on your side and the other says CPU. Offline the score is not counted yet. |
+| Players | **OFF**, **NAME** or **NAME + SCORE**. Offline, P1 uses the **Name** from Netplay and P2 the **P2 Name** on this page; without a name it reads PLAYER 1 / PLAYER 2. Against the CPU your name goes on your side and the other says CPU. Offline the score is not counted yet. |
 | P2 Name | Name of player 2 offline. Type it on the keyboard, or press Enter and use the arrows on a gamepad. |
-| Team Names | The three characters of each side during a fight. The leader has a green **L** badge and its name in green, like its gauge in the game. |
+| Team Names | The three characters of each side during a fight, in the order they fight. The leader has a green **L** badge and its name in green, like its gauge in the game; the one on screen is white, the ones waiting are grey and a knocked-out one turns dark red (as in the KOF XI PS2 port). |
 | Input History | One row per change: the direction as on a number pad, an arrow, boxes for A–E, **ST** and **CO**, and how many frames it lasted. Since 9.11 it is visible at all times (character select, game menus and fights) and starts empty at each fight; it works offline, in netplay, in replays and while watching a match. In netplay it shows only confirmed inputs, a few frames behind (the rollback window), never predicted ones. The CPU side has no buttons, so it shows no history during the fight. |
-| FPS + Stats | The FPS line (**F10**) and, in netplay, ping, input delay and rollback. |
-| Stats Detail, Spectator Count, Live Info | Netplay only (**F2 → Netplay → Netplay Info**): jitter and rollback average, how many people are watching, and the notice while you watch a match. **Replay Info** in **F2 → Replays** is the same notice for replays. |
+| FPS + Stats | The FPS line and, in netplay, ping, input delay and rollback. |
+| Stats Detail, Spectator Count, Live Info | Netplay only (**F1 → Netplay → Netplay Info**): jitter and rollback average, how many people are watching, and the notice while you watch a match. **Replay Info** in **F1 → Replays** is the same notice for replays. |
 
-If every section is off, the panel is not drawn and only the frame art remains. Without side room (4:3 window, a 5:4 monitor or a very small window) names, ping and spectators go over the game as before, without Team Names and without the input history of your own fight; replays still show the input history over the game. Menus, the combo damage and large notices always go over the game.
+If every section is off, the panel is not drawn and only the overlay art remains. Without side room (4:3 window, a 5:4 monitor or a very small window) names, ping and spectators go over the game as before, without Team Names and without the input history of your own fight; replays still show the input history over the game. Menus, the combo damage and large notices always go over the game.
 
 **Combo damage.** From the second hit, the damage of the current combo appears in a box above HIT COMBO, for example **45 DMG**, in the game's own units (112 is one character's full life). It is always on, offline and in netplay.
 
@@ -319,7 +347,7 @@ mostrar_overlay = true
 archivo_overlay = "overlays/kofxi.png"
 ~~~
 
-Setting **mostrar_consola** to **true** enables the console on the next launch. You can also use **--console** or **--no-console** for a single session. **F2 → System → Display Mode** chooses **Windowed** or **Fullscreen**; **F11** and **Alt+Enter** toggle the same modes, and both save your choice to **pantalla_completa**. Put your own 1920 x 1080 frame at `overlays/kofxi.png`, or set **archivo_overlay** to another file.
+Setting **mostrar_consola** to **true** enables the console on the next launch. You can also use **--console** or **--no-console** for a single session. **F1 → Video → Full Screen** chooses **Windowed** or **Fullscreen**; **F11** and **Alt+Enter** toggle the same modes, and both save your choice to **pantalla_completa**. Put your own 1920 x 1080 frame at `overlays/kofxi.png`, or set **archivo_overlay** to another file.
 
 **If the game closes by itself.** It writes `logs/crash.dmp` and a note in `logs/startup.log`. Send both files along with what you were doing.
 
@@ -327,7 +355,7 @@ The long **[functions]** list and **symbols.tsv** are located in the sources und
 
 ## Performance with Vulkan
 
-In **F2 → System → Scale**, **1x** uses the internal 640 x 480 resolution even when playing in fullscreen. The port scales the image to fit the monitor. **Filter → SHARP+** keeps pixels square and only softens the edge between them when the scale is not a whole number (at whole-number scales it looks exactly like SHARP); **SMOOTH** blurs the whole image. Menus, the side panels, the FPS line and the combo damage are drawn at the window's resolution, so they stay crisp with any filter. Shader pipelines are kept in **cache/** after the first run, so new effects do not stutter the next time. You can check the FPS and relative game speed with **F10**.
+In **F1 → Video → Resolution**, **1x** uses the internal 640 x 480 resolution even when playing in fullscreen. The port scales the image to fit the monitor. **Picture Look → SHARP+** keeps pixels square and only softens the edge between them when the scale is not a whole number (at whole-number scales it looks exactly like SHARP); **SMOOTH** blurs the whole image. Menus, the side panels, the FPS line and the combo damage are drawn at the window's resolution, so they stay crisp with any filter. Shader pipelines are kept in **cache/** after the first run, so new effects do not stutter the next time. You can check the FPS and relative game speed with **F1 → On-screen Info → FPS + Stats**.
 
 **System → Input Lag.** **LOW** (default) shows each frame as soon as the game finishes it and reads the controls just before the next one. In tests the time the program adds between reading the controls and handing the picture to the screen dropped from about 17 ms (**CLASSIC**, the previous order) to 5–7 ms, on both test PCs and in netplay. CLASSIC is kept for comparison. Every 30 s **startup.log** writes a `latencia:` line with the average and the peak.
 

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 
 #include "dream/render/overlay.h"
 
@@ -267,64 +268,76 @@ void SystemMenu::cycle_net_mode(int step) {
     settings_.net_watch = mode == 2;
 }
 
-std::vector<int> SystemMenu::visible_rows() const {
-    // Menu principal: RESUME (cursor inicial: Enter vuelve al juego), las tres secciones y,
-    // bajo una linea, RESET y EXIT.
-    if (page_ == kHomePage) {
-        // En una partida en red: sin trucos ni reinicio (desincronizarian al otro lado).
-        // Despues de la 9.11: ON-SCREEN INFO y TRAINING en el inicio. En red no hay entrenamiento ni trucos.
-        if (net_.state == 2) return {kResumeRow, kNetplayRow, kSystemRow, kControllersRow, kInfoRow, kExitRow};
-        if (net_.state != 0)
-            return {kResumeRow, kSystemRow, kControllersRow, kInfoRow, kTrainingRow, kCheatsRow, kNetplayRow, kResetRow, kExitRow};
-        std::vector<int> rows{kResumeRow, kSystemRow, kControllersRow, kInfoRow, kTrainingRow, kCheatsRow, kNetplayRow, kReplaysRow};
-        if (update_row_visible()) rows.push_back(kUpdateRow);  // 9.9.1: actualizar desde GitHub
-        rows.push_back(kResetRow);
+std::vector<int> SystemMenu::rows_of(Page page) const {
+    // 9.13: el menu como el del port PS2. El inicio es la columna izquierda: acciones arriba y abajo, y
+    // en medio las categorias (VIDEO, ON-SCREEN INFO, TRAINING, GAME, CONTROLS, SYSTEM, que son las
+    // mismas del port PS2, y NETPLAY y REPLAYS, propias de este port). Las demas paginas son la
+    // columna derecha. Sin filas BACK: se vuelve con Esc, B o izquierda.
+    if (page == kHomePage) {
+        std::vector<int> rows;
+        rows.push_back(launcher_ ? kStartRow : kResumeRow);
+        rows.push_back(kGapRow);
+        // En una partida en red: sin entrenamiento, trucos ni reinicio (desincronizarian al otro lado).
+        if (net_.state == 2) {
+            rows.insert(rows.end(), {kVideoRow, kInfoRow, kControllersRow, kSystemRow, kNetplayRow, kGapRow2, kExitRow});
+            return rows;
+        }
+        rows.insert(rows.end(), {kVideoRow, kInfoRow, kTrainingRow, kPracticeRow, kCheatsRow, kControllersRow, kSystemRow, kNetplayRow});
+        if (net_.state == 0) rows.push_back(kReplaysRow);
+        rows.push_back(kGapRow2);
+        if (net_.state == 0 && update_row_visible()) rows.push_back(kUpdateRow);  // 9.9.1: actualizar desde GitHub
+        if (!launcher_) rows.push_back(kResetRow);
         rows.push_back(kExitRow);
         return rows;
     }
-    if (page_ == kReplaysPage) {
-        std::vector<int> rows{kReplaySaveRow};
+    if (page == kVideoPage) {
+        std::vector<int> rows{
+#ifdef KOFXI_WINDOWS_UI
+            kDisplayModeRow, kWindowShapeRow, kOverlayRow, kOvlImageRow, kOvlLabelsRow, kGapRow,
+#endif
+            kScaleRow, kFilterRow, kTspFilterRow};
+        return rows;
+    }
+    if (page == kControlsPage) return {kCtlKeysRow, kCtlTestRow};
+    if (page == kReplaysPage) {
+        std::vector<int> rows{kReplaySaveRow, kOvlReplayInfoRow, kGapRow};
         const int first = replay_page_ * kReplaysPerPage;
         for (int i = 0; i < kReplaysPerPage && first + i < static_cast<int>(replays_.size()); ++i)
             rows.push_back(kReplay0 + i);
-        rows.push_back(kOvlReplayInfoRow);  // REPLAY INFO: fila directa (el mismo ajuste que LIVE INFO en red)
-        rows.push_back(kCloseRow);
+        if (replays_.empty()) rows.pop_back();
         return rows;
     }
-    if (page_ == kPadTestPage) return {};
-    if (page_ == kOverlayPage)
-        return {
-#ifdef KOFXI_WINDOWS_UI
-            kOverlayRow,  // FRAME ART
-#endif
-            kOvlPlayersRow, kOvlP2NameRow, kOvlTeamsRow, kOvlInputsRow, kOvlStatsRow, kCloseRow};
-    if (page_ == kNetInfoPage)
+    if (page == kPadTestPage) return {};
+    if (page == kOverlayPage)
+        // COMBO DAMAGE no va: en este port es parte del juego y siempre se ve (9.9.3).
+        return {kOvlPlayersRow, kOvlP2NameRow, kOvlTeamsRow, kOvlInputsRow, kGapRow, kOvlStatsRow};
+    if (page == kNetInfoPage)
         // Solo de la partida en red: detalle de la linea de red, espectadores y el cartel al mirar en vivo.
-        return {kOvlFullRow, kOvlWatchersRow, kOvlReplayInfoRow, kCloseRow};
-    if (page_ == kTrainingPage)
-        // Herramientas de practica (sin red; el medidor tambien al ver una repeticion). Bajo una linea, las
-        // ayudas de pelea que antes estaban en CHEATS.
-        {
-            std::vector<int> rows;
-            if (replay_state_ == 1) rows = {kTakeSideRow, kTakeOtherRow};
-            else if (replay_state_ == 2) rows = {kTakeRetryRow, kTakeResumeRow, kTakeStopRow};
-            const std::vector<int> base = {kOvlMeterRow, kTrainHitboxRow, kTrainJoinRow, kTrainSwapRow, kTrainDummyPageRow, kTrainRecPageRow,
-                kCheatCpuStop, kCheatP1Life, kCheatP2Life, kCheatP1Super, kCheatP2Super,
-                kCheatP1Tag, kCheatP2Tag, kCheatTimeStop, kCloseRow};
-            rows.insert(rows.end(), base.begin(), base.end());
-            return rows;
-        }
-    if (page_ == kDummyPage)
-        return {kTrainDummyRow, kTrainGuardRow, kTrainGuardTypeRow, kTrainStanceRow, kTrainReversalRow,
-                kTrainRevTimingRow, kCloseRow};
-    if (page_ == kRecordPage)
-        return {kRecSlotRow, kRecTypeRow, kRecCountdownRow, kRecAlignRow, kRecPlaybackRow, kRecRecordRow, kRecPlayRow,
-                kRecClearRow, kCloseRow};
-    if (page_ == kNetplayPage) {
-        // TEST CONTROLLER tambien mientras se espera al rival y durante la partida (fase 9.4). OVERLAY
-        // en todo momento (fase 9.4b).
-        if (net_.state == 1) return {kNetOverlayRow, kNetPadTestRow, kNetStartRow, kCloseRow};
-        if (net_.state == 2) return {kNetDelayRow, kNetOverlayRow, kNetPadTestRow, kNetLeaveRow, kCloseRow};
+        return {kOvlFullRow, kOvlWatchersRow, kOvlReplayInfoRow};
+    if (page == kTrainingPage)
+        // 9.13: como TRAINING del port PS2: herramientas para mirar el juego en cualquier modo sin red (arcade, versus,
+        // repeticiones). El medidor y las cajas tambien al ver una repeticion.
+        return {kOvlMeterRow, kTrainMeterPosRow, kTrainHitboxRow, kTrainSpeedRow, kTrainPauseRow, kTrainStepRow};
+    if (page == kPracticePage) {
+        // PRACTICE (propio de este port): el muneco, la grabacion y las ayudas de pelea. Al ver una repeticion,
+        // arriba TAKE OVER.
+        std::vector<int> rows;
+        if (replay_state_ == 1) rows = {kTakeSideRow, kTakeOtherRow, kGapRow3};
+        else if (replay_state_ == 2) rows = {kTakeRetryRow, kTakeResumeRow, kTakeStopRow, kGapRow3};
+        const std::vector<int> base = {kTrainJoinRow, kTrainSwapRow, kTrainDummyPageRow, kTrainRecPageRow, kGapRow,
+            kCheatCpuStop, kCheatP1Life, kCheatP2Life, kCheatP1Super, kCheatP2Super, kCheatP1Tag, kCheatP2Tag};
+        rows.insert(rows.end(), base.begin(), base.end());
+        return rows;
+    }
+    if (page == kDummyPage)
+        return {kTrainDummyRow, kTrainGuardRow, kTrainGuardTypeRow, kTrainStanceRow, kTrainReversalRow, kTrainRevTimingRow};
+    if (page == kRecordPage)
+        return {kRecSlotRow, kRecTypeRow, kRecCountdownRow, kRecAlignRow, kRecPlaybackRow, kGapRow, kRecRecordRow,
+                kRecPlayRow, kRecClearRow};
+    if (page == kNetplayPage) {
+        // TEST CONTROLLER tambien mientras se espera al rival y durante la partida (fase 9.4).
+        if (net_.state == 1) return {kNetStartRow, kGapRow, kNetOverlayRow, kNetPadTestRow};
+        if (net_.state == 2) return {kNetDelayRow, kGapRow, kNetOverlayRow, kNetPadTestRow, kGapRow2, kNetLeaveRow};
         std::vector<int> rows{kNetNameRow, kNetModeRow};
         if (settings_.net_host) {
             rows.push_back(kNetDelayRow);
@@ -337,28 +350,443 @@ std::vector<int> SystemMenu::visible_rows() const {
             rows.push_back(kNetAddressRow);
             if (!settings_.net_recent.empty()) rows.push_back(kNetRecentRow);
         }
+        rows.push_back(kNetStartRow);
+        rows.push_back(kGapRow);
         rows.push_back(kNetOverlayRow);
         rows.push_back(kNetPadTestRow);
-        rows.push_back(kNetStartRow);
-        rows.push_back(kCloseRow);
         return rows;
     }
-    if (page_ == kCheatsPage)
-        // Arriba las reglas del juego; bajo una linea, los trucos de pelea.
-        // Reglas de la partida (las ayudas de pelea pasaron a TRAINING).
+    if (page == kCheatsPage)
+        // GAME: las reglas de la partida (las ayudas de pelea estan en TRAINING).
         return {kUnlockBossesRow, kSameCharsRow, kCheatLdmAny, kStageRow, kVsLimitRow, kCheatRoundTime,
-                kCheatSelectTime, kCheatJudge, kCloseRow};
-    std::vector<int> rows{
-#ifdef KOFXI_WINDOWS_UI
-                          kDisplayModeRow, kWindowShapeRow,
-#endif
-                          kScaleRow,
-                          kFilterRow, kTspFilterRow, kPresentRow, kLatencyRow, kRunAheadRow, kGpuRow,
-                          kVolumeRow, kCloseRow};
+                kCheatTimeStop, kCheatSelectTime, kCheatJudge};
+    // SYSTEM: lo que no es imagen ni controles (como SYSTEM en el port PS2).
+    std::vector<int> rows{kLatencyRow, kRunAheadRow, kPresentRow, kGpuRow, kVolumeRow};
     // 9.9.1: el menu TEST de la placa sin tecla asignada (TEST ya no tiene tecla de fabrica). Sin red.
-    if (net_.state == 0 && !launcher_) rows.insert(rows.end() - 1, kBoardTestRow);
-    if (launcher_) rows.insert(rows.begin(), kStartRow);
+    if (net_.state == 0 && !launcher_) {
+        rows.push_back(kGapRow);
+        rows.push_back(kBoardTestRow);
+    }
     return rows;
+}
+
+SystemMenu::Page SystemMenu::page_of_home_row(int id) const {
+    switch (id) {
+        case kVideoRow: return kVideoPage;
+        case kInfoRow: return kOverlayPage;
+        case kTrainingRow: return kTrainingPage;
+        case kPracticeRow: return kPracticePage;
+        case kCheatsRow: return kCheatsPage;
+        case kControllersRow: return kControlsPage;
+        case kSystemRow: return kSystemPage;
+        case kNetplayRow: return kNetplayPage;
+        case kReplaysRow: return kReplaysPage;
+        default: return kHomePage;
+    }
+}
+
+int SystemMenu::home_row_of(Page page) const {
+    switch (page) {
+        case kVideoPage: return kVideoRow;
+        case kOverlayPage: return kInfoRow;
+        case kTrainingPage: return kTrainingRow;
+        case kPracticePage: case kDummyPage: case kRecordPage: return kPracticeRow;
+        case kCheatsPage: return kCheatsRow;
+        case kControlsPage: return kControllersRow;
+        case kSystemPage: return kSystemRow;
+        case kNetplayPage: case kNetInfoPage: return kNetplayRow;
+        case kReplaysPage: return kReplaysRow;
+        case kPadTestPage: return pad_test_from_controllers_ ? kControllersRow : kNetplayRow;
+        default: return -1;
+    }
+}
+
+// 9.13: lo que muestra cada fila (etiqueta, valor, tecla del programa) en las dos columnas.
+SystemMenu::Entry SystemMenu::describe(int id) const {
+    Entry e;
+    auto onoff = [](bool v) { return std::string(v ? "ON" : "OFF"); };
+    auto val = [&](const std::string& label, const std::string& value, const char* key = "") {
+        e.label = label;
+        e.value = value;
+        e.key = key;
+        e.has_value = true;
+    };
+    auto act = [&](const std::string& label, const std::string& value = {}, const char* key = "") {
+        e.label = label;
+        e.value = value;
+        e.key = key;
+    };
+    auto edited = [&](const std::string& text, std::size_t cursor, char blank) {
+        std::string shown;
+        for (std::size_t i = 0; i < text.size(); ++i) {
+            const char c = text[i] == ' ' ? blank : text[i];
+            shown += i == cursor ? std::string("(") + c + ")" : std::string(1, c);
+        }
+        return shown;
+    };
+    switch (id) {
+        // --- columna izquierda ---
+        case kStartRow: act("START GAME"); break;
+        case kResumeRow: act("RESUME", {}, "F1"); break;
+        case kVideoRow: act("VIDEO"); break;
+        case kInfoRow: act("ON-SCREEN INFO"); break;
+        case kTrainingRow: act("TRAINING"); break;
+        case kPracticeRow: act("PRACTICE"); break;
+        case kCheatsRow: act("GAME"); break;
+        case kControllersRow: act("CONTROLS"); break;
+        case kSystemRow: act("SYSTEM"); break;
+        case kNetplayRow: act("NETPLAY", net_.state == 2 ? "ONLINE" : net_.state == 1 ? "WAITING" : ""); break;
+        case kReplaysRow: act("REPLAYS"); break;
+        case kUpdateRow: {
+            std::string ver = "V" + newer_;
+            if (ver.size() > 12) ver = ver.substr(0, 12);
+            const bool page = update_failed_ || !update_can_;
+            act(page ? "DOWNLOAD PAGE" : armed_ == kUpdateRow ? "REALLY UPDATE?" : "UPDATE GAME", page ? ver : "");
+            break;
+        }
+        case kResetRow: act(armed_ == kResetRow ? "REALLY RESTART?" : "RESTART GAME"); break;
+        case kExitRow: act(armed_ == kExitRow ? "REALLY QUIT?" : "QUIT GAME"); break;
+        // --- VIDEO ---
+        case kDisplayModeRow: val("FULL SCREEN", onoff(fullscreen_), "F11"); break;
+        case kWindowShapeRow: val("WINDOW SHAPE", settings_.window_wide ? "16:9" : "4:3"); break;
+        case kOverlayRow: val("OVERLAY BESIDE THE PICTURE", onoff(settings_.overlay)); break;
+        case kOvlImageRow:
+            val("OVERLAY IMAGE", settings_.overlay_image.empty() ? "KOFXI.PNG"
+                                 : settings_.overlay_image == "builtin" ? "BUILT-IN" : settings_.overlay_image);
+            break;
+        case kOvlLabelsRow: val("P1 / P2 LABELS", onoff(settings_.overlay_labels)); break;
+        case kScaleRow: {
+            static const char* const kRes[] = {"1X (480P)", "2X (960P)", "3X (1440P)"};
+            val("RESOLUTION", kRes[std::clamp(settings_.scale, 1u, 3u) - 1]);
+            e.restart = true;
+            break;
+        }
+        case kFilterRow: val("PICTURE LOOK", settings_.sharp_plus ? "SHARP+" : settings_.smooth ? "SMOOTH" : "SHARP", "F2"); break;
+        case kTspFilterRow: val("TEXTURES", settings_.bilinear ? "BILINEAR" : "POINT"); break;
+        // --- ON-SCREEN INFO ---
+        case kOvlPlayersRow: {
+            static const char* const kPlayers[] = {"OFF", "NAME", "NAME + SCORE"};
+            val("PLAYERS", kPlayers[std::min(settings_.players_state(), 2u)]);
+            break;
+        }
+        case kOvlP2NameRow:
+            act("P2 NAME", name_edit_ && name_p2_ ? edited(settings_.p2_name, name_cursor_, '_')
+                           : settings_.p2_name.empty() ? "PLAYER 2" : settings_.p2_name);
+            break;
+        case kOvlTeamsRow: val("TEAM NAMES", onoff(settings_.team_names)); break;
+        case kOvlInputsRow: val("INPUT HISTORY", onoff(settings_.input_history), "F3"); break;
+        case kOvlComboRow: val("COMBO DAMAGE", onoff(settings_.combo_damage)); break;
+        case kOvlStatsRow: val("FPS + STATS", onoff(settings_.show_fps)); break;
+        case kOvlFullRow: val("STATS DETAIL", settings_.net_full_stats ? "FULL" : "SIMPLE"); break;
+        case kOvlWatchersRow: val("SPECTATOR COUNT", onoff(settings_.show_watchers)); break;
+        case kOvlReplayInfoRow: val(page_ == kReplaysPage ? "REPLAY INFO" : "LIVE INFO", onoff(settings_.replay_info)); break;
+        // --- TRAINING ---
+        case kOvlMeterRow: val("FRAME METER", onoff(settings_.frame_meter), "F6"); break;
+        case kTrainHitboxRow: val("HITBOXES", onoff(settings_.hitboxes), "F7"); break;
+        case kTrainMeterPosRow: val("METER POSITION", settings_.meter_top ? "TOP" : "BOTTOM"); break;
+        case kTrainSpeedRow: val("SPEED", std::to_string(settings_.speed) + "%"); break;
+        case kTrainPauseRow: act("PAUSE", paused_ ? "PAUSED" : "", "F10"); break;
+        case kTrainStepRow: act("ONE FRAME ON", {}, "F12"); break;
+        case kTakeSideRow: val("TAKE OVER", settings_.take_side ? "P2" : "P1"); break;
+        case kTakeOtherRow: {
+            static const char* const kOther[] = {"REPLAY", "DUMMY", "2ND PAD"};
+            val("OTHER SIDE", kOther[std::min(settings_.take_other, 2u)]);
+            break;
+        }
+        case kTakeRetryRow: act("RETRY", {}, "F8"); break;
+        case kTakeResumeRow: act("BACK TO REPLAY"); break;
+        case kTakeStopRow: act("EXIT REPLAY"); break;
+        case kTrainJoinRow: act("JOIN P2"); break;
+        case kTrainSwapRow: val("CONTROL", settings_.dummy_swap ? "SWAP: YOU ARE P2" : "NORMAL"); break;
+        case kTrainDummyPageRow: {
+            static const char* const kSide[] = {"OFF", "P1", "P2", "BOTH"};
+            act("DUMMY", std::string(kSide[std::min(settings_.dummy_side, 3u)]) + " >");
+            break;
+        }
+        case kTrainRecPageRow: act("RECORDING", "SLOT " + std::to_string(std::min(settings_.rec_slot, 3u) + 1) + " >"); break;
+        case kCheatCpuStop: val("CPU STOP", onoff(settings_.cheat_cpu_stop)); break;
+        case kCheatP1Life: case kCheatP2Life: {
+            static const char* const kLife[] = {"NORMAL", "INFINITE", "1 HIT"};
+            val(id == kCheatP1Life ? "P1 LIFE" : "P2 LIFE", kLife[life_state(id == kCheatP1Life ? 0 : 1)]);
+            break;
+        }
+        case kCheatP1Super: val("P1 SUPER 224", onoff(settings_.cheat_super[0])); break;
+        case kCheatP2Super: val("P2 SUPER 224", onoff(settings_.cheat_super[1])); break;
+        case kCheatP1Tag: val("P1 TAG 224", onoff(settings_.cheat_tag[0])); break;
+        case kCheatP2Tag: val("P2 TAG 224", onoff(settings_.cheat_tag[1])); break;
+        case kCheatTimeStop: val("TIME STOP", onoff(settings_.cheat_time_stop)); break;
+        // --- TRAINING > DUMMY / RECORDING ---
+        case kTrainDummyRow: {
+            static const char* const kSide[] = {"OFF", "P1", "P2", "BOTH"};
+            val("DUMMY", kSide[std::min(settings_.dummy_side, 3u)]);
+            break;
+        }
+        case kTrainGuardRow: {
+            static const char* const kGuard[] = {"NO", "ALWAYS", "AFTER 1ST HIT", "RANDOM"};
+            val("GUARD", kGuard[std::min(settings_.dummy_guard, 3u)]);
+            break;
+        }
+        case kTrainGuardTypeRow: val("GUARD TYPE", settings_.dummy_guard_type ? "CROUCH" : "STAND"); break;
+        case kTrainStanceRow: {
+            static const char* const kStance[] = {"STAND", "CROUCH", "JUMP", "JUMP FWD", "JUMP BACK"};
+            val("STANCE", kStance[std::min(settings_.dummy_stance, 4u)]);
+            break;
+        }
+        case kTrainReversalRow: {
+            static const char* const kRev[] = {"OFF", "AFTER BLOCK", "AFTER HIT", "WAKEUP", "ALL"};
+            val("REVERSAL", kRev[std::min(settings_.rec_reversal, 4u)]);
+            break;
+        }
+        case kTrainRevTimingRow: {
+            const int o = std::clamp(settings_.rec_offset, -5, 5);
+            val("REV TIMING", o == 0 ? std::string("0 F") : std::string(o > 0 ? "+" : "") + std::to_string(o) + " F");
+            break;
+        }
+        case kRecSlotRow: {
+            const unsigned slot = std::min(settings_.rec_slot, 3u);
+            const unsigned n = rec_slots_[slot];
+            char len[24];
+            std::snprintf(len, sizeof len, "%u.%uS", n / 60u, (n % 60u) * 10u / 60u);
+            val("SLOT", std::to_string(slot + 1) + (n ? std::string(rec_types_[slot] ? "  REV " : "  ") + len : std::string("  EMPTY")));
+            break;
+        }
+        case kRecTypeRow: val("REC TYPE", settings_.rec_type ? "REVERSAL" : "NORMAL"); break;
+        case kRecCountdownRow: val("COUNTDOWN", std::to_string(std::min(settings_.rec_countdown, 5u)) + " S"); break;
+        case kRecAlignRow: val("ALIGN", settings_.rec_align ? "GO (AS RECORDED)" : "AUTO (LAST PRESS)"); break;
+        case kRecPlaybackRow: {
+            static const char* const kPlay[] = {"ONCE", "REPEAT", "RANDOM SLOT", "RANDOM REPEAT"};
+            val("PLAYBACK", kPlay[std::min(settings_.rec_playback, 3u)]);
+            break;
+        }
+        case kRecRecordRow: act("RECORD", {}, "F4"); break;
+        case kRecPlayRow: act("PLAY", rec_slots_[std::min(settings_.rec_slot, 3u)] ? "" : "SLOT EMPTY", "F4"); break;
+        case kRecClearRow: act(armed_ == kRecClearRow ? "REALLY CLEAR?" : "CLEAR SLOT"); break;
+        // --- GAME ---
+        case kUnlockBossesRow: val("ALL BOSSES", onoff(settings_.unlock_bosses)); break;
+        case kSameCharsRow: val("SAME CHARS", onoff(settings_.same_chars)); break;
+        case kCheatLdmAny: val("LDM ANY CHAR", onoff(settings_.cheat_ldm_any)); break;
+        case kStageRow: {
+            static const char* const kStages[] = {"00 CAMBODIA", "01 JAPAN", "02 AMERICA", "03 RUSSIAN",
+                                                  "04 SOUTH", "05 ITALY", "06 SPAIN", "07 BOSS1", "08 BOSS2"};
+            const unsigned st = std::min(settings_.cheat_stage, 9u);
+            val("STAGE", st == 0 ? std::string("AUTO") : std::string(kStages[st - 1]));
+            break;
+        }
+        case kVsLimitRow: {
+            static const char* const kLimits[] = {"AUTO", "NONE", "10 WINS", "20 WINS", "30 WINS", "EVENT (1)"};
+            val("VS LIMIT", kLimits[std::min(settings_.cheat_vs_limit, 5u)]);
+            break;
+        }
+        case kCheatRoundTime:
+            val("ROUND TIME", settings_.cheat_round_time == 0 ? std::string("OFF") : std::to_string(settings_.cheat_round_time) + " S");
+            break;
+        case kCheatSelectTime: val("SELECT TIME", settings_.cheat_select_free ? "INFINITE" : "NORMAL"); break;
+        case kCheatJudge: {
+            static const char* const kJudge[] = {"OFF", "P1 WIN", "DRAW", "P2 WIN"};
+            val("JUDGEMENT", kJudge[std::min(settings_.cheat_judge, 3u)]);
+            break;
+        }
+        // --- CONTROLS ---
+        case kCtlKeysRow: act("CHANGE KEYS"); break;
+        case kCtlTestRow: act("TEST CONTROLLER"); break;
+        // --- SYSTEM ---
+        case kLatencyRow: val("INPUT LAG", settings_.low_latency ? "LOW" : "CLASSIC"); break;
+        case kRunAheadRow: val("RUN-AHEAD", settings_.run_ahead ? "1 FRAME" : "OFF"); break;
+        case kPresentRow: {
+            static const char* const kPresent[] = {"VSYNC", "IMMEDIATE", "MAILBOX"};
+            val("PRESENT", kPresent[std::min(settings_.present, 2u)]);
+            break;
+        }
+        case kGpuRow: {
+            static const char* const kGpu[] = {"AUTO", "INTEGRATED", "DEDICATED"};
+            val("GRAPHICS CARD", kGpu[std::min(settings_.gpu, 2u)]);
+            e.restart = true;
+            break;
+        }
+        case kVolumeRow:
+            val("MASTER VOLUME", settings_.master_volume == 0 ? std::string("MUTE")
+                                 : std::to_string(std::min(settings_.master_volume, 10u) * 10) + "%", "F9");
+            break;
+        case kBoardTestRow: act(armed_ == kBoardTestRow ? "REALLY OPEN IT?" : "BOARD TEST"); break;
+        // --- NETPLAY ---
+        case kNetNameRow:
+            act("NAME", name_edit_ && !name_p2_ ? edited(settings_.net_name, name_cursor_, '_')
+                        : settings_.net_name.empty() ? "TYPE YOUR NAME" : settings_.net_name);
+            break;
+        case kNetModeRow:
+            val("MODE", settings_.net_host ? "HOST (PLAYER 1)" : settings_.net_watch ? "WATCH (BETA)" : "JOIN (PLAYER 2)");
+            break;
+        case kNetFound0: case kNetFound1: case kNetFound2: case kNetFound3: {
+            const auto i = static_cast<std::size_t>(id - kNetFound0);
+            if (i >= net_.found.size()) break;
+            const auto& f = net_.found[i];
+            std::string name;
+            for (char c : f.name) {
+                if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+                if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == ' ' || c == '.' || c == '|')
+                    name += c;
+                if (name.size() >= 24) break;
+            }
+            if (name.empty()) name = "KOF XI";
+            const std::size_t room = f.compatible ? 20 : 12;
+            if (name.size() > room) name = name.substr(0, room);
+            while (!name.empty() && name.back() == ' ') name.pop_back();
+            act(name, f.compatible ? f.address : f.address + " OTHER VER");
+            break;
+        }
+        case kNetAddressRow: {
+            std::string shown;
+            if (ip_edit_) shown = edited(settings_.net_address, ip_cursor_, '-');
+            else shown = settings_.net_address.empty() ? (current_row() == kNetAddressRow ? "TYPE IT OR PRESS ENTER" : "IP OR INTERNET CODE")
+                                                       : settings_.net_address;
+            act("HOST IP / CODE", shown);
+            break;
+        }
+        case kNetRecentRow: {
+            if (settings_.net_recent.empty()) break;
+            const std::size_t r = std::min(recent_, settings_.net_recent.size() - 1);
+            std::string who = r < settings_.net_recent_names.size() ? settings_.net_recent_names[r] : std::string();
+            if (who.size() > 10) who = who.substr(0, 10);
+            while (!who.empty() && who.back() == ' ') who.pop_back();
+            val("RECENT", (who.empty() ? std::string() : who + " ") + settings_.net_recent[r]);
+            break;
+        }
+        case kNetDelayRow:
+            if (net_.state == 2) val("YOUR INPUT DELAY", net_.delay < 0 ? std::string("-") : std::to_string(net_.delay));
+            else val("INPUT DELAY", settings_.net_delay == kNetDelayAuto ? std::string("AUTO (PING)") : std::to_string(settings_.net_delay));
+            break;
+        case kNetWindowRow: val("MAX ROLLBACK", std::to_string(settings_.net_window)); break;
+        case kNetOverlayRow: act("NETPLAY INFO", ">"); break;
+        case kNetPadTestRow: act("TEST CONTROLLER"); break;
+        case kNetStartRow:
+            act(net_.state == 1 ? (net_.watching ? "STOP WATCHING" : "CANCEL")
+                : settings_.net_host ? "WAIT FOR PLAYER 2" : settings_.net_watch ? "WATCH THE MATCH" : "CONNECT");
+            break;
+        case kNetLeaveRow: act(armed_ == kNetLeaveRow ? "REALLY LEAVE?" : "LEAVE NETPLAY"); break;
+        // --- REPLAYS ---
+        case kReplaySaveRow: val("SAVE REPLAYS", onoff(settings_.save_replays)); break;
+        default:
+            if (id >= kReplay0 && id <= kReplay9) {
+                const int i = replay_page_ * kReplaysPerPage + (id - kReplay0);
+                if (i < static_cast<int>(replays_.size())) act(replays_[static_cast<std::size_t>(i)].label,
+                                                               replays_[static_cast<std::size_t>(i)].value);
+            }
+            break;
+    }
+    return e;
+}
+
+// 9.13: lo que hace la fila resaltada (abajo del menu), en una o dos lineas.
+std::string SystemMenu::help_of(int id) const {
+    if (name_edit_) return "UP / DOWN: LETTER. LEFT / RIGHT: MOVE. TYPE IT, OR ENTER WHEN DONE.";
+    if (ip_edit_) return "UP / DOWN: CHANGE. LEFT / RIGHT: MOVE. TYPE IT, OR ENTER WHEN DONE.";
+    switch (id) {
+        case kStartRow: return "STARTS THE GAME.";
+        case kResumeRow: return "BACK TO THE GAME.";
+        case kVideoRow: return "FULL SCREEN, WINDOW, THE OVERLAY BESIDE THE PICTURE, RESOLUTION AND LOOK.";
+        case kInfoRow: return "WHAT THE PORT SHOWS OVER THE GAME: PLAYERS, TEAMS, INPUT HISTORY, COMBO DAMAGE.";
+        case kTrainingRow: return "FRAME METER, HITBOXES, SLOW MOTION AND PAUSE, IN ANY MODE. OFFLINE AND REPLAYS.";
+        case kPracticeRow: return "THE DUMMY, RECORDING AND FIGHT HELPERS (LIFE, SUPER, TAG, CPU STOP). OFFLINE ONLY.";
+        case kCheatsRow: return "RULES OF THE MATCH: BOSSES, STAGE, TIMERS, JUDGEMENT. OFFLINE ONLY.";
+        case kControllersRow: return "KEYS AND BUTTONS OF THE KEYBOARD AND THE CONTROLLERS.";
+        case kSystemRow: return "INPUT LAG, RUN-AHEAD, PRESENT MODE, GRAPHICS CARD, VOLUME AND THE BOARD'S TEST MENU.";
+        case kNetplayRow: return "PLAY OR WATCH ONLINE: HOST, JOIN WITH AN IP OR CODE, OR WATCH.";
+        case kReplaysRow: return "THE RECORDED FIGHTS, NEWEST FIRST.";
+        case kUpdateRow:
+            return update_failed_ || !update_can_ ? "OPENS THE DOWNLOAD PAGE ON GITHUB."
+                   : armed_ == kUpdateRow ? "ENTER AGAIN: DOWNLOADS AND INSTALLS IT, THEN THE GAME STARTS AGAIN."
+                                          : "DOWNLOADS THE NEW VERSION FROM GITHUB AND INSTALLS IT.";
+        case kResetRow:
+            return armed_ == kResetRow ? "ENTER AGAIN: THE GAME STARTS AGAIN FROM THE BOOT. ANYTHING ELSE: NO."
+                                       : "STARTS THE GAME AGAIN FROM THE BOOT.";
+        case kExitRow:
+            return armed_ == kExitRow ? "ENTER AGAIN: THE GAME ENDS. ANYTHING ELSE: NO." : "ENDS THE GAME.";
+        case kDisplayModeRow: return "FULL SCREEN OR A WINDOW.";
+        case kWindowShapeRow: return "16:9 OPENS THE WINDOW WIDE, WITH THE OVERLAY BESIDE THE GAME'S 4:3 PICTURE; 4:3 THE SIZE OF THE PICTURE.";
+        case kOverlayRow: return "THE ART BESIDE THE PICTURE, WITH EACH PLAYER, TEAM AND INPUT HISTORY ON IT (16:9 WINDOW OR A WIDE SCREEN).";
+        case kOvlImageRow: return "KOFXI.PNG (OVERLAYS FOLDER), THE PORT'S BUILT-IN ART, OR ANY OTHER .PNG OF THE OVERLAYS FOLDER.";
+        case kOvlLabelsRow: return "P1 AND P2 AT THE TOP OF THE OVERLAY, IN THE PLAYERS' COLOURS.";
+        case kScaleRow: return "THE RESOLUTION THE GAME IS DRAWN AT. USED THE NEXT TIME THE GAME STARTS.";
+        case kFilterRow: return "SHARP: PIXELS AS PIXELS. SMOOTH: SOFT. SHARP+: WHOLE PIXELS, ONLY THE REST SMOOTHED.";
+        case kTspFilterRow: return "HOW THE GAME'S TEXTURES ARE FILTERED.";
+        case kOvlPlayersRow: return "PLAYER NAMES, AND THE SCORE, ON THE SIDES.";
+        case kOvlP2NameRow: return "PLAYER 2'S NAME WITHOUT NETPLAY. TYPE IT, OR ENTER FOR THE CONTROLLER.";
+        case kOvlTeamsRow: return "EACH TEAM'S CHARACTERS ON THE SIDES.";
+        case kOvlInputsRow: return "EACH PLAYER'S DIRECTIONS AND BUTTONS, WITH HOW MANY FRAMES EACH LASTED.";
+        case kOvlComboRow: return "THE DAMAGE OF THE COMBO UNDER THE ATTACKER'S HIT COMBO.";
+        case kOvlStatsRow: return "FRAMES PER SECOND AND, IN NETPLAY, THE CONNECTION.";
+        case kOvlFullRow: return "SIMPLE: PING. FULL: ALSO ITS VARIATION AND THE ROLLBACK.";
+        case kOvlWatchersRow: return "HOW MANY ARE WATCHING YOUR MATCH.";
+        case kOvlReplayInfoRow: return "THE REPLAY / LIVE LINE WITH NAMES, TIME AND HELP.";
+        case kOvlMeterRow: return "ONE CELL PER FRAME FOR EACH PLAYER: STARTUP, ACTIVE, RECOVERY, AND THE ADVANTAGE. OFFLINE AND REPLAYS.";
+        case kTrainHitboxRow: return "THE FIGHTERS' COLLISION BOXES OVER THE GAME. OFFLINE AND REPLAYS.";
+        case kTakeSideRow: case kTakeOtherRow: return "TAKE CONTROL OF THE REPLAY HERE (ENTER). TRAINING POINT (L3 / F8) TOO.";
+        case kTakeRetryRow: return "BACK TO THE TAKE OVER POINT.";
+        case kTakeResumeRow: return "THE REPLAY GOES ON FROM WHERE YOU TOOK IT.";
+        case kTakeStopRow: return "ENDS THE REPLAY.";
+        case kTrainMeterPosRow: return "BOTTOM: UNDER THE FIGHTERS, OVER THE POWER GAUGES. TOP: UNDER THE LIFE BARS.";
+        case kTrainSpeedRow: return "SLOW MOTION: 100% IS THE GAME'S OWN SPEED. THE SOUND SLOWS DOWN WITH IT. OFFLINE, THIS RUN ONLY.";
+        case kTrainPauseRow: return "STOPS THE GAME WITH NO MENU OVER IT, TO LOOK AT THE BOXES AND THE METER. F10 AGAIN GOES ON.";
+        case kTrainStepRow: return "PAUSES THE GAME, THEN ONE FRAME EACH TIME (F12 HELD: ONE AFTER ANOTHER). F10 GOES ON.";
+        case kTrainJoinRow: return "ADDS P2 AS A PLAYER (COIN AND START), WITHOUT A SECOND CONTROLLER.";
+        case kTrainSwapRow: return "SWAP: YOUR CONTROLLER MOVES P2. P1 STAYS STILL.";
+        case kTrainDummyPageRow: return "THE DUMMY: SIDE, GUARD, STANCE AND REVERSAL.";
+        case kTrainRecPageRow: return "RECORD THE DUMMY AND PLAY IT BACK. TRAINING REC/PLAY (R3 / F4): TWICE ARMS, ONCE RECORDS OR PLAYS.";
+        case kCheatCpuStop: return "THE CPU STANDS STILL.";
+        case kCheatP1Life: case kCheatP2Life: return "NORMAL, INFINITE OR DIES IN ONE HIT.";
+        case kCheatP1Super: case kCheatP2Super: return "THE POWER GAUGE ALWAYS FULL.";
+        case kCheatP1Tag: case kCheatP2Tag: return "THE SKILL GAUGE ALWAYS FULL.";
+        case kCheatTimeStop: return "THE ROUND CLOCK STANDS STILL.";
+        case kTrainDummyRow: return "WHICH SIDE IS THE DUMMY. THAT SIDE MUST BE A PLAYER, NOT THE CPU.";
+        case kTrainGuardRow: return "AFTER 1ST HIT: IF THE DUMMY BLOCKS THE NEXT HIT, THE COMBO HAD A GAP (SHOWN IN FRAMES).";
+        case kTrainGuardTypeRow: return "STAND OR CROUCH GUARD.";
+        case kTrainStanceRow: return "WHAT THE DUMMY DOES. A DIRECTION HELD ON ITS CONTROLLER WINS.";
+        case kTrainReversalRow: return "PLAYS THE RECORDING SLOT AS SOON AS THE DUMMY CAN ACT. AFTER BLOCK IS EXPERIMENTAL.";
+        case kTrainRevTimingRow: return "+ LATER, - EARLIER, IN FRAMES.";
+        case kRecSlotRow: return "4 SLOTS, KEPT IN SAVES/TRAINING.";
+        case kRecTypeRow: case kRecCountdownRow: return "REVERSAL: 3 2 1 GO, AND WHAT YOU HOLD BEFORE GO LANDS IN THE REVERSAL WINDOW.";
+        case kRecAlignRow: return "AUTO: YOUR LAST PRESS LANDS ON FRAME 1. GO: PLAYED EXACTLY AS RECORDED.";
+        case kRecPlaybackRow: return "ONCE, REPEAT, OR A RANDOM SLOT.";
+        case kRecRecordRow: return "YOU MOVE THE DUMMY. TRAINING REC/PLAY STOPS IT.";
+        case kRecPlayRow: return "THE DUMMY PLAYS THE SLOT.";
+        case kRecClearRow: return armed_ == kRecClearRow ? "ENTER AGAIN: THE SLOT IS EMPTIED." : "EMPTIES THE SLOT.";
+        case kUnlockBossesRow: return "THE BOSSES ON THE CHARACTER SELECT.";
+        case kSameCharsRow: return "BOTH TEAMS CAN PICK THE SAME CHARACTERS.";
+        case kCheatLdmAny: return "LEADER DESPERATION MOVE WITH ANY CHARACTER, NOT ONLY THE LEADER.";
+        case kStageRow: return "THE STAGE OF EVERY FIGHT.";
+        case kVsLimitRow: return "HOW MANY VERSUS FIGHTS IN A ROW.";
+        case kCheatRoundTime: return "THE MOST TIME A ROUND CAN HAVE.";
+        case kCheatSelectTime: return "INFINITE TIME TO PICK THE CHARACTERS, THE LEADER AND THE ORDER.";
+        case kCheatJudge: return "WHO WINS WHEN THE TIME RUNS OUT.";
+        case kCtlKeysRow: return "GIVE EACH OF THE GAME'S BUTTONS THE KEYS AND CONTROLLER BUTTONS YOU WANT.";
+        case kCtlTestRow: case kNetPadTestRow: return "WHAT REACHES THE GAME FROM YOUR CONTROLLER. HOLD ESC TO LEAVE.";
+        case kLatencyRow: return "LOW: THE CONTROLLERS ARE READ RIGHT BEFORE EACH FRAME.";
+        case kRunAheadRow: return "1 FRAME: ONE FRAME LESS OF DELAY OFFLINE, AT THE COST OF MORE CPU.";
+        case kPresentRow: return "VSYNC: NO TEARING. IMMEDIATE AND MAILBOX: LESS DELAY.";
+        case kGpuRow: return "ON PCS WITH TWO: AUTO AND DEDICATED USE THE FAST ONE. USED THE NEXT TIME THE GAME STARTS.";
+        case kVolumeRow: return "THE GAME'S VOLUME. F9 MUTES IT.";
+        case kBoardTestRow:
+            return armed_ == kBoardTestRow ? "ENTER AGAIN: OPENS THE ATOMISWAVE TEST MENU." : "THE ATOMISWAVE BOARD'S TEST MENU.";
+        case kNetNameRow: return "YOUR NAME FOR THE OTHER PLAYER. TYPE IT, OR ENTER FOR THE CONTROLLER.";
+        case kNetModeRow: return "HOST (YOU ARE P1), JOIN (P2) OR WATCH A MATCH.";
+        case kNetAddressRow: return "THE HOST'S IP, OR THE INTERNET CODE. TYPE IT OR PRESS ENTER.";
+        case kNetRecentRow: return "THE LAST HOSTS YOU JOINED. ENTER CONNECTS.";
+        case kNetDelayRow: return net_.state == 2 ? "ONLY YOUR SIDE. BEST BETWEEN ROUNDS." : "FRAMES OF DELAY. AUTO GOES BY THE PING.";
+        case kNetWindowRow: return "THE MOST FRAMES THE GAME CAN GO BACK.";
+        case kNetOverlayRow: return "WHAT YOU SEE DURING NETPLAY.";
+        case kNetStartRow: return net_.state == 1 ? "STOPS WAITING." : "STARTS.";
+        case kNetLeaveRow: return armed_ == kNetLeaveRow ? "ENTER AGAIN: LEAVES AND RESTARTS OFFLINE." : "LEAVES AND RESTARTS OFFLINE.";
+        case kReplaySaveRow: return "EVERY FIGHT IS SAVED BY ITSELF (OFFLINE AND NETPLAY).";
+        default:
+            if (id >= kNetFound0 && id <= kNetFound3) return "A MATCH WAITING ON YOUR NETWORK. ENTER JOINS IT.";
+            if (id >= kReplay0 && id <= kReplay9) {
+                const int i = replay_page_ * kReplaysPerPage + (id - kReplay0);
+                if (!replay_note_.empty()) return replay_note_;
+                if (i < static_cast<int>(replays_.size()))
+                    return "P1 " + replays_[static_cast<std::size_t>(i)].team1 + "   P2 " + replays_[static_cast<std::size_t>(i)].team2;
+            }
+            return {};
+    }
 }
 
 unsigned SystemMenu::life_state(unsigned side) const {
@@ -477,7 +905,16 @@ void SystemMenu::move(int delta) {
     const int n = static_cast<int>(rows.size());
     if (n == 0)
         return;
-    row_ = (row_ + delta % n + n) % n;
+    // 9.13: las lineas separadoras no se eligen; da la vuelta en los extremos.
+    const int step = delta < 0 ? -1 : 1;
+    for (int k = 0; k < std::abs(delta); ++k) {
+        int r = row_;
+        for (int guard = 0; guard < n; ++guard) {
+            r = (r + step + n) % n;
+            if (!is_gap(rows[static_cast<std::size_t>(r)])) break;
+        }
+        row_ = r;
+    }
 }
 
 SystemMenu::Action SystemMenu::adjust(int delta) {
@@ -493,11 +930,12 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
         dirty_ = true;
         return Action::Changed;
     }
+    if (page_ == kReplaysPage && delta < 0 && replay_page_ == 0) return back();  // 9.13: izquierda vuelve
     if (page_ == kReplaysPage) {  // fase 11: izquierda/derecha cambian de pagina
         const int next = std::clamp(replay_page_ + (delta > 0 ? 1 : -1), 0, replay_pages() - 1);
         if (next != replay_page_) {
             replay_page_ = next;
-            row_ = 1;  // primera repeticion de la pagina (la fila 0 es SAVE REPLAYS)
+            row_ = 3;  // primera repeticion de la pagina (9.13: tras SAVE REPLAYS, REPLAY INFO y la linea)
             replay_note_.clear();
         }
         return Action::None;
@@ -530,12 +968,36 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
     if (row_ < 0 || row_ >= static_cast<int>(rows.size()))
         row_ = 0;
     const int id = rows[static_cast<std::size_t>(row_)];
+    // 9.13 (como el port PS2): en la columna izquierda, derecha entra a la categoria; en las opciones,
+    // izquierda sobre una fila sin valor vuelve atras y derecha abre las que llevan a otra pagina.
+    if (page_ == kHomePage) {
+        if (delta > 0 && page_of_home_row(id) != kHomePage) return activate();
+        return Action::None;
+    }
+    if (!describe(id).has_value) {
+        if (delta < 0) return back();
+        if (id == kTrainDummyPageRow || id == kTrainRecPageRow || id == kNetOverlayRow) return activate();
+        return Action::None;
+    }
     const int step = delta > 0 ? 1 : -1;
     auto cycle = [step](unsigned value, unsigned count) {
         return static_cast<unsigned>((static_cast<int>(value) + step + static_cast<int>(count)) %
                                      static_cast<int>(count));
     };
     switch (id) {
+        case kOvlImageRow: {  // el PNG del perfil, el arte del port y los .png de overlays/
+            std::vector<std::string> list{"", "builtin"};
+            for (const auto& n : overlay_images_)
+                if (n != "kofxi.png") list.push_back(n);
+            int at = 0;
+            for (std::size_t i = 0; i < list.size(); ++i)
+                if (list[i] == settings_.overlay_image) at = static_cast<int>(i);
+            const int n = static_cast<int>(list.size());
+            settings_.overlay_image = list[static_cast<std::size_t>((at + step + n) % n)];
+            dirty_ = true;
+            return Action::Changed;
+        }
+        case kOvlLabelsRow: settings_.overlay_labels = !settings_.overlay_labels; dirty_ = true; return Action::Changed;
         case kOvlPlayersRow:
             settings_.set_players_state(cycle(settings_.players_state(), 3));
             dirty_ = true;
@@ -548,6 +1010,15 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
         case kOvlInputsRow: settings_.input_history = !settings_.input_history; dirty_ = true; return Action::Changed;
         case kOvlMeterRow: settings_.frame_meter = !settings_.frame_meter; dirty_ = true; return Action::Changed;
         case kTrainHitboxRow: settings_.hitboxes = !settings_.hitboxes; dirty_ = true; return Action::Changed;
+        case kTrainMeterPosRow: settings_.meter_top = !settings_.meter_top; dirty_ = true; return Action::Changed;
+        case kTrainSpeedRow: {
+            static const unsigned kSpeeds[] = {100, 75, 50, 25};
+            unsigned i = 0;
+            while (i < 3 && kSpeeds[i] != settings_.speed) ++i;
+            settings_.speed = kSpeeds[(i + (step < 0 ? 3u : 1u)) % 4u];
+            dirty_ = true;
+            return Action::Changed;
+        }
         case kTrainDummyRow: settings_.dummy_side = cycle(std::min(settings_.dummy_side, 3u), 4); dirty_ = true; return Action::Changed;
         case kTrainGuardRow: settings_.dummy_guard = cycle(std::min(settings_.dummy_guard, 3u), 4); dirty_ = true; return Action::Changed;
         case kTrainGuardTypeRow: settings_.dummy_guard_type = cycle(std::min(settings_.dummy_guard_type, 1u), 2); dirty_ = true; return Action::Changed;
@@ -721,13 +1192,21 @@ SystemMenu::Action SystemMenu::activate() {
         return Action::Close;
     if (id == kDisplayModeRow) return Action::ToggleFullscreen;
     if (id == kWindowShapeRow) return adjust(1);
-    if (id == kControllersRow)
-        return Action::Controllers;
+    if (is_gap(id)) return Action::None;
+    if (id == kCtlKeysRow) return Action::Controllers;
+    if (id == kCtlTestRow) {
+        page_ = kPadTestPage;
+        pad_test_from_controls_ = true;
+        pad_test_player_ = 0;
+        pad_test_ = 0xFFFFu;
+        return Action::None;
+    }
+    if (id == kOvlImageRow || id == kOvlLabelsRow) return adjust(1);
     if (id == kReplaysRow) {
         page_ = kReplaysPage;
         replay_page_ = 0;
         replay_note_.clear();
-        row_ = replays_.empty() ? 0 : 1;
+        row_ = replays_.empty() ? 0 : 3;  // 9.13: SAVE REPLAYS, REPLAY INFO, linea y la primera
         return Action::None;
     }
     if (id == kReplaySaveRow) return adjust(1);
@@ -735,10 +1214,12 @@ SystemMenu::Action SystemMenu::activate() {
         replay_pick_ = replay_page_ * kReplaysPerPage + (id - kReplay0);
         return Action::ReplayPlay;
     }
-    if (id == kSystemRow || id == kCheatsRow || id == kNetplayRow || id == kTrainingRow) {
-        page_ = id == kSystemRow ? kSystemPage : id == kCheatsRow ? kCheatsPage
-              : id == kTrainingRow ? kTrainingPage : kNetplayPage;
+    if (page_ == kHomePage && page_of_home_row(id) != kHomePage) {  // una categoria: sus opciones toman el foco
+        page_ = page_of_home_row(id);
+        overlay_from_replays_ = false;
+        overlay_from_home_ = page_ == kOverlayPage;
         row_ = 0;
+        armed_ = -1;
         return Action::None;
     }
     if (id == kNetModeRow) {
@@ -776,7 +1257,8 @@ SystemMenu::Action SystemMenu::activate() {
     }
     if (id == kOvlPlayersRow || id == kOvlStatsRow || id == kOvlFullRow || id == kOvlComboRow ||
         id == kOvlWatchersRow || id == kOvlReplayInfoRow || id == kOvlInputsRow || id == kOvlTeamsRow ||
-        id == kOvlMeterRow || id == kTrainHitboxRow || id == kTrainDummyRow || id == kTrainGuardRow ||
+        id == kOvlMeterRow || id == kTrainHitboxRow || id == kTrainMeterPosRow || id == kTrainSpeedRow ||
+        id == kTrainDummyRow || id == kTrainGuardRow ||
         id == kTrainGuardTypeRow || id == kTrainStanceRow || id == kTrainSwapRow || id == kTrainReversalRow ||
         id == kRecSlotRow || id == kRecPlaybackRow || id == kRecHotkeyRow || id == kRecTypeRow ||
         id == kRecCountdownRow || id == kTrainRevTimingRow || id == kRecAlignRow)
@@ -787,6 +1269,8 @@ SystemMenu::Action SystemMenu::activate() {
     if (id == kTakeResumeRow) return Action::TakeResume;
     if (id == kTakeStopRow) return Action::ReplayStop;
     if (id == kTrainJoinRow) return Action::JoinP2;
+    if (id == kTrainPauseRow) return Action::Pause;
+    if (id == kTrainStepRow) return Action::FrameStep;
     if (id == kRecRecordRow) return Action::RecRecord;
     if (id == kRecPlayRow) return Action::RecPlay;
     if (id == kRecClearRow) {
@@ -922,64 +1406,42 @@ SystemMenu::Action SystemMenu::back() {
         return Action::Changed;
     }
     if (page_ == kHomePage) return Action::Close;
+    armed_ = -1;
+    auto focus = [&](Page page, int id) {
+        page_ = page;
+        const auto rows = visible_rows();
+        row_ = 0;
+        for (std::size_t i = 0; i < rows.size(); ++i)
+            if (rows[i] == id) row_ = static_cast<int>(i);
+    };
     if (page_ == kPadTestPage && pad_test_from_controllers_) {
         // Abierta desde CONTROLLERS (fase 10.4): se vuelve alli.
         pad_test_from_controllers_ = false;
         pad_test_player_ = 0;
-        page_ = kHomePage;
-        row_ = 0;
+        focus(kControlsPage, kCtlKeysRow);
         return Action::BackToControllers;
     }
-    if (page_ == kOverlayPage && overlay_from_home_) {
-        overlay_from_home_ = false;
-        page_ = kHomePage;
-        const auto rows = visible_rows();
-        row_ = 0;
-        for (std::size_t i = 0; i < rows.size(); ++i)
-            if (rows[i] == kInfoRow) row_ = static_cast<int>(i);
-        armed_ = -1;
+    if (page_ == kPadTestPage && pad_test_from_controls_) {
+        pad_test_from_controls_ = false;
+        focus(kControlsPage, kCtlTestRow);
         return Action::None;
     }
-    if (page_ == kOverlayPage && overlay_from_replays_) {
-        overlay_from_replays_ = false;
-        page_ = kReplaysPage;
-        const auto rows = visible_rows();
-        row_ = 0;
-        for (std::size_t i = 0; i < rows.size(); ++i)
-            if (rows[i] == kReplayOverlayRow) row_ = static_cast<int>(i);
+    if (page_ == kPadTestPage) {
+        focus(kNetplayPage, kNetPadTestRow);
         return Action::None;
     }
-    if (page_ == kPadTestPage || page_ == kOverlayPage || page_ == kNetInfoPage) {
-        const int from = page_ == kPadTestPage ? kNetPadTestRow : kNetOverlayRow;
-        page_ = kNetplayPage;
-        const auto rows = visible_rows();
-        row_ = 0;
-        for (std::size_t i = 0; i < rows.size(); ++i)
-            if (rows[i] == from) row_ = static_cast<int>(i);
+    if (page_ == kNetInfoPage) {
+        focus(kNetplayPage, kNetOverlayRow);
         return Action::None;
     }
-    if (page_ == kDummyPage || page_ == kRecordPage) {  // vuelve a TRAINING, a la fila de la que salio
-        const int from = page_ == kDummyPage ? kTrainDummyPageRow : kTrainRecPageRow;
-        page_ = kTrainingPage;
-        const auto rows = visible_rows();
-        row_ = 0;
-        for (std::size_t i = 0; i < rows.size(); ++i)
-            if (rows[i] == from) row_ = static_cast<int>(i);
-        armed_ = -1;
+    if (page_ == kDummyPage || page_ == kRecordPage) {  // vuelve a PRACTICE, a la fila de la que salio
+        focus(kPracticePage, page_ == kDummyPage ? kTrainDummyPageRow : kTrainRecPageRow);
         return Action::None;
     }
-    // Vuelve a la fila de la seccion de la que salio.
-    const int from = page_ == kSystemPage   ? kSystemRow
-                     : page_ == kCheatsPage  ? kCheatsRow
-                     : page_ == kTrainingPage ? kTrainingRow
-                     : page_ == kReplaysPage ? kReplaysRow
-                                             : kNetplayRow;
-    page_ = kHomePage;
-    const auto rows = visible_rows();
-    row_ = 0;
-    for (std::size_t i = 0; i < rows.size(); ++i)
-        if (rows[i] == from) row_ = static_cast<int>(i);
-    armed_ = -1;
+    // Una categoria: vuelve a la columna izquierda, en esa categoria.
+    overlay_from_home_ = false;
+    overlay_from_replays_ = false;
+    focus(kHomePage, home_row_of(page_));
     return Action::None;
 }
 
@@ -1019,491 +1481,307 @@ void SystemMenu::type_text(const std::string& text) {
     dirty_ = true;
 }
 
+namespace {
+// 9.13: los colores del menu del port PS2 (RGBA, rojo en el byte bajo), los mismos en los dos ports.
+constexpr u32 rgba_of(int r, int g, int b, int a) {
+    return static_cast<u32>(r) | static_cast<u32>(g) << 8 | static_cast<u32>(b) << 16 | static_cast<u32>(a) << 24;
+}
+constexpr u32 kMPanel = rgba_of(14, 16, 22, 230), kMFrame = rgba_of(96, 104, 124, 255),
+              kMTitle = rgba_of(240, 170, 60, 255), kMText = rgba_of(226, 229, 236, 255),
+              kMBar = rgba_of(236, 150, 40, 250), kMBarText = rgba_of(16, 16, 20, 255),
+              kMDim = rgba_of(140, 146, 162, 255), kMBarDim = rgba_of(96, 62, 22, 255),
+              kMSel = rgba_of(40, 44, 56, 255), kMTag = rgba_of(90, 170, 240, 255), kMOff = rgba_of(70, 74, 88, 255);
+
+// Un texto partido en lineas de a lo mas `chars` letras, por los espacios.
+std::vector<std::string> wrap_text(const std::string& text, std::size_t chars) {
+    std::vector<std::string> out;
+    std::string rest = text;
+    while (!rest.empty()) {
+        if (rest.size() <= chars) {
+            out.push_back(rest);
+            break;
+        }
+        std::size_t cut = rest.rfind(' ', chars);
+        if (cut == std::string::npos || cut == 0) cut = chars;
+        out.push_back(rest.substr(0, cut));
+        rest.erase(0, cut);
+        while (!rest.empty() && rest.front() == ' ') rest.erase(0, 1);
+    }
+    return out;
+}
+}  // namespace
+
+std::string SystemMenu::current_label() const { return describe(current_row()).label; }
+
+bool SystemMenu::select_label(const std::string& label) {
+    const auto rows = visible_rows();
+    for (std::size_t i = 0; i < rows.size(); ++i)
+        if (!is_gap(rows[i]) && describe(rows[i]).label == label) {
+            row_ = static_cast<int>(i);
+            armed_ = -1;
+            return true;
+        }
+    return false;
+}
+
+bool SystemMenu::select_at(int x, int y) {
+    if (!open_ || page_ == kPadTestPage || name_edit_ || ip_edit_) return false;
+    for (const auto& h : hits_) {
+        if (x < h[0] || x >= h[0] + h[2] || y < h[1] || y >= h[1] + h[3]) continue;
+        const int code = h[4];
+        if (code <= -1000) {  // una fila de la columna izquierda
+            const int index = -1000 - code;
+            if (page_ != kHomePage) {
+                if (page_ == kDummyPage || page_ == kRecordPage || page_ == kNetInfoPage) back();
+                back();
+            }
+            if (index != row_) armed_ = -1;
+            row_ = index;
+        } else {
+            if (code != row_) armed_ = -1;
+            row_ = code;
+        }
+        return true;
+    }
+    return false;
+}
+
 void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height) const {
+    hits_.clear();
     if (!open_ || !rgba || width == 0 || height == 0)
         return;
     if (page_ == kPadTestPage) {
         draw_pad_test(rgba, pitch, width, height);
         return;
     }
-    const auto rows = visible_rows();
-    const int row_count = static_cast<int>(rows.size());
     const int w = static_cast<int>(width), h = static_cast<int>(height);
-    const unsigned s = std::max(1u, width / 320u);
-    const int line = static_cast<int>(text_height(s)) + static_cast<int>(s);
-    const int pad = static_cast<int>(s) * 6;
-
     fill_rect(rgba, pitch, width, height, 0, 0, w, h, kUiShade);
 
-    const int card_w = std::min(w - pad * 2, static_cast<int>(s) * 250);
-    const int extra = page_ == kNetplayPage ? 6 : page_ == kReplaysPage ? 4 : 0;  // red: estado; replays: equipos y la linea bajo SAVE REPLAYS
-    const int card_h = std::min(h - pad * 2, line * (row_count + 6 + extra) + pad * 2);
-    const int cx = (w - card_w) / 2, cy = (h - card_h) / 2;
-    fill_rect(rgba, pitch, width, height, cx, cy, card_w, card_h, kUiCard);
-
-    const int banner_h = line + pad;
-    fill_rect(rgba, pitch, width, height, cx, cy, card_w, banner_h, kUiOrange);
-    const int mark = banner_h / 3;
-    fill_rect(rgba, pitch, width, height, cx + pad, cy + (banner_h - mark) / 2, mark, mark,
-              kUiWhite);
-    TextStyle banner{kUiWhite, 0, s};
-    const char* title = page_ == kHomePage     ? "KOF XI"
-                        : page_ == kSystemPage ? "SYSTEM"
-                        : page_ == kCheatsPage ? "CHEATS"
-                        : page_ == kOverlayPage ? "ON-SCREEN INFO"
-                        : page_ == kTrainingPage ? "TRAINING"
-                        : page_ == kDummyPage ? "TRAINING > DUMMY"
-                        : page_ == kRecordPage ? "TRAINING > RECORDING"
-                        : page_ == kNetInfoPage ? "NETPLAY INFO"
-                        : page_ == kReplaysPage ? "REPLAYS"
-                                               : "NETPLAY";
-    draw_text(rgba, pitch, width, height, cx + pad + mark + pad, cy + pad / 2, title, banner);
-    if (page_ == kReplaysPage && replay_pages() > 1) {
-        const std::string v = std::to_string(replay_page_ + 1) + "/" + std::to_string(replay_pages());
-        draw_text(rgba, pitch, width, height, cx + card_w - pad - static_cast<int>(text_width(v, s)), cy + pad / 2,
-                  v, banner);
-    }
-    if (page_ == kHomePage && !version_.empty()) {
-        const std::string v = "V" + version_;
-        draw_text(rgba, pitch, width, height, cx + card_w - pad - static_cast<int>(text_width(v, s)), cy + pad / 2,
-                  v, banner);
-    }
-
-    const int left = cx + pad;
-    const int right = cx + card_w - pad;
-    int y = cy + banner_h + pad;
-
-    const int selected = row_ >= 0 && row_ < row_count ? rows[static_cast<std::size_t>(row_)] : -1;
-    auto row = [&](int index, const std::string& name, const std::string& value) {
-        const bool sel = index == selected;
-        if (sel)
-            fill_rect(rgba, pitch, width, height, left - static_cast<int>(s) * 2,
-                      y - static_cast<int>(s), right - left + static_cast<int>(s) * 4, line,
-                      kUiOrange);
-        const TextStyle t{sel ? kUiWhite : kUiInk, 0, s};
-        draw_text(rgba, pitch, width, height, left, y, name, t);
-        if (!value.empty()) {
-            const int vx = right - static_cast<int>(text_width(value, s));
-            draw_text(rgba, pitch, width, height, vx, y, value, t);
-        }
-        y += line;
-    };
-
-    static const char* const kPresent[] = {"VSYNC", "IMMEDIATE", "MAILBOX"};
-    const unsigned present = std::min(settings_.present, 2u);
-
+    // La columna izquierda es siempre el inicio; la derecha, la pagina abierta (o, con el foco a la
+    // izquierda, la categoria resaltada, en gris).
+    SystemMenu home = *this;
+    home.page_ = kHomePage;
+    const auto left_rows = home.visible_rows();
+    int left_sel = -1;
     if (page_ == kHomePage) {
-        row(kResumeRow, "RESUME GAME", "");
-        if (net_.state == 2) row(kNetplayRow, "NETPLAY", "ONLINE >");
-        row(kSystemRow, "SYSTEM", ">");
-        row(kControllersRow, "CONTROLLERS", ">");
-        row(kInfoRow, "ON-SCREEN INFO", ">");
-        if (net_.state != 2) {
-            row(kTrainingRow, "TRAINING", ">");
-            row(kCheatsRow, "CHEATS", ">");
-            row(kNetplayRow, "NETPLAY", net_.state == 1 ? "CONNECTING >" : ">");
-            if (net_.state == 0) row(kReplaysRow, "REPLAYS", ">");
-        }
-        if (update_row_visible()) {
-            // Etiqueta corta y version a la derecha: una version larga (p. ej. 9.9.2-TEST) no debe pisar el texto.
-            std::string ver = "V" + newer_;
-            if (ver.size() > 16) ver = ver.substr(0, 16);
-            const bool page = update_failed_ || !update_can_;
-            row(kUpdateRow, page ? "DOWNLOAD PAGE" : "UPDATE GAME",
-                page                   ? ver
-                : armed_ == kUpdateRow ? "PRESS AGAIN TO CONFIRM"
-                                       : "TO " + ver);
-        }
-
-        y += static_cast<int>(s) * 2;
-        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
-        y += static_cast<int>(s) * 3;
-
-        if (net_.state != 2)
-            row(kResetRow, "RESET GAME", armed_ == kResetRow ? "PRESS AGAIN TO CONFIRM" : "RESTARTS THE ROM");
-        row(kExitRow, "EXIT GAME", armed_ == kExitRow ? "PRESS AGAIN TO CONFIRM" : "CLOSES THE GAME");
-    } else if (page_ == kNetplayPage) {
-        if (net_.state == 0) {
-            {
-                std::string shown;
-                if (name_edit_) {
-                    const auto& n = settings_.net_name;
-                    for (std::size_t i = 0; i < n.size(); ++i) {
-                        const char c = n[i] == ' ' ? '_' : n[i];
-                        shown += i == name_cursor_ ? std::string("(") + c + ")" : std::string(1, c);
-                    }
-                } else {
-                    shown = settings_.net_name.empty() ? "TYPE YOUR NAME" : settings_.net_name;
-                }
-                row(kNetNameRow, "NAME", shown);
-            }
-            row(kNetModeRow, "MODE", settings_.net_host    ? "< HOST (PLAYER 1) >"
-                                     : settings_.net_watch ? "< WATCH (BETA) >"
-                                                           : "< JOIN (PLAYER 2) >");
-            if (!settings_.net_host) {
-                for (std::size_t i = 0; i < net_.found.size() && i < 4 && !settings_.net_watch; ++i) {
-                    const auto& f = net_.found[i];
-                    std::string name;
-                    for (char c : f.name) {
-                        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
-                        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == ' ' || c == '.' ||
-                            c == '|')
-                            name += c;
-                        if (name.size() >= 24) break;
-                    }
-                    if (name.empty()) name = "KOF XI";
-                    // La IP se ve siempre: dos jugadores pueden llamarse igual. Nombres largos se acortan
-                    // para que la fila quepa en la tarjeta.
-                    const std::size_t room = f.compatible ? 20 : 12;
-                    if (name.size() > room) name = name.substr(0, room);
-                    while (!name.empty() && name.back() == ' ') name.pop_back();
-                    row(kNetFound0 + static_cast<int>(i), name, f.compatible ? f.address : f.address + " OTHER VER");
-                }
-                const bool editing = row_ >= 0 && row_ < row_count && rows[static_cast<std::size_t>(row_)] == kNetAddressRow;
-                std::string shown;
-                if (ip_edit_) {
-                    const auto& a = settings_.net_address;
-                    for (std::size_t i = 0; i < a.size(); ++i) {
-                        const char c = a[i] == ' ' ? '-' : a[i];
-                        shown += i == ip_cursor_ ? std::string("(") + c + ")" : std::string(1, c);
-                    }
-                } else {
-                    shown = settings_.net_address.empty() ? (editing ? "TYPE IT OR PRESS ENTER" : "IP OR INTERNET CODE")
-                                                          : settings_.net_address;
-                }
-                row(kNetAddressRow, "HOST IP / CODE", shown);
-                if (!settings_.net_recent.empty()) {
-                    const std::size_t r = std::min(recent_, settings_.net_recent.size() - 1);
-                    std::string who = r < settings_.net_recent_names.size() ? settings_.net_recent_names[r] : std::string();
-                    if (who.size() > 10) who = who.substr(0, 10);  // la IP completa siempre cabe
-                    while (!who.empty() && who.back() == ' ') who.pop_back();
-                    row(kNetRecentRow, "RECENT", "< " + (who.empty() ? std::string() : who + " ") + settings_.net_recent[r] + " >");
-                }
-            } else {
-                row(kNetDelayRow, "INPUT DELAY",
-                    settings_.net_delay == kNetDelayAuto ? std::string("< AUTO (PING) >")
-                                                         : "< " + std::to_string(settings_.net_delay) + " >");
-                row(kNetWindowRow, "MAX ROLLBACK", "< " + std::to_string(settings_.net_window) + " >");
-            }
-            row(kNetOverlayRow, "NETPLAY INFO", ">");
-            row(kNetPadTestRow, "TEST CONTROLLER", ">");
-            row(kNetStartRow, settings_.net_host ? "WAIT FOR PLAYER 2" : settings_.net_watch ? "WATCH THE MATCH" : "CONNECT",
-                "ENTER");
-        } else if (net_.state == 1) {
-            row(kNetOverlayRow, "NETPLAY INFO", ">");
-            row(kNetPadTestRow, "TEST CONTROLLER", ">");
-            row(kNetStartRow, net_.watching ? "STOP WATCHING" : "CANCEL", "ENTER");
-        } else {
-            row(kNetDelayRow, "YOUR INPUT DELAY", net_.delay < 0 ? std::string("-") : "< " + std::to_string(net_.delay) + " >");
-            row(kNetOverlayRow, "NETPLAY INFO", ">");
-            row(kNetPadTestRow, "TEST CONTROLLER", ">");
-            row(kNetLeaveRow, "LEAVE NETPLAY", armed_ == kNetLeaveRow ? "PRESS AGAIN TO CONFIRM" : "RESTARTS OFFLINE");
-        }
-        y += static_cast<int>(s) * 2;
-        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
-        y += static_cast<int>(s) * 3;
-        row(kCloseRow, "BACK", "");
-        const TextStyle info{kUiInk, 0, s};
-        y += static_cast<int>(s) * 2;
-        for (const std::string* l : {&net_.line1, &net_.line2, &net_.line3}) {
-            if (l->empty()) continue;
-            // Cortado por palabras al ancho de la tarjeta.
-            std::string cur, word;
-            auto flush = [&] {
-                if (cur.empty()) return;
-                draw_text(rgba, pitch, width, height, left, y, cur, info);
-                y += line;
-                cur.clear();
-            };
-            for (std::size_t i = 0; i <= l->size(); ++i) {
-                const char c = i < l->size() ? (*l)[i] : ' ';
-                if (c != ' ') { word += c; continue; }
-                if (word.empty()) continue;
-                const std::string next = cur.empty() ? word : cur + " " + word;
-                if (!cur.empty() && static_cast<int>(text_width(next, s)) > right - left) {
-                    flush();
-                    cur = word;
-                } else {
-                    cur = next;
-                }
-                word.clear();
-            }
-            flush();
-        }
-    } else if (page_ == kOverlayPage) {
-#ifdef KOFXI_WINDOWS_UI
-        row(kOverlayRow, "FRAME ART", settings_.overlay ? "< ON >" : "< OFF >");
-#endif
-        {
-            static const char* const kPlayers[] = {"< OFF >", "< NAME >", "< NAME + SCORE >"};
-            row(kOvlPlayersRow, "PLAYERS  (F7)", kPlayers[std::min(settings_.players_state(), 2u)]);
-        }
-        {
-            // Nombre del jugador 2 sin red (en red cada uno usa el suyo). Vacio: el panel dice PLAYER 2.
-            std::string shown;
-            if (name_edit_ && name_p2_) {
-                const auto& n = settings_.p2_name;
-                for (std::size_t i = 0; i < n.size(); ++i) {
-                    const char c = n[i] == ' ' ? '_' : n[i];
-                    shown += i == name_cursor_ ? std::string("(") + c + ")" : std::string(1, c);
-                }
-            } else {
-                shown = settings_.p2_name.empty() ? "PLAYER 2" : settings_.p2_name;
-            }
-            row(kOvlP2NameRow, "P2 NAME", shown);
-        }
-        row(kOvlTeamsRow, "TEAM NAMES", settings_.team_names ? "< ON >" : "< OFF >");
-        row(kOvlInputsRow, "INPUT HISTORY", settings_.input_history ? "< ON >" : "< OFF >");
-        y += static_cast<int>(s) * 2;
-        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
-        y += static_cast<int>(s) * 3;
-        row(kOvlStatsRow, "FPS + STATS  (F10)", settings_.show_fps ? "< ON >" : "< OFF >");
-        y += static_cast<int>(s) * 2;
-        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
-        y += static_cast<int>(s) * 3;
-        row(kCloseRow, "BACK", "");
-    } else if (page_ == kNetInfoPage) {
-        row(kOvlFullRow, "STATS DETAIL", settings_.net_full_stats ? "< FULL >" : "< SIMPLE >");
-        row(kOvlWatchersRow, "SPECTATOR COUNT", settings_.show_watchers ? "< ON >" : "< OFF >");
-        row(kOvlReplayInfoRow, "LIVE INFO", settings_.replay_info ? "< ON >" : "< OFF >");
-        y += static_cast<int>(s) * 2;
-        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
-        y += static_cast<int>(s) * 3;
-        row(kCloseRow, "BACK", "");
-    } else if (page_ == kReplaysPage) {
-        // Fase 11: las peleas grabadas, mas nuevas primero.
-        const int first = replay_page_ * kReplaysPerPage;
-        row(kReplaySaveRow, "SAVE REPLAYS", settings_.save_replays ? "< ON >" : "< OFF >");
-        y += static_cast<int>(s) * 2;
-        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
-        y += static_cast<int>(s) * 3;
-        if (replays_.empty()) {
-            draw_text(rgba, pitch, width, height, left, y, "NO REPLAYS YET.", TextStyle{kUiInk, 0, s});
-            y += line;
-            draw_text(rgba, pitch, width, height, left, y,
-                      settings_.save_replays ? "EVERY FIGHT IS SAVED BY ITSELF." : "SAVE REPLAYS IS OFF.",
-                      TextStyle{kUiGrey, 0, s});
-            y += line;
-        }
-        for (int i = 0; i < kReplaysPerPage && first + i < static_cast<int>(replays_.size()); ++i) {
-            const auto& r = replays_[static_cast<std::size_t>(first + i)];
-            row(kReplay0 + i, r.label, r.value);
-        }
-        y += static_cast<int>(s) * 2;
-        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
-        y += static_cast<int>(s) * 3;
-        row(kOvlReplayInfoRow, "REPLAY INFO", settings_.replay_info ? "< ON >" : "< OFF >");
-        row(kCloseRow, "BACK", "");
-        // Equipos de la fila elegida, o un aviso.
-        const int sel = current_row();
-        if (!replay_note_.empty()) {
-            draw_text(rgba, pitch, width, height, left, cy + card_h - line * 3, replay_note_, TextStyle{kUiOrange, 0, s});
-        } else if (sel >= kReplay0 && sel <= kReplay9 && first + (sel - kReplay0) < static_cast<int>(replays_.size())) {
-            const auto& r = replays_[static_cast<std::size_t>(first + (sel - kReplay0))];
-            draw_text(rgba, pitch, width, height, left, cy + card_h - line * 3, "P1 " + r.team1, TextStyle{kUiGrey, 0, s});
-            draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2, "P2 " + r.team2, TextStyle{kUiGrey, 0, s});
-        }
-    } else if (page_ == kCheatsPage) {
-        // Reglas de la partida.
-        row(kUnlockBossesRow, "ALL BOSSES", settings_.unlock_bosses ? "< ON >" : "< OFF >");
-        row(kSameCharsRow, "SAME CHARS", settings_.same_chars ? "< ON >" : "< OFF >");
-        row(kCheatLdmAny, "LDM ANY CHAR", settings_.cheat_ldm_any ? "< ON >" : "< OFF >");
-        {
-            static const char* const kStages[] = {"00 CAMBODIA", "01 JAPAN", "02 AMERICA", "03 RUSSIAN",
-                                                  "04 SOUTH", "05 ITALY", "06 SPAIN", "07 BOSS1", "08 BOSS2"};
-            const unsigned st = std::min(settings_.cheat_stage, 9u);
-            row(kStageRow, "STAGE", st == 0 ? std::string("< AUTO >") : "< " + std::string(kStages[st - 1]) + " >");
-        }
-        {
-            static const char* const kLimits[] = {"< AUTO >", "< NONE >", "< 10 WINS >", "< 20 WINS >", "< 30 WINS >", "< EVENT (1) >"};
-            row(kVsLimitRow, "VS LIMIT", kLimits[std::min(settings_.cheat_vs_limit, 5u)]);
-        }
-        row(kCheatRoundTime, "ROUND TIME",
-            settings_.cheat_round_time == 0 ? std::string("< OFF >")
-                                            : "< " + std::to_string(settings_.cheat_round_time) + " S >");
-        row(kCheatSelectTime, "SELECT TIME", settings_.cheat_select_free ? "< INFINITE >" : "< NORMAL >");
-        {
-            static const char* const kJudge[] = {"< OFF >", "< P1 WIN >", "< DRAW >", "< P2 WIN >"};
-            row(kCheatJudge, "JUDGEMENT", kJudge[std::min(settings_.cheat_judge, 3u)]);
-        }
-        y += static_cast<int>(s) * 2;
-        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
-        y += static_cast<int>(s) * 3;
-        row(kCloseRow, "BACK", "");
-    } else if (page_ == kTrainingPage) {
-        // Herramientas de practica y, bajo una linea, las ayudas de pelea (antes en CHEATS).
-        row(kOvlMeterRow, "FRAME METER", settings_.frame_meter ? "< ON >" : "< OFF >");
-        row(kTrainHitboxRow, "HITBOXES", settings_.hitboxes ? "< ON >" : "< OFF >");
-        {
-            static const char* const kSide[] = {"< OFF >", "< P1 >", "< P2 >", "< BOTH >"};
-            static const char* const kGuard[] = {"< NO >", "< ALWAYS >", "< AFTER 1ST HIT >", "< RANDOM >"};
-            static const char* const kType[] = {"< STAND >", "< CROUCH >"};
-            static const char* const kStance[] = {"< STAND >", "< CROUCH >", "< JUMP >", "< JUMP FWD >", "< JUMP BACK >"};
-            if (replay_state_ == 1) {
-                static const char* const kOther[] = {"< REPLAY >", "< DUMMY >", "< 2ND PAD >"};
-                row(kTakeSideRow, "TAKE OVER", settings_.take_side ? "< P2 >  ENTER" : "< P1 >  ENTER");
-                row(kTakeOtherRow, "OTHER SIDE", kOther[std::min(settings_.take_other, 2u)]);
-            } else if (replay_state_ == 2) {
-                row(kTakeRetryRow, "RETRY", "ENTER");
-                row(kTakeResumeRow, "BACK TO REPLAY", "ENTER");
-                row(kTakeStopRow, "EXIT REPLAY", "ENTER");
-            }
-            row(kTrainJoinRow, "JOIN P2", "ENTER");
-            row(kTrainSwapRow, "CONTROL", settings_.dummy_swap ? "< SWAP: YOU ARE P2 >" : "< NORMAL >");
-            (void)kGuard; (void)kType; (void)kStance;
-            const std::string dummy_sum = std::string(kSide[std::min(settings_.dummy_side, 3u)]).substr(2);
-            row(kTrainDummyPageRow, "DUMMY", dummy_sum.substr(0, dummy_sum.size() - 2) + "  >");
-            row(kTrainRecPageRow, "RECORDING", "SLOT " + std::to_string(std::min(settings_.rec_slot, 3u) + 1) + "  >");
-        }
-        y += static_cast<int>(s) * 2;
-        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
-        y += static_cast<int>(s) * 3;
-        row(kCheatCpuStop, "CPU STOP", settings_.cheat_cpu_stop ? "< ON >" : "< OFF >");
-        static const char* const kLife[] = {"< NORMAL >", "< INFINITE >", "< 1 HIT >"};
-        row(kCheatP1Life, "P1 LIFE", kLife[life_state(0)]);
-        row(kCheatP2Life, "P2 LIFE", kLife[life_state(1)]);
-        row(kCheatP1Super, "P1 SUPER 224", settings_.cheat_super[0] ? "< ON >" : "< OFF >");
-        row(kCheatP2Super, "P2 SUPER 224", settings_.cheat_super[1] ? "< ON >" : "< OFF >");
-        row(kCheatP1Tag, "P1 TAG 224", settings_.cheat_tag[0] ? "< ON >" : "< OFF >");
-        row(kCheatP2Tag, "P2 TAG 224", settings_.cheat_tag[1] ? "< ON >" : "< OFF >");
-        row(kCheatTimeStop, "TIME STOP", settings_.cheat_time_stop ? "< ON >" : "< OFF >");
-        y += static_cast<int>(s) * 2;
-        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
-        y += static_cast<int>(s) * 3;
-        row(kCloseRow, "BACK", "");
-    } else if (page_ == kDummyPage) {
-        static const char* const kSide[] = {"< OFF >", "< P1 >", "< P2 >", "< BOTH >"};
-        static const char* const kGuard[] = {"< NO >", "< ALWAYS >", "< AFTER 1ST HIT >", "< RANDOM >"};
-        static const char* const kType[] = {"< STAND >", "< CROUCH >"};
-        static const char* const kStance[] = {"< STAND >", "< CROUCH >", "< JUMP >", "< JUMP FWD >", "< JUMP BACK >"};
-        static const char* const kRev[] = {"< OFF >", "< AFTER BLOCK >", "< AFTER HIT >", "< WAKEUP >", "< ALL >"};
-        row(kTrainDummyRow, "DUMMY", kSide[std::min(settings_.dummy_side, 3u)]);
-        row(kTrainGuardRow, "GUARD", kGuard[std::min(settings_.dummy_guard, 3u)]);
-        row(kTrainGuardTypeRow, "GUARD TYPE", kType[std::min(settings_.dummy_guard_type, 1u)]);
-        row(kTrainStanceRow, "STANCE", kStance[std::min(settings_.dummy_stance, 4u)]);
-        row(kTrainReversalRow, "REVERSAL", kRev[std::min(settings_.rec_reversal, 4u)]);
-        {
-            const int o = std::clamp(settings_.rec_offset, -5, 5);
-            row(kTrainRevTimingRow, "REV TIMING", o == 0 ? std::string("< 0 F >")
-                                                          : "< " + std::string(o > 0 ? "+" : "") + std::to_string(o) + " F >");
-        }
-        y += static_cast<int>(s) * 2;
-        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
-        y += static_cast<int>(s) * 3;
-        row(kCloseRow, "BACK", "");
-    } else if (page_ == kRecordPage) {
-        static const char* const kPlay[] = {"< ONCE >", "< REPEAT >", "< RANDOM SLOT >", "< RANDOM REPEAT >"};
-        const unsigned slot = std::min(settings_.rec_slot, 3u);
-        const unsigned n = rec_slots_[slot];
-        char len[24];
-        std::snprintf(len, sizeof len, "%u.%uS", n / 60u, (n % 60u) * 10u / 60u);
-        row(kRecSlotRow, "SLOT", "< " + std::to_string(slot + 1) +
-                                     (n ? std::string(rec_types_[slot] ? "  REV " : "  ") + len : std::string("  EMPTY")) + " >");
-        row(kRecTypeRow, "REC TYPE", settings_.rec_type ? "< REVERSAL >" : "< NORMAL >");
-        row(kRecCountdownRow, "COUNTDOWN", "< " + std::to_string(std::min(settings_.rec_countdown, 5u)) + " S >");
-        row(kRecAlignRow, "ALIGN", settings_.rec_align ? "< GO (AS RECORDED) >" : "< AUTO (LAST PRESS) >");
-        row(kRecPlaybackRow, "PLAYBACK", kPlay[std::min(settings_.rec_playback, 3u)]);
-        row(kRecRecordRow, "RECORD", "ENTER");
-        row(kRecPlayRow, "PLAY", n ? "ENTER" : "SLOT EMPTY");
-        row(kRecClearRow, "CLEAR SLOT", armed_ == kRecClearRow ? "PRESS AGAIN TO CONFIRM" : "ENTER");
-        y += static_cast<int>(s) * 2;
-        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
-        y += static_cast<int>(s) * 3;
-        row(kCloseRow, "BACK", "");
+        left_sel = row_;
     } else {
-        if (launcher_) row(kStartRow, "START GAME", "ENTER");
-#ifdef KOFXI_WINDOWS_UI
-        row(kDisplayModeRow, "DISPLAY MODE", fullscreen_ ? "< FULLSCREEN >" : "< WINDOWED >");
-        row(kWindowShapeRow, "WINDOW", settings_.window_wide ? "< 16:9 >" : "< 4:3 >");
-#endif
-        row(kScaleRow, "SCALE", "< " + std::to_string(settings_.scale) + "X >");
-        row(kFilterRow, "FILTER", settings_.sharp_plus ? "< SHARP+ >" : settings_.smooth ? "< SMOOTH >" : "< SHARP >");
-        row(kTspFilterRow, "TEXTURES", settings_.bilinear ? "< BILINEAR >" : "< POINT >");
-        row(kPresentRow, "PRESENT", "< " + std::string(kPresent[present]) + " >");
-        row(kLatencyRow, "INPUT LAG", settings_.low_latency ? "< LOW >" : "< CLASSIC >");
-        {
-            static const char* const kRunAhead[] = {"< OFF >", "< 1 FRAME >", "< 2 FRAMES >"};
-            row(kRunAheadRow, "RUN-AHEAD", kRunAhead[std::min(settings_.run_ahead, 1u)]);
-        }
-        {
-            static const char* const kGpu[] = {"< AUTO >", "< INTEGRATED >", "< DEDICATED >"};
-            row(kGpuRow, "GPU", kGpu[std::min(settings_.gpu, 2u)]);
-        }
-        row(kVolumeRow, "MASTER VOLUME",
-            settings_.master_volume == 0 ? std::string("< MUTE >")
-                                         : "< " + std::to_string(std::min(settings_.master_volume, 10u) * 10) + "% >");
-
-        y += static_cast<int>(s) * 2;
-        fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
-        y += static_cast<int>(s) * 3;
-
-        if (net_.state == 0 && !launcher_)
-            row(kBoardTestRow, "BOARD TEST",
-                armed_ == kBoardTestRow ? "PRESS AGAIN TO CONFIRM" : "ATOMISWAVE TEST MENU");
-        row(kCloseRow, "BACK", "");
+        const int parent = home_row_of(page_);
+        for (std::size_t i = 0; i < left_rows.size(); ++i)
+            if (left_rows[i] == parent) left_sel = static_cast<int>(i);
     }
+    const bool focus_right = page_ != kHomePage;
+    Page right_page = page_;
+    if (!focus_right) {
+        const int id = left_sel >= 0 && left_sel < static_cast<int>(left_rows.size()) ? left_rows[static_cast<std::size_t>(left_sel)] : -1;
+        right_page = page_of_home_row(id);
+    }
+    SystemMenu right = *this;
+    right.page_ = right_page;
+    const auto right_rows = right_page == kHomePage ? std::vector<int>{} : right.visible_rows();
+    const bool preview = !focus_right;  // las opciones solo se ven
+    const int right_sel = focus_right ? row_ : -1;
 
-    const TextStyle hint{kUiGrey, 0, s};
-    draw_text(rgba, pitch, width, height, left, cy + card_h - line,
-              page_ == kHomePage ? "ENTER SELECTS, ESC RESUMES"
-              : name_edit_ ? "UP/DOWN LETTER, ENTER DONE"
-              : page_ == kOverlayPage && current_row() == kOvlP2NameRow ? "OFFLINE ONLY. TYPE IT OR ENTER"
-              : page_ == kTrainingPage && (current_row() == kOvlMeterRow || current_row() == kTrainHitboxRow)
-                  ? "OFFLINE AND REPLAYS ONLY"
-              : page_ == kTrainingPage && (current_row() == kTakeSideRow || current_row() == kTakeOtherRow)
-                  ? "TAKE CONTROL HERE. TRAINING POINT (L3/F6) TOO"
-              : page_ == kTrainingPage && current_row() == kTakeRetryRow ? "BACK TO THE TAKE OVER POINT"
-              : page_ == kDummyPage && current_row() == kTrainDummyRow ? "THAT SIDE MUST BE A PLAYER, NOT CPU"
-              : page_ == kDummyPage && current_row() == kTrainReversalRow ? "PLAYS THE SLOT AS SOON AS IT CAN ACT"
-              : page_ == kDummyPage ? "OFFLINE ONLY"
-              : page_ == kRecordPage && current_row() == kRecAlignRow ? "AUTO: LAST PRESS LANDS ON FRAME 1"
-              : page_ == kRecordPage && (current_row() == kRecTypeRow || current_row() == kRecCountdownRow)
-                  ? "REVERSAL: 3 2 1 GO, THEN DO THE MOVE"
-              : page_ == kDummyPage && current_row() == kTrainRevTimingRow ? "+ LATER, - EARLIER (FRAMES)"
-              : page_ == kRecordPage && current_row() == kRecRecordRow ? "YOU MOVE THE DUMMY. SELECT STARTS/STOPS"
-              : page_ == kRecordPage ? "TRAINING REC/PLAY (R3/F5): X2 ARM, TAP REC/PLAY"
-              : page_ == kTrainingPage && current_row() == kTrainJoinRow ? "ADDS P2 AS A PLAYER (NO 2ND PAD)"
-              : page_ == kTrainingPage && current_row() == kTrainSwapRow ? "YOUR PAD MOVES P2. P1 STAYS STILL"
-              : page_ == kTrainingPage ? "OFFLINE ONLY"
-              : page_ == kOverlayPage ? "IN GAME: F7 PLAYERS, F10 FPS + STATS"
-              : page_ == kNetInfoPage ? "WHAT YOU SEE DURING NETPLAY"
-              : ip_edit_ ? "UP DOWN CHANGE, LEFT RIGHT MOVE"
-              : name_edit_ ? "UP/DOWN LETTER, ENTER DONE"
-              : on_text_row() && row_ == 0 ? "NAME: TYPE IT OR ENTER FOR THE PAD"
-              : page_ == kNetplayPage && net_.state == 2 && current_row() == kNetDelayRow
-                  ? "ONLY YOUR SIDE. BEST BETWEEN ROUNDS"
-              : page_ == kNetplayPage && !settings_.net_host && net_.state == 0 ? "IP OR CODE: TYPE IT OR PRESS ENTER"
-              : page_ == kReplaysPage ? (replay_pages() > 1 ? "ENTER PLAYS, LEFT/RIGHT CHANGE PAGE" : "ENTER PLAYS, ESC GOES BACK")
-                                                                                 : "ARROWS CHANGE, ESC GOES BACK", hint);
-    if (page_ == kSystemPage)
-        draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2,
-                  "SCALE AND GPU APPLY ON NEXT LAUNCH", hint);
-    if (page_ == kHomePage && (!newer_.empty() || !update_line_.empty())) {
-        // Los errores de actualizacion pueden ser largos: se parten por palabras y crecen hacia arriba (max. 3 lineas).
-        const std::string text = !update_line_.empty() ? update_line_ : "NEW VERSION V" + newer_ + " ON GITHUB";
-        std::vector<std::string> lines;
-        std::string cur, word;
-        for (std::size_t i = 0; i <= text.size(); ++i) {
-            const char c = i < text.size() ? text[i] : ' ';
-            if (c != ' ') { word += c; continue; }
-            if (word.empty()) continue;
-            const std::string next = cur.empty() ? word : cur + " " + word;
-            if (!cur.empty() && static_cast<int>(text_width(next, s)) > right - left) {
-                lines.push_back(cur);
-                cur = word;
-            } else {
-                cur = next;
+    // Medidas en unidades (s x s pixeles): una letra mide 6 x 8. 9.13: las del menu de zn-fighters (el estandar de
+    // los ports): panel de 62 x 31 lineas de 10, filas de 16, columna izquierda de 115. El panel mide siempre lo
+    // mismo; si una pagina no cabe, la columna derecha se desplaza (scroll) con la fila elegida.
+    constexpr int full_w = 620, ref_h = 310, pad = 9, col_w = 115, row_h = 16, gap_h = 8, top = 34, option_h = 16,
+                  opt_gap = 8, desc_lines = 2;
+    constexpr int fixed_body = ref_h - top - 2 - 5 - desc_lines * 10 - 4 - 10 - pad;  // 226
+    int left_h = 0;
+    for (int id : left_rows) left_h += is_gap(id) ? gap_h : row_h;
+    const int body = std::max(fixed_body, left_h);  // la fila UPDATE GAME puede alargar la columna izquierda
+    const int units_h = ref_h + (body - fixed_body);
+    // Escala entera, como zn-fighters: la mayor con la que el panel cabe en el 88 % del alto y el 90 % del ancho.
+    const int s = std::clamp(std::min({h * 88 / 100 / ref_h, w * 9 / 10 / 560, h / units_h}), 1, 6);
+    const int units_w = std::min(full_w, w * 9 / 10 / s);  // en ventanas angostas el panel se estrecha hasta 560
+    const unsigned us = static_cast<unsigned>(s);
+    const int pw = units_w * s, ph = units_h * s;
+    const int ox = std::max(0, (w - pw) / 2), oy = std::max(0, (h - ph) / 2);
+    auto u = [s](int units) { return units * s; };
+    auto rect = [&](int x, int y, int rw, int rh, u32 c) { fill_rect(rgba, pitch, width, height, ox + x, oy + y, rw, rh, c); };
+    auto text = [&](int x, int y, unsigned scale, const std::string& str, u32 c) {
+        draw_text(rgba, pitch, width, height, ox + x, oy + y, str, TextStyle{c, 0, scale});
+    };
+    auto chars = [](const std::string& str) { return static_cast<int>(str.size()); };
+    auto fit = [](const std::string& str, std::size_t max) { return str.size() <= max ? str : str.substr(0, max - 3) + "..."; };
+    const int line = std::max(1, s / 2);
+
+    rect(0, 0, pw, ph, kMPanel);
+    rect(0, ph - line, pw, line, kMFrame);
+    rect(0, 0, line, ph, kMFrame);
+    rect(pw - line, 0, line, ph, kMFrame);
+    rect(0, 0, pw, u(1), kMBar);  // el acento de arriba
+
+    // Titulo: KOF XI . MENU, y a la derecha la version y la tecla.
+    text(u(pad), u(9), 2 * us, "KOF XI", kMTitle);
+    rect(u(pad + 6 * 12 + 3), u(9 + 6), u(2), u(2), kMDim);
+    text(u(pad + 6 * 12 + 10), u(9), 2 * us, "MENU", kMText);
+    {
+        std::string corner = net_.state == 2 ? "ONLINE     F1: CLOSE" : "GAME PAUSED     F1: CLOSE";
+        if (!version_.empty()) corner = "V" + version_ + "     " + corner;
+        text(u(units_w - pad - chars(corner) * 6 + 1), u(13), us, corner, kMDim);
+    }
+    rect(u(pad), u(top - 4), u(units_w - 2 * pad), line, kMFrame);
+
+    // Columna izquierda: acciones y categorias.
+    {
+        int y = top;
+        for (std::size_t i = 0; i < left_rows.size(); ++i) {
+            const int id = left_rows[i];
+            if (is_gap(id)) {
+                rect(u(pad + 4), u(y + gap_h / 2 - 1), u(col_w - 8), line, kMOff);
+                y += gap_h;
+                continue;
             }
-            word.clear();
-        }
-        if (!cur.empty()) lines.push_back(cur);
-        if (lines.size() > 3) lines.erase(lines.begin(), lines.end() - 3);
-        int ly = cy + card_h - line * (1 + static_cast<int>(lines.size()));
-        for (const auto& l : lines) {
-            draw_text(rgba, pitch, width, height, left, ly, l, TextStyle{kUiOrange, 0, s});
-            ly += line;
+            const bool lit = static_cast<int>(i) == left_sel;
+            if (lit) rect(u(pad), u(y), u(col_w), u(row_h - 2), focus_right ? kMBarDim : kMBar);  // filas de 16
+            const u32 color = lit ? (focus_right ? kMText : kMBarText) : kMText;
+            const Entry e = (page_ == kHomePage ? *this : home).describe(id);
+            text(u(pad + 6), u(y + 4), us, fit(e.label, 17), color);
+            const bool category = page_of_home_row(id) != kHomePage;
+            if (!e.key.empty()) text(u(pad + col_w - 5 - chars(e.key) * 6), u(y + 4), us, e.key, lit ? color : kMDim);
+            else if (lit && category) text(u(pad + col_w - 10), u(y + 4), us, ">", color);
+            hits_.push_back({ox + u(pad), oy + u(y), u(col_w), u(row_h - 2), -1000 - static_cast<int>(i)});
+            y += row_h;
         }
     }
+    rect(u(pad + col_w + 6), u(top), line, u(body - 2), kMOff);
+
+    // Columna derecha: las opciones de la categoria con sus valores.
+    const int rx = pad + col_w + 14, rw = units_w - rx - pad;
+    if (right_page != kHomePage) {
+        const char* name = right_page == kVideoPage      ? "VIDEO"
+                           : right_page == kOverlayPage  ? "ON-SCREEN INFO"
+                           : right_page == kTrainingPage ? "TRAINING"
+                           : right_page == kPracticePage ? "PRACTICE"
+                           : right_page == kDummyPage    ? "PRACTICE > DUMMY"
+                           : right_page == kRecordPage   ? "PRACTICE > RECORDING"
+                           : right_page == kCheatsPage   ? "GAME"
+                           : right_page == kControlsPage ? "CONTROLS"
+                           : right_page == kSystemPage   ? "SYSTEM"
+                           : right_page == kNetInfoPage  ? "NETPLAY > INFO"
+                           : right_page == kReplaysPage  ? "REPLAYS"
+                                                         : "NETPLAY";
+        text(u(rx), u(top), 2 * us, name, preview ? kMDim : kMTitle);
+        if (right_page == kReplaysPage && replay_pages() > 1) {
+            const std::string v = std::to_string(replay_page_ + 1) + " / " + std::to_string(replay_pages());
+            text(u(rx + rw - chars(v) * 6), u(top + 4), us, v, kMDim);
+        }
+        const int value_end = rx + rw - 6 * 4;  // la tecla del programa (F11) va despues del valor
+        const int list_top = top + 22, list_h = body - 22;
+        if (right_rows.empty() || (right_page == kReplaysPage && replays_.empty())) {
+            // REPLAYS sin peleas: un aviso bajo las dos filas.
+            if (right_page == kReplaysPage) {
+                const int ny = list_top + 2 * option_h + opt_gap + 2;
+                text(u(rx), u(ny), us, "NO REPLAYS YET.", preview ? kMDim : kMText);
+                text(u(rx), u(ny + 10), us, settings_.save_replays ? "EVERY FIGHT IS SAVED BY ITSELF." : "SAVE REPLAYS IS OFF.", kMDim);
+            }
+        }
+        // Scroll: la primera fila visible sigue a la elegida (sin moverse mientras siga a la vista).
+        auto row_height = [&](std::size_t i) { return is_gap(right_rows[i]) ? opt_gap : option_h; };
+        const int n = static_cast<int>(right_rows.size());
+        int total = 0;
+        for (int i = 0; i < n; ++i) total += row_height(static_cast<std::size_t>(i));
+        if (scroll_page_ != static_cast<int>(right_page)) { scroll_page_ = static_cast<int>(right_page); scroll_ = 0; }
+        if (total <= list_h) scroll_ = 0;
+        else {
+            const int sel = std::clamp(right_sel, -1, n - 1);
+            scroll_ = std::clamp(scroll_, 0, std::max(0, n - 1));
+            if (sel >= 0 && sel < scroll_) scroll_ = sel;
+            auto fits = [&](int from, int to) {  // filas from..to caben
+                int hsum = 0;
+                for (int i = from; i <= to; ++i) hsum += row_height(static_cast<std::size_t>(i));
+                return hsum <= list_h;
+            };
+            while (sel >= 0 && !fits(scroll_, sel)) ++scroll_;
+            while (scroll_ > 0 && fits(scroll_ - 1, n - 1)) --scroll_;  // sin hueco abajo
+            if (scroll_ > 0 && is_gap(right_rows[static_cast<std::size_t>(scroll_)]) && (sel < 0 || sel > scroll_)) ++scroll_;
+        }
+        int y = list_top;
+        int last_shown = scroll_ - 1;
+        for (int ii = scroll_; ii < n; ++ii) {
+            const std::size_t i = static_cast<std::size_t>(ii);
+            if (y - list_top + row_height(i) > list_h) break;
+            last_shown = ii;
+            const int id = right_rows[i];
+            if (is_gap(id)) {
+                rect(u(rx), u(y + opt_gap / 2 - 1), u(rw), line, kMOff);
+                y += opt_gap;
+                continue;
+            }
+            const bool lit = ii == right_sel;
+            if (lit) {
+                rect(u(rx - 4), u(y), u(rw + 4), u(option_h - 2), kMSel);
+                rect(u(rx - 4), u(y), u(1), u(option_h - 2), kMBar);
+            }
+            const int ty = y + 3;
+            const Entry e = (focus_right ? *this : right).describe(id);
+            const u32 color = preview ? kMDim : kMText;
+            text(u(rx), u(ty), us, fit(e.label, 34), color);
+            if (e.restart) text(u(rx + (std::min(chars(e.label), 34) + 2) * 6), u(ty), us, "RESTART", preview ? kMDim : kMTag);
+            if (!e.value.empty()) {
+                const std::string v = fit(e.value, 24);
+                const std::string shown = lit && e.has_value ? "< " + v + " >" : v + "  ";
+                text(u(value_end - chars(shown) * 6), u(ty), us, shown, lit ? kMTitle : color);
+            } else if (lit) {
+                text(u(value_end - 3 * 6), u(ty), us, ">", kMTitle);
+            }
+            if (!e.key.empty()) text(u(rx + rw - chars(e.key) * 6), u(ty), us, e.key, kMDim);
+            hits_.push_back({ox + u(rx - 4), oy + u(y), u(rw + 4), u(option_h - 2), ii});
+            y += option_h;
+        }
+        // Flechas de scroll junto al titulo de la pagina (triangulos): hay filas arriba / abajo.
+        {
+            const bool up = scroll_ > 0, down = last_shown < n - 1;
+            const bool pager = right_page == kReplaysPage && replay_pages() > 1;
+            const int ax = rx + rw - 7 - (pager ? 9 * 6 : 0);
+            auto tri = [&](int x, int y, bool point_up) {
+                for (int r = 0; r < 4; ++r) {
+                    const int half = point_up ? r : 3 - r;
+                    rect(u(x + 3 - half), u(y + r), u(2 * half + 1), u(1), kMDim);
+                }
+            };
+            if (up) tri(ax, top + 3, true);
+            if (down) tri(ax, top + 10, false);
+        }
+    }
+
+    // Abajo: lo que hace la fila resaltada (o el estado de la red / la actualizacion) y las teclas.
+    const int dy = top + body + 2;
+    rect(u(pad), u(dy), u(units_w - 2 * pad), line, kMFrame);
+    std::string help;
+    u32 help_color = kMDim;
+    const int sel_id = focus_right ? current_row()
+                       : left_sel >= 0 && left_sel < static_cast<int>(left_rows.size()) ? left_rows[static_cast<std::size_t>(left_sel)] : -1;
+    if (page_ == kNetplayPage && (!net_.line1.empty() || !net_.line2.empty())) {
+        for (const std::string* l : {&net_.line1, &net_.line2, &net_.line3})
+            if (!l->empty()) help += (help.empty() ? "" : "  ") + *l;
+        help_color = kMText;
+    } else if (!focus_right && sel_id == kUpdateRow && !update_line_.empty()) {
+        help = update_line_;
+        help_color = kMTitle;
+    } else {
+        help = help_of(sel_id);
+        const Entry e = describe(sel_id);
+        if (focus_right && e.restart && help.find("NEXT TIME") == std::string::npos)
+            help += " USED THE NEXT TIME THE GAME STARTS (RESTART GAME).";
+        if (!focus_right && sel_id == kResumeRow && (!newer_.empty() || !update_line_.empty())) {
+            help = !update_line_.empty() ? update_line_ : "NEW VERSION V" + newer_ + " ON GITHUB: UPDATE GAME, BELOW.";
+            help_color = kMTitle;
+        }
+    }
+    const auto lines = wrap_text(help, static_cast<std::size_t>((units_w - 2 * pad) / 6));
+    for (int i = 0; i < std::min(desc_lines, static_cast<int>(lines.size())); ++i)
+        text(u(pad), u(dy + 5 + i * 10), us, lines[static_cast<std::size_t>(i)], help_color);
+    const Entry cur = describe(sel_id);
+    const std::string keys = name_edit_ || ip_edit_ ? "UP/DOWN CHANGE   LEFT/RIGHT MOVE   ENTER DONE   ESC DONE"
+                             : !focus_right ? (page_of_home_row(sel_id) != kHomePage
+                                                   ? "UP/DOWN CHOOSE   RIGHT / ENTER OPEN   ESC / B CLOSE"
+                                                   : "UP/DOWN CHOOSE   ENTER SELECT   ESC / B CLOSE")
+                             : cur.has_value ? "UP/DOWN CHOOSE   LEFT/RIGHT CHANGE   ENTER CHANGE   ESC / B BACK"
+                                             : "UP/DOWN CHOOSE   ENTER SELECT   LEFT / ESC / B BACK";
+    text(u(pad), u(units_h - pad - 10), us, keys, kMText);
 }
 
 }  // namespace dream::render
@@ -1607,7 +1885,7 @@ void SystemMenu::draw_pad_test(u32* rgba, unsigned pitch, unsigned width, unsign
         draw_text(rgba, pitch, width, height, left, cy + card_h - line, "ESC SKIPS THIS ONE", hint);
     } else {
         draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2, "HOLD START 2 S: QUICK REMAP", hint);
-        draw_text(rgba, pitch, width, height, left, cy + card_h - line, "HOLD ESC TO GO BACK, F2 CLOSES", hint);
+        draw_text(rgba, pitch, width, height, left, cy + card_h - line, "HOLD ESC TO GO BACK, F1 CLOSES", hint);
     }
 }
 

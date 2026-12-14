@@ -2,170 +2,248 @@
 #include "dream/render/input_menu.h"
 #include <cstdlib>
 #include <fstream>
+#include <tuple>
 #include <vector>
 
-TEST_CASE("the home menu offers Resume, System, Controllers, On-screen info, Training, Cheats, Netplay, Reset and Exit") {
-    using namespace dream::render;
+// 9.13: el menu como el del port PS2 (dos columnas: acciones y categorias a la izquierda, opciones a la
+// derecha). Las pruebas eligen las filas por su nombre, no por cuantas veces se baja.
+namespace {
+using dream::render::SystemMenu;
+using dream::render::SystemSettings;
+using dream::render::NetMenuStatus;
+
+void pick(SystemMenu& m, const char* label) {
+    INFO("fila: " << label);
+    REQUIRE(m.select_label(label));
+}
+// Desde la columna izquierda, entra a una categoria.
+void go(SystemMenu& m, const char* category) {
+    pick(m, category);
+    REQUIRE(m.activate() == SystemMenu::Action::None);
+    REQUIRE(m.right_focus());
+}
+void draw_ok(const SystemMenu& m) {
+    constexpr unsigned width = 640, height = 480;
+    std::vector<std::uint32_t> pixels(width * height + 2, 0x12345678u);
+    m.draw(pixels.data() + 1, width, width, height);
+    CHECK(pixels.front() == 0x12345678u);
+    CHECK(pixels.back() == 0x12345678u);
+}
+}  // namespace
+
+TEST_CASE("the left column has RESUME, the categories (as in the PS2 port) and RESTART / QUIT") {
     SystemMenu menu;
     menu.open(SystemSettings{});
-    CHECK(menu.activate() == SystemMenu::Action::Close);  // RESUME GAME
+    CHECK(menu.current_label() == "RESUME");
+    for (const char* c : {"VIDEO", "ON-SCREEN INFO", "TRAINING", "PRACTICE", "GAME", "CONTROLS", "SYSTEM", "NETPLAY", "REPLAYS",
+                          "RESTART GAME", "QUIT GAME"})
+        CHECK(menu.select_label(c));
+    CHECK_FALSE(menu.select_label("CHEATS"));  // ahora GAME
+    menu.open(SystemSettings{});
+    CHECK(menu.activate() == SystemMenu::Action::Close);  // RESUME
+    // Las lineas no se eligen: de RESUME se baja directo a VIDEO, y hacia arriba se da la vuelta a QUIT GAME.
     menu.open(SystemSettings{});
     menu.move(1);
-    CHECK(menu.activate() == SystemMenu::Action::None);  // SYSTEM
-    CHECK(menu.back() == SystemMenu::Action::None);      // vuelve a SYSTEM
-    menu.move(1);
-    CHECK(menu.activate() == SystemMenu::Action::Controllers);
-    menu.move(1);
-    CHECK(menu.activate() == SystemMenu::Action::None);  // ON-SCREEN INFO
-    CHECK(menu.back() == SystemMenu::Action::None);      // vuelve al inicio, en ON-SCREEN INFO
-    menu.move(1);
-    CHECK(menu.activate() == SystemMenu::Action::None);  // TRAINING: primero FRAME METER
-    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.current_label() == "VIDEO");
+    menu.move(-2);
+    CHECK(menu.current_label() == "QUIT GAME");
+    draw_ok(menu);
+}
+
+TEST_CASE("right opens a category, left on a row without value goes back, Esc too") {
+    SystemMenu menu;
+    menu.open(SystemSettings{});
+    pick(menu, "TRAINING");
+    CHECK(menu.adjust(-1) == SystemMenu::Action::None);  // izquierda en la columna izquierda: nada
+    CHECK_FALSE(menu.right_focus());
+    CHECK(menu.adjust(1) == SystemMenu::Action::None);   // derecha: entra
+    CHECK(menu.right_focus());
+    CHECK(menu.current_label() == "FRAME METER");
+    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);  // con valor: lo cambia
     CHECK(menu.settings().frame_meter);
-    menu.move(1);  // HITBOXES
-    CHECK_FALSE(menu.settings().hitboxes);
+    pick(menu, "PAUSE");
+    CHECK(menu.adjust(-1) == SystemMenu::Action::None);  // sin valor: vuelve
+    CHECK_FALSE(menu.right_focus());
+    CHECK(menu.current_label() == "TRAINING");           // en la categoria de la que salio
+    menu.adjust(1);
+    CHECK(menu.back() == SystemMenu::Action::None);
+    CHECK(menu.current_label() == "TRAINING");
+    CHECK(menu.back() == SystemMenu::Action::Close);
+}
+
+TEST_CASE("TRAINING: meter position, speed, pause and one frame on, as in the PS2 port (9.13)") {
+    SystemMenu menu;
+    menu.open(SystemSettings{});
+    go(menu, "TRAINING");
+    pick(menu, "METER POSITION");
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.settings().meter_top);
+    pick(menu, "SPEED");
+    CHECK(menu.settings().speed == 100u);
+    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
+    CHECK(menu.settings().speed == 75u);
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.settings().speed == 25u);
+    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
+    CHECK(menu.settings().speed == 100u);
+    CHECK(menu.adjust(-1) == SystemMenu::Action::Changed);
+    CHECK(menu.settings().speed == 25u);
+    pick(menu, "PAUSE");
+    CHECK(menu.activate() == SystemMenu::Action::Pause);
+    pick(menu, "ONE FRAME ON");
+    CHECK(menu.activate() == SystemMenu::Action::FrameStep);
+    draw_ok(menu);
+}
+
+TEST_CASE("TRAINING: meter and hitboxes; PRACTICE: JOIN P2, CONTROL, DUMMY and RECORDING pages, fight helpers") {
+    SystemMenu menu;
+    menu.open(SystemSettings{});
+    go(menu, "TRAINING");
+    CHECK(menu.activate() == SystemMenu::Action::Changed);  // FRAME METER
+    CHECK(menu.settings().frame_meter);
+    pick(menu, "HITBOXES");
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK(menu.settings().hitboxes);
-    menu.move(1);  // JOIN P2: une al jugador 2
+    CHECK_FALSE(menu.select_label("JOIN P2"));  // 9.13: en PRACTICE
+    CHECK(menu.back() == SystemMenu::Action::None);
+    go(menu, "PRACTICE");
+    CHECK(menu.current_label() == "JOIN P2");
     CHECK(menu.activate() == SystemMenu::Action::JoinP2);
-    menu.move(1);  // CONTROL: NORMAL -> SWAP
+    pick(menu, "CONTROL");
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK(menu.settings().dummy_swap);
-    menu.move(1);  // DUMMY >: pagina del muneco
-    CHECK(menu.activate() == SystemMenu::Action::None);
-    CHECK(menu.activate() == SystemMenu::Action::Changed);  // DUMMY: OFF -> P1 -> P2
+    pick(menu, "DUMMY");
+    CHECK(menu.activate() == SystemMenu::Action::None);  // pagina del muneco
+    CHECK(menu.current_label() == "DUMMY");
+    CHECK(menu.activate() == SystemMenu::Action::Changed);  // OFF -> P1 -> P2
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK(menu.settings().dummy_side == 2u);
     CHECK(menu.adjust(-1) == SystemMenu::Action::Changed);
     CHECK(menu.settings().dummy_side == 1u);
-    menu.move(1);  // GUARD: NO -> ALWAYS -> AFTER 1ST HIT
+    pick(menu, "GUARD");
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK(menu.settings().dummy_guard == 2u);
-    menu.move(1);  // GUARD TYPE: STAND -> CROUCH
+    pick(menu, "GUARD TYPE");
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK(menu.settings().dummy_guard_type == 1u);
-    menu.move(1);  // STANCE: STAND -> JUMP BACK (hacia la izquierda da la vuelta)
-    CHECK(menu.adjust(-1) == SystemMenu::Action::Changed);
+    pick(menu, "STANCE");
+    CHECK(menu.adjust(-1) == SystemMenu::Action::Changed);  // da la vuelta: JUMP BACK
     CHECK(menu.settings().dummy_stance == 4u);
-    menu.move(1);  // REVERSAL: OFF -> AFTER BLOCK
+    pick(menu, "REVERSAL");
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK(menu.settings().rec_reversal == 1u);
-    menu.move(1);  // REV TIMING: 0 -> -1
+    pick(menu, "REV TIMING");
     CHECK(menu.adjust(-1) == SystemMenu::Action::Changed);
     CHECK(menu.settings().rec_offset == -1);
+    draw_ok(menu);
     CHECK(menu.back() == SystemMenu::Action::None);  // vuelve a TRAINING, en DUMMY
-    menu.move(1);  // RECORDING >
-    CHECK(menu.activate() == SystemMenu::Action::None);
+    CHECK(menu.current_label() == "DUMMY");
+    pick(menu, "RECORDING");
+    CHECK(menu.adjust(1) == SystemMenu::Action::None);  // derecha tambien abre la pagina
+    CHECK(menu.current_label() == "SLOT");
     CHECK(menu.activate() == SystemMenu::Action::Changed);  // SLOT 1 -> 2
     CHECK(menu.settings().rec_slot == 1u);
-    menu.move(1);  // REC TYPE: NORMAL -> REVERSAL
+    pick(menu, "REC TYPE");
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK(menu.settings().rec_type == 1u);
-    menu.move(1);  // COUNTDOWN: 3 -> 4
+    pick(menu, "COUNTDOWN");
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK(menu.settings().rec_countdown == 4u);
-    menu.move(1);  // ALIGN: AUTO -> GO
+    pick(menu, "ALIGN");
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK(menu.settings().rec_align == 1u);
-    menu.move(1);  // PLAYBACK: ONCE -> REPEAT
+    pick(menu, "PLAYBACK");
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK(menu.settings().rec_playback == 1u);
-    menu.move(1);
+    pick(menu, "RECORD");
     CHECK(menu.activate() == SystemMenu::Action::RecRecord);
-    menu.move(1);
+    pick(menu, "PLAY");
     CHECK(menu.activate() == SystemMenu::Action::RecPlay);
-    menu.move(1);  // CLEAR SLOT pide confirmar
-    CHECK(menu.activate() == SystemMenu::Action::None);
+    pick(menu, "CLEAR SLOT");
+    CHECK(menu.activate() == SystemMenu::Action::None);  // pide confirmar
+    CHECK(menu.current_label() == "REALLY CLEAR?");
     CHECK(menu.activate() == SystemMenu::Action::RecClear);
-    CHECK(menu.back() == SystemMenu::Action::None);  // vuelve a TRAINING, en RECORDING
-    menu.move(2);  // CPU STOP, P1 LIFE
+    draw_ok(menu);
+    CHECK(menu.back() == SystemMenu::Action::None);  // vuelve a PRACTICE, en RECORDING
+    CHECK(menu.current_label() == "RECORDING");
+    pick(menu, "P1 LIFE");
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK(menu.settings().cheat_health[0]);
-    menu.move(6);  // P2 LIFE, P1/P2 SUPER, P1/P2 TAG, TIME STOP
+    CHECK_FALSE(menu.select_label("TIME STOP"));  // 9.13: en GAME
+    CHECK(menu.back() == SystemMenu::Action::None);
+    go(menu, "GAME");  // las reglas de la partida (antes CHEATS)
+    pick(menu, "TIME STOP");
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK(menu.settings().cheat_time_stop);
-    CHECK(menu.back() == SystemMenu::Action::None);  // vuelve al inicio, en TRAINING
-    menu.move(1);
-    CHECK(menu.activate() == SystemMenu::Action::None);  // CHEATS: reglas de la partida
+    pick(menu, "ALL BOSSES");
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK(menu.settings().unlock_bosses);
-    menu.move(1);
+    pick(menu, "SAME CHARS");
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK(menu.settings().same_chars);
-    menu.move(4);  // LDM ANY CHAR, STAGE, VS LIMIT, ROUND TIME
+    pick(menu, "ROUND TIME");
     CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
     CHECK(menu.settings().cheat_round_time == 10);
     CHECK_FALSE(menu.settings().cheat_time_stop);  // ROUND TIME y TIME STOP se excluyen (entre paginas)
-    CHECK(menu.back() == SystemMenu::Action::None);  // vuelve a CHEATS
+    CHECK(menu.back() == SystemMenu::Action::None);
     CHECK(menu.back() == SystemMenu::Action::Close);
 }
 
-TEST_CASE("reset and exit both require confirmation; the startup menu can launch") {
-    using namespace dream::render;
+TEST_CASE("restart and quit both require confirmation; the startup menu can launch") {
     SystemMenu menu;
     menu.open(SystemSettings{});
-    menu.move(8);  // RESET GAME (ON-SCREEN INFO, TRAINING, CHEATS, NETPLAY y REPLAYS van antes)
+    pick(menu, "RESTART GAME");
     CHECK(menu.activate() == SystemMenu::Action::None);
+    CHECK(menu.current_label() == "REALLY RESTART?");
     CHECK(menu.activate() == SystemMenu::Action::Reset);
-    menu.move(1);  // EXIT GAME
+    pick(menu, "QUIT GAME");
     CHECK(menu.activate() == SystemMenu::Action::None);
     CHECK(menu.activate() == SystemMenu::Action::Exit);
-    menu.activate();          // arma EXIT
-    menu.move(-1);            // moverse desarma
+    menu.activate();  // arma QUIT
+    menu.move(-1);    // moverse desarma
     menu.move(1);
     CHECK(menu.activate() == SystemMenu::Action::None);
-    menu.move(2);  // da la vuelta a RESUME y baja a SYSTEM
-    CHECK(menu.activate() == SystemMenu::Action::None);
-    CHECK(menu.back() == SystemMenu::Action::None);
-    CHECK(menu.back() == SystemMenu::Action::Close);
-    menu.open(SystemSettings{}, true);
-    menu.move(1);
-    menu.activate();  // SYSTEM
+    menu.open(SystemSettings{}, true);  // el lanzador: START GAME arriba, sin RESTART
+    CHECK(menu.current_label() == "START GAME");
+    CHECK_FALSE(menu.select_label("RESTART GAME"));
+    pick(menu, "START GAME");
     CHECK(menu.activate() == SystemMenu::Action::Launch);
 }
 
-TEST_CASE("the GPU choice cycles auto, integrated and dedicated") {
-    using namespace dream::render;
+TEST_CASE("SYSTEM: the graphics card cycles auto, integrated and dedicated, and is used at the next start") {
     SystemMenu menu;
     menu.open(SystemSettings{});
-    menu.move(1);
-    menu.activate();  // SYSTEM
-    // DISPLAY MODE y WINDOW (solo Windows), SCALE, FILTER, TEXTURES, PRESENT, INPUT LAG, RUN-AHEAD, GPU.
-#ifdef KOFXI_WINDOWS_UI
-    menu.move(8);
-#else
-    menu.move(6);
-#endif
+    go(menu, "SYSTEM");
+    pick(menu, "GRAPHICS CARD");
     CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
     CHECK(menu.settings().gpu == 1);
     menu.adjust(1);
     CHECK(menu.settings().gpu == 2);
     menu.adjust(1);
     CHECK(menu.settings().gpu == 0);
+    draw_ok(menu);
 }
 
 #ifdef KOFXI_WINDOWS_UI
-TEST_CASE("display controls request one toggle without rewriting game settings") {
-    using namespace dream::render;
+TEST_CASE("VIDEO: full screen requests one toggle without rewriting game settings") {
     SystemMenu menu;
     menu.open(SystemSettings{});
-    menu.move(1);
-    menu.activate();  // SYSTEM: DISPLAY MODE es la primera fila
+    go(menu, "VIDEO");
+    CHECK(menu.current_label() == "FULL SCREEN");
     CHECK(menu.adjust(1) == SystemMenu::Action::ToggleFullscreen);
     CHECK(menu.adjust(-1) == SystemMenu::Action::ToggleFullscreen);
     CHECK(menu.activate() == SystemMenu::Action::ToggleFullscreen);
     CHECK_FALSE(menu.dirty());
 }
 
-TEST_CASE("window shape: 16:9 by default, toggles to 4:3 and back (9.9.3)") {
-    using namespace dream::render;
+TEST_CASE("VIDEO: window shape 16:9 by default, toggles to 4:3 and back (9.9.3)") {
     SystemMenu menu;
     menu.open(SystemSettings{});
     CHECK(menu.settings().window_wide);
-    menu.move(1);
-    menu.activate();  // SYSTEM
-    menu.move(1);     // WINDOW, justo bajo DISPLAY MODE
+    go(menu, "VIDEO");
+    pick(menu, "WINDOW SHAPE");
     CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
     CHECK_FALSE(menu.settings().window_wide);
     CHECK(menu.dirty());
@@ -173,33 +251,51 @@ TEST_CASE("window shape: 16:9 by default, toggles to 4:3 and back (9.9.3)") {
     CHECK(menu.settings().window_wide);
     CHECK(menu.activate() == SystemMenu::Action::Changed);  // Enter tambien
     CHECK_FALSE(menu.settings().window_wide);
-    std::vector<std::uint32_t> px(640 * 480);
-    menu.draw(px.data(), 640, 640, 480);
+    draw_ok(menu);
+}
+
+TEST_CASE("VIDEO: overlay image goes through kofxi.png, the built-in art and the other .png files (9.13)") {
+    SystemMenu menu;
+    menu.set_overlay_images({"kofxi.png", "mine.png"});
+    menu.open(SystemSettings{});
+    go(menu, "VIDEO");
+    pick(menu, "OVERLAY IMAGE");
+    CHECK(menu.settings().overlay_image.empty());  // el PNG del perfil
+    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
+    CHECK(menu.settings().overlay_image == "builtin");
+    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
+    CHECK(menu.settings().overlay_image == "mine.png");  // kofxi.png no se repite
+    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
+    CHECK(menu.settings().overlay_image.empty());
+    CHECK(menu.adjust(-1) == SystemMenu::Action::Changed);
+    CHECK(menu.settings().overlay_image == "mine.png");
+    pick(menu, "P1 / P2 LABELS");
+    CHECK(menu.settings().overlay_labels);
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK_FALSE(menu.settings().overlay_labels);
+    draw_ok(menu);
 }
 #endif
 
-TEST_CASE("info panels: TEAM NAMES can be turned off (9.9.3)") {
-    using namespace dream::render;
+TEST_CASE("CONTROLS: change keys opens the controllers screen; test controller comes back to CONTROLS") {
     SystemMenu menu;
-    SystemSettings st;
-    CHECK(st.team_names);
-    menu.open(st);
-    std::vector<SystemMenu::ReplayRow> rows(1);
-    rows[0].label = "R0";
-    menu.set_replays(rows);
-    menu.move(3);  // ON-SCREEN INFO
-    menu.activate();
-    menu.move(3);  // FRAME ART, PLAYERS, P2 NAME, TEAM NAMES
-    CHECK(menu.activate() == SystemMenu::Action::Changed);
-    CHECK_FALSE(menu.settings().team_names);
-    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
-    CHECK(menu.settings().team_names);
-    std::vector<std::uint32_t> px(640 * 480);
-    menu.draw(px.data(), 640, 640, 480);
+    menu.open(SystemSettings{});
+    go(menu, "CONTROLS");
+    CHECK(menu.current_label() == "CHANGE KEYS");
+    CHECK(menu.activate() == SystemMenu::Action::Controllers);
+    pick(menu, "TEST CONTROLLER");
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    CHECK(menu.pad_test_open());
+    draw_ok(menu);
+    CHECK(menu.back() == SystemMenu::Action::None);
+    CHECK(menu.current_label() == "TEST CONTROLLER");
+    // Desde la pantalla CONTROLLERS (fase 10.4) se vuelve a ella.
+    menu.open_pad_test(1);
+    CHECK(menu.back() == SystemMenu::Action::BackToControllers);
+    CHECK(menu.right_focus());
 }
 
-TEST_CASE("info panels: PLAYERS cycles OFF, NAME, NAME + SCORE and keeps the old settings in step (9.9.3)") {
-    using namespace dream::render;
+TEST_CASE("ON-SCREEN INFO: players, team names and input history") {
     SystemSettings st;
     CHECK(st.players_state() == 2);  // por defecto nombre + marcador, como antes
     st.set_players_state(1);
@@ -214,24 +310,25 @@ TEST_CASE("info panels: PLAYERS cycles OFF, NAME, NAME + SCORE and keeps the old
     CHECK(legacy.players_state() == 0);
     SystemMenu menu;
     menu.open(SystemSettings{});
-    menu.move(3);     // ON-SCREEN INFO, en el inicio
-    CHECK(menu.activate() == SystemMenu::Action::None);  // abre la pagina; el cursor parte en FRAME ART
-    menu.move(1);     // PLAYERS
+    go(menu, "ON-SCREEN INFO");
+    CHECK(menu.current_label() == "PLAYERS");
     CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
     CHECK(menu.settings().players_state() == 0);  // 2 -> 0
     CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
     CHECK(menu.settings().players_state() == 1);
+    pick(menu, "TEAM NAMES");
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK_FALSE(menu.settings().team_names);
+    pick(menu, "INPUT HISTORY");
     CHECK(menu.adjust(-1) == SystemMenu::Action::Changed);
-    CHECK(menu.settings().players_state() == 0);
-    CHECK(menu.back() == SystemMenu::Action::None);  // vuelve al inicio, con el cursor en ON-SCREEN INFO
-    CHECK(menu.activate() == SystemMenu::Action::None);
-    CHECK(menu.settings().players_state() == 0);
-    std::vector<std::uint32_t> px(640 * 480);
-    menu.draw(px.data(), 640, 640, 480);
+    CHECK_FALSE(menu.settings().input_history);
+    CHECK_FALSE(menu.select_label("COMBO DAMAGE"));  // siempre visible en este port (9.9.3)
+    CHECK(menu.back() == SystemMenu::Action::None);
+    CHECK(menu.current_label() == "ON-SCREEN INFO");
+    draw_ok(menu);
 }
 
 TEST_CASE("launcher draws into a bounded frame") {
-    using namespace dream::render;
     constexpr unsigned width = 640, height = 480;
     std::vector<std::uint32_t> pixels(width * height + 2, 0x12345678u);
     SystemMenu menu;
@@ -251,63 +348,94 @@ TEST_CASE("launcher draws into a bounded frame") {
     }
 }
 
-TEST_CASE("netplay page: host waits, join needs an address, connecting can be cancelled") {
-    using namespace dream::render;
+TEST_CASE("the mouse highlights the row under the pointer, in either column") {
     SystemMenu menu;
     menu.open(SystemSettings{});
-    menu.move(6);  // NETPLAY
-    CHECK(menu.activate() == SystemMenu::Action::None);
-    // Anfitrion: NAME, MODE, INPUT DELAY, MAX ROLLBACK, OVERLAY, TEST CONTROLLER, WAIT FOR PLAYER 2, BACK.
-    menu.move(2);
+    constexpr unsigned width = 640, height = 480;
+    std::vector<std::uint32_t> pixels(width * height);
+    menu.draw(pixels.data(), width, width, height);
+    CHECK_FALSE(menu.select_at(1, 1));  // fuera de las filas
+    // Recorre el menu buscando la fila SYSTEM de la izquierda y una opcion de la derecha.
+    bool left = false;
+    for (int y = 0; y < static_cast<int>(height) && !left; y += 2)
+        for (int x = 0; x < static_cast<int>(width) / 3 && !left; x += 4)
+            if (menu.select_at(x, y) && menu.current_label() == "SYSTEM") left = true;
+    CHECK(left);
+    CHECK_FALSE(menu.right_focus());
+    menu.draw(pixels.data(), width, width, height);  // a la derecha, SYSTEM en gris
+    menu.activate();
+    menu.draw(pixels.data(), width, width, height);
+    bool right = false;
+    for (int y = 0; y < static_cast<int>(height) && !right; y += 2)
+        for (int x = static_cast<int>(width) / 2; x < static_cast<int>(width) && !right; x += 4)
+            if (menu.select_at(x, y) && menu.current_label() == "MASTER VOLUME") right = true;
+    CHECK(right);
+    CHECK(menu.right_focus());
+    // Un clic en la columna izquierda con el foco a la derecha vuelve a ella.
+    for (int y = 0; y < static_cast<int>(height); y += 2)
+        if (menu.select_at(90, y) && menu.current_label() == "VIDEO") break;
+    CHECK_FALSE(menu.right_focus());
+    CHECK(menu.current_label() == "VIDEO");
+}
+
+TEST_CASE("netplay page: host waits, join needs an address, connecting can be cancelled") {
+    SystemMenu menu;
+    menu.open(SystemSettings{});
+    go(menu, "NETPLAY");
+    pick(menu, "INPUT DELAY");
     CHECK(menu.adjust(1) == SystemMenu::Action::Changed);  // AUTO -> 0
     CHECK(menu.settings().net_delay == 0);
     menu.adjust(1);
     menu.adjust(1);
     menu.adjust(1);
     CHECK(menu.settings().net_delay == 3);
-    menu.move(1);
+    pick(menu, "MAX ROLLBACK");
     CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
     CHECK(menu.settings().net_window == 7);
-    menu.move(3);
+    pick(menu, "WAIT FOR PLAYER 2");
     CHECK(menu.activate() == SystemMenu::Action::NetStart);
     // Invitado: sin IP no conecta; la IP se teclea en su fila.
-    menu.move(-5);  // MODE
+    pick(menu, "MODE");
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK_FALSE(menu.settings().net_host);
-    menu.move(1);  // HOST IP / CODE
+    pick(menu, "HOST IP / CODE");
     menu.type_text("192.168.1.55\b");
     CHECK(menu.settings().net_address == "192.168.1.5");
-    menu.move(3);  // OVERLAY, TEST CONTROLLER, CONNECT
+    pick(menu, "CONNECT");
     CHECK(menu.activate() == SystemMenu::Action::NetStart);
     NetMenuStatus st;
     st.state = 1;
-    menu.set_net_status(st);  // al cambiar de estado el cursor vuelve a la primera fila
-    menu.move(2);              // OVERLAY, TEST CONTROLLER, CANCEL
+    menu.set_net_status(st);  // al cambiar de estado el cursor vuelve a la primera fila: CANCEL
+    CHECK(menu.current_label() == "CANCEL");
     CHECK(menu.activate() == SystemMenu::Action::NetCancel);
     CHECK(menu.back() == SystemMenu::Action::None);
     CHECK(menu.back() == SystemMenu::Action::Close);
 }
 
-TEST_CASE("during a netplay session the home menu hides cheats and reset; leaving asks twice") {
-    using namespace dream::render;
+TEST_CASE("during a netplay session the left column hides training, game and restart; leaving asks twice") {
     SystemMenu menu;
     NetMenuStatus st;
     st.state = 2;
     menu.set_net_status(st);
     menu.open(SystemSettings{});
-    menu.move(1);  // NETPLAY
-    CHECK(menu.activate() == SystemMenu::Action::None);
-    menu.move(3);  // YOUR INPUT DELAY, OVERLAY, TEST CONTROLLER, LEAVE
-    CHECK(menu.activate() == SystemMenu::Action::None);  // LEAVE: primera pulsacion arma
+    CHECK_FALSE(menu.select_label("TRAINING"));
+    CHECK_FALSE(menu.select_label("PRACTICE"));
+    CHECK_FALSE(menu.select_label("GAME"));
+    CHECK_FALSE(menu.select_label("RESTART GAME"));
+    CHECK_FALSE(menu.select_label("REPLAYS"));
+    go(menu, "NETPLAY");
+    pick(menu, "LEAVE NETPLAY");
+    CHECK(menu.activate() == SystemMenu::Action::None);  // primera pulsacion arma
     CHECK(menu.activate() == SystemMenu::Action::NetLeave);
     CHECK(menu.back() == SystemMenu::Action::None);
-    menu.move(4);  // RESUME, NETPLAY, SYSTEM, CONTROLLERS, ON-SCREEN INFO, EXIT: de NETPLAY a EXIT
+    pick(menu, "QUIT GAME");
     CHECK(menu.activate() == SystemMenu::Action::None);
     CHECK(menu.activate() == SystemMenu::Action::Exit);
+    go(menu, "SYSTEM");
+    CHECK_FALSE(menu.select_label("BOARD TEST"));
 }
 
 TEST_CASE("netplay page draws into a bounded frame") {
-    using namespace dream::render;
     constexpr unsigned width = 640, height = 480;
     std::vector<std::uint32_t> pixels(width * height + 2, 0x12345678u);
     SystemMenu menu;
@@ -315,8 +443,7 @@ TEST_CASE("netplay page draws into a bounded frame") {
     s.net_host = false;
     s.net_address = "192.168.100.10";
     menu.open(s);
-    menu.move(6);  // NETPLAY
-    menu.activate();
+    go(menu, "NETPLAY");
     NetMenuStatus st;
     st.line1 = "COULD NOT CONNECT:";
     st.line2 = "EL ANFITRION NO RESPONDE EN 192.168.100.10:7000";
@@ -336,14 +463,12 @@ TEST_CASE("netplay page draws into a bounded frame") {
 }
 
 TEST_CASE("host ip can be entered with arrows only") {
-    using namespace dream::render;
     SystemMenu menu;
     SystemSettings s;
     s.net_host = false;
     menu.open(s);
-    menu.move(6);  // NETPLAY
-    menu.activate();  // NETPLAY
-    menu.move(2);     // NAME, MODE, HOST IP / CODE
+    go(menu, "NETPLAY");
+    pick(menu, "HOST IP / CODE");
     CHECK(menu.activate() == SystemMenu::Action::None);  // entra a editar: 192.168.1.1
     CHECK(menu.settings().net_address == "192.168.1.1");
     menu.adjust(1);   // agrega un caracter (copia el anterior)
@@ -360,15 +485,13 @@ TEST_CASE("host ip can be entered with arrows only") {
 
 // Fase 10.5: con flechas tambien se escriben las letras del codigo de partida.
 TEST_CASE("a match code can be entered with arrows only") {
-    using namespace dream::render;
     SystemMenu menu;
     SystemSettings s;
     s.net_host = false;
     s.net_address = "9";
     menu.open(s);
-    menu.move(6);  // NETPLAY
-    menu.activate();  // NETPLAY
-    menu.move(2);     // HOST IP / CODE
+    go(menu, "NETPLAY");
+    pick(menu, "HOST IP / CODE");
     menu.activate();
     menu.move(-2);    // sube: 9 -> . -> A
     CHECK(menu.settings().net_address == "A");
@@ -376,105 +499,86 @@ TEST_CASE("a match code can be entered with arrows only") {
     CHECK(menu.settings().net_address == "L");
 }
 
-// Fase 11: REPLAYS lista las repeticiones de 10 en 10; Enter elige una y Esc vuelve a la fila REPLAYS.
+// Fase 11: REPLAYS lista las repeticiones de 10 en 10; Enter elige una.
 TEST_CASE("replays page lists entries by pages and returns the picked index") {
-    using namespace dream::render;
     SystemMenu menu;
     menu.open(SystemSettings{});
     std::vector<SystemMenu::ReplayRow> rows(13);
     for (int i = 0; i < 13; ++i) rows[static_cast<std::size_t>(i)].label = "R" + std::to_string(i);
     menu.set_replays(rows);
-    menu.move(7);  // REPLAYS
-    CHECK(menu.activate() == SystemMenu::Action::None);
+    go(menu, "REPLAYS");
     CHECK(menu.replays_page_open());
-    menu.move(2);
+    CHECK(menu.current_label() == "R0");  // el cursor entra en la primera repeticion
+    pick(menu, "R2");
     CHECK(menu.activate() == SystemMenu::Action::ReplayPlay);
     CHECK(menu.replay_pick() == 2);
     menu.adjust(1);  // pagina 2: R10..R12
+    CHECK(menu.current_label() == "R10");
     CHECK(menu.activate() == SystemMenu::Action::ReplayPlay);
     CHECK(menu.replay_pick() == 10);
-    menu.move(4);  // (OVERLAY) BACK: vuelve a la portada, con el cursor en REPLAYS
-    CHECK(menu.activate() == SystemMenu::Action::None);
+    menu.adjust(-1);  // pagina 1
+    CHECK(menu.adjust(-1) == SystemMenu::Action::None);  // en la primera pagina, izquierda vuelve
     CHECK_FALSE(menu.replays_page_open());
-    CHECK(menu.activate() == SystemMenu::Action::None);
-    CHECK(menu.replays_page_open());
-    // 9.9: SAVE REPLAYS es la primera fila (el cursor entra en la primera repeticion).
-    menu.move(-1);
+    CHECK(menu.current_label() == "REPLAYS");
+    go(menu, "REPLAYS");
+    pick(menu, "SAVE REPLAYS");
     CHECK(menu.settings().save_replays);
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK_FALSE(menu.settings().save_replays);
     CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
     CHECK(menu.settings().save_replays);
+    pick(menu, "REPLAY INFO");
+    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);  // izquierda/derecha cambian el ajuste, no la pagina
+    CHECK_FALSE(menu.settings().replay_info);
+    draw_ok(menu);
     // Al terminar una repeticion se vuelve a la lista con el cursor en ella.
     menu.open_replays(12);
     CHECK(menu.replays_page_open());
     CHECK(menu.activate() == SystemMenu::Action::ReplayPlay);
     CHECK(menu.replay_pick() == 12);
-    // En red no aparece.
-    SystemMenu net;
-    NetMenuStatus st;
-    st.state = 2;
-    net.set_net_status(st);
-    net.open(SystemSettings{});
-    net.move(5);  // RESUME, NETPLAY, SYSTEM, CONTROLLERS, ON-SCREEN INFO, EXIT
-    CHECK(net.activate() == SystemMenu::Action::None);  // EXIT se arma, no hay REPLAYS
+    SystemMenu empty;  // sin repeticiones: un aviso bajo las dos filas
+    empty.open(SystemSettings{});
+    go(empty, "REPLAYS");
+    CHECK(empty.current_label() == "SAVE REPLAYS");
+    draw_ok(empty);
 }
 
-TEST_CASE("system page: BOARD TEST asks twice, sits above BACK and hides during netplay (9.9.1)") {
-    using namespace dream::render;
+TEST_CASE("system page: BOARD TEST asks twice and hides during netplay (9.9.1)") {
     SystemMenu menu;
     menu.open(SystemSettings{});
-    menu.move(1);
-    menu.activate();  // SYSTEM
-    menu.move(-2);    // de la primera fila da la vuelta a BACK y sube a BOARD TEST
+    go(menu, "SYSTEM");
+    pick(menu, "BOARD TEST");
     CHECK(menu.activate() == SystemMenu::Action::None);  // primera pulsacion: arma
     CHECK(menu.activate() == SystemMenu::Action::BoardTest);
-    menu.move(1);  // BACK
-    CHECK(menu.activate() == SystemMenu::Action::None);
-
-    SystemMenu net;
-    NetMenuStatus st;
-    st.state = 2;
-    net.set_net_status(st);
-    net.open(SystemSettings{});
-    net.move(2);       // RESUME, NETPLAY, SYSTEM
-    net.activate();
-    net.move(-2);      // BACK y la fila anterior: FPS/VOLUMEN, no BOARD TEST
-    CHECK(net.activate() != SystemMenu::Action::BoardTest);
 }
 
-TEST_CASE("home: UPDATE appears with a newer version, asks twice, and falls back to the download page (9.9.1)") {
-    using namespace dream::render;
+TEST_CASE("left column: UPDATE appears with a newer version, asks twice, and falls back to the download page (9.9.1)") {
     SystemMenu menu;
     menu.open(SystemSettings{});
     menu.set_version("9.9.1", "9.9.2");
     menu.set_update_state(true, "", false, false);
-    menu.move(8);  // RESUME, SYSTEM, CONTROLLERS, ON-SCREEN INFO, TRAINING, CHEATS, NETPLAY, REPLAYS, UPDATE
+    pick(menu, "UPDATE GAME");
     CHECK(menu.activate() == SystemMenu::Action::None);
     CHECK(menu.activate() == SystemMenu::Action::Update);
+    draw_ok(menu);
     menu.set_update_state(true, "DOWNLOADING V9.9.2... 40%", true, false);  // ocupada: la fila se oculta
-    menu.move(0);
-    CHECK(menu.activate() != SystemMenu::Action::Update);
+    CHECK_FALSE(menu.select_label("UPDATE GAME"));
     SystemMenu b;
     b.open(SystemSettings{});
     b.set_version("9.9.1", "9.9.2");
     b.set_update_state(true, "UPDATE FAILED: X", false, true);  // fallo: abre la pagina, sin confirmar
-    b.move(8);
+    pick(b, "DOWNLOAD PAGE");
     CHECK(b.activate() == SystemMenu::Action::OpenDownloadPage);
-    SystemMenu c;  // sin version nueva: no hay fila, RESET sigue en su lugar
+    SystemMenu c;  // sin version nueva: no hay fila
     c.open(SystemSettings{});
-    c.move(8);
-    CHECK(c.activate() == SystemMenu::Action::None);
-    CHECK(c.activate() == SystemMenu::Action::Reset);
+    CHECK_FALSE(c.select_label("UPDATE GAME"));
 }
 
 TEST_CASE("netplay: MODE cycles HOST, JOIN and WATCH, and WATCH asks for the host IP (9.9.2)") {
-    using namespace dream::render;
     SystemMenu menu;
     menu.open(SystemSettings{});
-    menu.move(6);  // NETPLAY
-    CHECK(menu.activate() == SystemMenu::Action::None);
-    menu.move(1);  // MODE
+    go(menu, "NETPLAY");
+    pick(menu, "MODE");
     CHECK(menu.settings().net_host);
     CHECK(menu.activate() == SystemMenu::Action::Changed);  // JOIN
     CHECK_FALSE(menu.settings().net_host);
@@ -482,156 +586,164 @@ TEST_CASE("netplay: MODE cycles HOST, JOIN and WATCH, and WATCH asks for the hos
     CHECK(menu.activate() == SystemMenu::Action::Changed);  // WATCH
     CHECK_FALSE(menu.settings().net_host);
     CHECK(menu.settings().net_watch);
-    // WATCH: NAME, MODE, HOST IP / CODE, OVERLAY, TEST CONTROLLER, WATCH THE MATCH, BACK.
-    menu.move(1);
+    pick(menu, "HOST IP / CODE");
     menu.type_text("10.0.0.7");
     CHECK(menu.settings().net_address == "10.0.0.7");
-    menu.move(3);
+    pick(menu, "WATCH THE MATCH");
     CHECK(menu.activate() == SystemMenu::Action::NetStart);
-    // Mientras mira, la fila de abajo corta (STOP WATCHING).
     NetMenuStatus st;
     st.state = 1;
     st.watching = true;
     menu.set_net_status(st);
-    menu.move(2);  // OVERLAY, TEST CONTROLLER, STOP WATCHING
+    CHECK(menu.current_label() == "STOP WATCHING");
     CHECK(menu.activate() == SystemMenu::Action::NetCancel);
-    // De WATCH se vuelve a HOST, y hacia atras de HOST a WATCH.
     st = NetMenuStatus{};
     menu.set_net_status(st);
-    menu.move(1);  // MODE
+    pick(menu, "MODE");
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK(menu.settings().net_host);
     CHECK(menu.adjust(-1) == SystemMenu::Action::Changed);
     CHECK(menu.settings().net_watch);
 }
 
-TEST_CASE("info by context: general info at home, netplay info in NETPLAY, replay info in REPLAYS") {
-    using namespace dream::render;
-    SystemMenu menu;
-    menu.open(SystemSettings{});
-    std::vector<SystemMenu::ReplayRow> rows(2);
-    rows[0].label = "R0";
-    rows[1].label = "R1";
-    menu.set_replays(rows);
-    // REPLAYS: REPLAY INFO es una fila directa, despues de las repeticiones.
-    menu.move(7);  // REPLAYS
-    CHECK(menu.activate() == SystemMenu::Action::None);
-    REQUIRE(menu.replays_page_open());
-    menu.move(2);  // R0 -> R1 -> REPLAY INFO
-    CHECK(menu.settings().replay_info);
-    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);  // izquierda/derecha cambian el ajuste, no la pagina
-    CHECK_FALSE(menu.settings().replay_info);
-    CHECK(menu.activate() == SystemMenu::Action::Changed);
-    CHECK(menu.settings().replay_info);
-    CHECK(menu.replays_page_open());
-    CHECK(menu.back() == SystemMenu::Action::None);  // al inicio
-    // ON-SCREEN INFO (general): sin opciones de red ni de repeticiones.
-    menu.open(SystemSettings{});
-    menu.move(3);
-    CHECK(menu.activate() == SystemMenu::Action::None);
-    menu.move(4);  // INPUT HISTORY
-    CHECK(menu.adjust(-1) == SystemMenu::Action::Changed);
-    CHECK_FALSE(menu.settings().input_history);
-    menu.move(2);  // FPS + STATS -> BACK (no hay mas filas)
-    CHECK(menu.activate() == SystemMenu::Action::None);  // BACK vuelve al inicio
-    // NETPLAY > NETPLAY INFO: STATS DETAIL, SPECTATOR COUNT, LIVE INFO.
+TEST_CASE("NETPLAY > NETPLAY INFO: stats detail, spectator count and live info") {
     SystemMenu net;
     NetMenuStatus st;
     st.state = 2;
     net.set_net_status(st);
     net.open(SystemSettings{});
-    net.move(1);  // NETPLAY
-    net.activate();
-    net.move(1);  // YOUR INPUT DELAY -> NETPLAY INFO
+    go(net, "NETPLAY");
+    pick(net, "NETPLAY INFO");
     CHECK(net.activate() == SystemMenu::Action::None);
+    CHECK(net.current_label() == "STATS DETAIL");
     CHECK_FALSE(net.settings().net_full_stats);
-    CHECK(net.activate() == SystemMenu::Action::Changed);  // STATS DETAIL
+    CHECK(net.activate() == SystemMenu::Action::Changed);
     CHECK(net.settings().net_full_stats);
-    net.move(1);  // SPECTATOR COUNT
+    pick(net, "SPECTATOR COUNT");
     CHECK(net.activate() == SystemMenu::Action::Changed);
     CHECK_FALSE(net.settings().show_watchers);
-    net.move(1);  // LIVE INFO (el mismo ajuste que REPLAY INFO)
+    pick(net, "LIVE INFO");  // el mismo ajuste que REPLAY INFO
     CHECK(net.activate() == SystemMenu::Action::Changed);
     CHECK_FALSE(net.settings().replay_info);
     CHECK(net.back() == SystemMenu::Action::None);  // vuelve a NETPLAY, en NETPLAY INFO
-    CHECK(net.activate() == SystemMenu::Action::None);  // vuelve a entrar
+    CHECK(net.current_label() == "NETPLAY INFO");
     CHECK(net.dirty());
-    std::vector<std::uint32_t> px(640 * 480);
-    net.draw(px.data(), 640, 640, 480);
+    draw_ok(net);
 }
 
-TEST_CASE("system menu: P2 NAME (offline) is edited in ON-SCREEN INFO with the pad or the keyboard (9.9.3)") {
-    using namespace dream::render;
+TEST_CASE("P2 NAME (offline) is edited in ON-SCREEN INFO with the pad or the keyboard (9.9.3)") {
     SystemSettings st;
     st.net_name = "PABLO";
     SystemMenu menu;
     menu.open(st);
-    menu.move(3);    // ON-SCREEN INFO
-    menu.activate();
-    menu.move(2);    // FRAME ART -> PLAYERS -> P2 NAME
+    go(menu, "ON-SCREEN INFO");
+    pick(menu, "P2 NAME");
     CHECK(menu.on_text_row());
-    // Teclado: escribe directo, en mayusculas.
     menu.type_text("rival");
     CHECK(menu.settings().p2_name == "RIVAL");
     CHECK(menu.settings().net_name == "PABLO");  // NAME de NETPLAY no se toca
     menu.type_text("\b\b\b\b\b");
     CHECK(menu.settings().p2_name.empty());
-    // Mando: ENTER edita, ARRIBA cambia la letra, ENTER termina.
     CHECK(menu.activate() == SystemMenu::Action::None);
     CHECK(menu.text_editing());
     CHECK(menu.settings().p2_name == "A");
     menu.move(-1);  // ARRIBA avanza: A -> B
     CHECK(menu.settings().p2_name == "B");
+    draw_ok(menu);
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK_FALSE(menu.text_editing());
     CHECK(menu.settings().p2_name == "B");
-    CHECK(menu.settings().net_name == "PABLO");
-    std::vector<std::uint32_t> px(640 * 480);
-    menu.draw(px.data(), 640, 640, 480);
 }
 
-TEST_CASE("F2 reopens the menu on the page and row where it was closed") {
-    using namespace dream::render;
+TEST_CASE("the menu reopens on the page and row where it was closed") {
     SystemMenu menu;
     menu.open(SystemSettings{});
-    menu.move(4);                                       // TRAINING
-    CHECK(menu.activate() == SystemMenu::Action::None);
-    menu.move(2);                                       // JOIN P2
+    go(menu, "PRACTICE");
+    pick(menu, "JOIN P2");
     menu.close();
     menu.open(menu.settings());
-    CHECK(menu.activate() == SystemMenu::Action::JoinP2);  // sigue en TRAINING, en la misma fila
-    menu.move(3);                                       // RECORDING >
+    CHECK(menu.activate() == SystemMenu::Action::JoinP2);  // sigue en PRACTICE, en la misma fila
+    pick(menu, "RECORDING");
     CHECK(menu.activate() == SystemMenu::Action::None);
-    menu.move(5);                                       // RECORD
+    pick(menu, "RECORD");
     menu.close();
     menu.open(menu.settings());
     CHECK(menu.activate() == SystemMenu::Action::RecRecord);  // reabre dentro de RECORDING
     menu.close(false);                                  // reinicio: vuelve al inicio
     menu.open(menu.settings());
-    CHECK(menu.activate() == SystemMenu::Action::Close);   // RESUME GAME
+    CHECK(menu.activate() == SystemMenu::Action::Close);   // RESUME
 }
 
-TEST_CASE("TRAINING shows TAKE OVER rows while a replay plays") {
-    using namespace dream::render;
+TEST_CASE("PRACTICE shows TAKE OVER rows while a replay plays") {
     SystemMenu menu;
     menu.set_replay_state(1);
     menu.open(SystemSettings{});
-    menu.move(4);  // TRAINING
-    CHECK(menu.activate() == SystemMenu::Action::None);
-    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);  // TAKE OVER: P1 -> P2
+    go(menu, "PRACTICE");
+    CHECK(menu.current_label() == "TAKE OVER");
+    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);  // P1 -> P2
     CHECK(menu.settings().take_side == 1u);
     CHECK(menu.activate() == SystemMenu::Action::TakeOver);
-    menu.move(1);
-    CHECK(menu.activate() == SystemMenu::Action::Changed);  // OTHER SIDE: REPLAY -> DUMMY
+    pick(menu, "OTHER SIDE");
+    CHECK(menu.activate() == SystemMenu::Action::Changed);  // REPLAY -> DUMMY
     CHECK(menu.settings().take_other == 1u);
     menu.close(false);
     menu.set_replay_state(2);
     menu.open(menu.settings());
-    menu.move(4);
-    CHECK(menu.activate() == SystemMenu::Action::None);
+    go(menu, "PRACTICE");
     CHECK(menu.activate() == SystemMenu::Action::TakeRetry);
-    menu.move(1);
+    pick(menu, "BACK TO REPLAY");
     CHECK(menu.activate() == SystemMenu::Action::TakeResume);
-    menu.move(1);
+    pick(menu, "EXIT REPLAY");
     CHECK(menu.activate() == SystemMenu::Action::ReplayStop);
+    draw_ok(menu);
+}
+
+TEST_CASE("9.13: the menu panel keeps one size on every page") {
+    constexpr unsigned width = 1920, height = 1080;
+    auto bounds = [&](const SystemMenu& m) {
+        std::vector<std::uint32_t> px(width * height, 0x12345678u);
+        m.draw(px.data(), width, width, height);
+        const std::uint32_t outside = px[0];  // fuera del panel (oscurecido)
+        unsigned x0 = 0;
+        while (x0 < width && px[(height / 2) * width + x0] == outside) ++x0;
+        int top = -1, bottom = -1;
+        for (unsigned y = 0; y < height; ++y)
+            if (px[y * width + x0] != outside) { if (top < 0) top = static_cast<int>(y); bottom = static_cast<int>(y); }
+        return std::tuple<unsigned, int, int>{x0, top, bottom};
+    };
+    SystemMenu menu;
+    menu.set_replay_state(2);
+    menu.open(SystemSettings{});
+    const auto home = bounds(menu);
+    CHECK(std::get<1>(home) > 0);
+    CHECK(std::get<2>(home) < static_cast<int>(height) - 1);
+    for (const char* c : {"VIDEO", "ON-SCREEN INFO", "TRAINING", "PRACTICE", "GAME", "CONTROLS", "SYSTEM", "NETPLAY", "REPLAYS"}) {
+        INFO("seccion: " << c);
+        go(menu, c);
+        CHECK(bounds(menu) == home);
+        menu.back();
+    }
+}
+
+TEST_CASE("9.13: a long page scrolls so the chosen row is always drawn (as in zn-fighters)") {
+    constexpr unsigned width = 1920, height = 1080;
+    std::vector<std::uint32_t> px(width * height, 0u);
+    SystemMenu menu;
+    menu.set_replay_state(2);  // PRACTICE con TAKE OVER: la pagina mas larga
+    menu.open(SystemSettings{});
+    go(menu, "PRACTICE");
+    pick(menu, "P2 TAG 224");
+    menu.draw(px.data(), width, width, height);
+    bool found = false;  // la fila elegida se dibuja y el mouse la encuentra
+    for (int y = 0; y < static_cast<int>(height) && !found; y += 4)
+        for (int x = 600; x < 1400 && !found; x += 40)
+            if (menu.select_at(x, y) && menu.current_label() == "P2 TAG 224") found = true;
+    CHECK(found);
+    pick(menu, "RETRY");  // vuelve arriba
+    menu.draw(px.data(), width, width, height);
+    found = false;
+    for (int y = 0; y < static_cast<int>(height) && !found; y += 4)
+        for (int x = 600; x < 1400 && !found; x += 40)
+            if (menu.select_at(x, y) && menu.current_label() == "RETRY") found = true;
+    CHECK(found);
 }

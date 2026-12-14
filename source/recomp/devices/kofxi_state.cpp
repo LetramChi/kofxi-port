@@ -92,6 +92,12 @@ namespace {
 
 using Bytes = std::vector<std::uint8_t>;
 
+// 9.13: huella de la forma del estado portatil (el tamano de cada campo, en orden). Va al final del
+// estado: si el que carga la calcula distinta (otro sistema con otra forma de algun objeto), se rechaza
+// en vez de cargar datos corridos. La repeticion de una Mac en Windows cerraba el juego por eso.
+std::uint64_t g_layout = 0;
+inline void layout_add(std::size_t n) { g_layout = (g_layout ^ static_cast<std::uint64_t>(n)) * 0x100000001B3ull; }
+
 // Sube con cada maquina nueva (reinicio del juego en el mismo proceso): lo que apunta a la anterior se rehace.
 unsigned g_state_session = 0;
 std::vector<std::pair<std::size_t, const char*>> g_marks;  // secciones del ultimo guardado
@@ -105,12 +111,14 @@ struct Writer {
     }
     template <typename T>
     void pod(const T& v) {
+        layout_add(sizeof v);
         raw(&v, sizeof v);
     }
     template <typename T>
     void vec(const std::vector<T>& v) {
         const std::uint64_t n = v.size();
         pod(n);
+        layout_add(sizeof(T));
         if (n) raw(v.data(), n * sizeof(T));
     }
 };
@@ -126,12 +134,14 @@ struct Reader {
     }
     template <typename T>
     void pod(T& v) {
+        layout_add(sizeof v);
         raw(&v, sizeof v);
     }
     template <typename T>
     void vec(std::vector<T>& v) {
         std::uint64_t n = 0;
         pod(n);
+        layout_add(sizeof(T));
         v.resize(static_cast<std::size_t>(n));
         if (n) raw(v.data(), static_cast<std::size_t>(n) * sizeof(T));
     }
@@ -196,11 +206,52 @@ void raw_masked(Reader& r, void* p, std::size_t n) {
 
 template <typename T>
 void raw_object(Writer& w, const T& obj) {
+    layout_add(sizeof(T));
     raw_masked(w, &obj, sizeof(T));
 }
 template <typename T>
 void raw_object(Reader& r, T& obj) {
+    layout_add(sizeof(T));
     raw_masked(r, static_cast<void*>(&obj), sizeof(T));
+}
+
+// 9.13: Spg, SysBlock y Dmac llevan un std::function, que mide distinto segun la biblioteca de C++
+// (Windows, Mac, Linux). Copiados enteros, el estado de un sistema no se podia cargar en otro: se
+// guardan campo por campo (los std::function y las referencias son del proceso y no van).
+template <typename IO>
+void walk_spg(IO& io, dream::pvr::Spg& s) {
+    io.pod(s.spg_hblank_int);
+    io.pod(s.spg_vblank_int);
+    io.pod(s.spg_control);
+    io.pod(s.spg_hblank);
+    io.pod(s.spg_load);
+    io.pod(s.spg_vblank);
+    io.pod(s.spg_width);
+    io.pod(s.event_);
+    io.pod(s.vclk_full_);
+    io.pod(s.line_cycles_);
+    io.pod(s.scanline_);
+    io.pod(s.vsync_);
+    io.pod(s.fieldnum_);
+    io.pod(s.frames_);
+}
+template <typename IO>
+void walk_sysblock(IO& io, dream::holly::SysBlock& s) {
+    io.pod(s.ch2_yuv_transfers);
+    io.pod(s.ch2_transfers);
+    io.pod(s.ch2_ta_bytes);
+    io.pod(s.ch2_texture_bytes);
+    io.pod(s.ch2_errors);
+    io.pod(s.sort_dma_starts);
+    io.pod(s.first_refused);
+    io.pod(s.last_refused);
+    io.pod(s.regs_);
+}
+template <typename IO>
+void walk_dmac(IO& io, dream::sh4::Dmac& d) {
+    io.pod(d.manual_transfers);
+    io.pod(d.ch_);
+    io.pod(d.dmaor_);
 }
 
 // Un solo recorrido sirve para guardar y cargar: IO es Writer o Reader.
@@ -224,7 +275,7 @@ void walk_system(IO& io, Sys& sys) {
     io.mark("holly intc");
     raw_object(io, sys.holly);
     io.mark("spg");
-    raw_object(io, sys.spg);
+    walk_spg(io, sys.spg);
     io.mark("system contadores");
     io.pod(sys.interrupts_delivered);
     io.pod(sys.traps_taken);
@@ -451,7 +502,7 @@ Registry& registry(dream::System& sys) {
 template <typename IO>
 void walk_all(IO& io, dream::System& sys, bool bulk = true) {
     Registry& reg = registry(sys);
-    const std::uint32_t magic = 0x4B584931;  // "KXI1"
+    const std::uint32_t magic = 0x4B584932;  // "KXI2" (9.13: Spg/SysBlock/Dmac por campos)
     std::uint32_t m = magic;
     io.pod(m);
     if (m != magic) throw std::runtime_error("kofxi state: snapshot de otro formato");
@@ -466,9 +517,9 @@ void walk_all(IO& io, dream::System& sys, bool bulk = true) {
     io.mark("g2 dma");
     for (auto* p : reg.g2s) raw_object(io, *p);
     io.mark("sysblock");
-    for (auto* p : reg.sysblocks) raw_object(io, *p);
+    for (auto* p : reg.sysblocks) walk_sysblock(io, *p);
     io.mark("sh4 dmac");
-    for (auto* p : reg.dmacs) raw_object(io, *p);
+    for (auto* p : reg.dmacs) walk_dmac(io, *p);
     for (auto* p : reg.maples) walk_maple(io, *p);
     for (auto* p : reg.carts) walk_cart(io, *p);
     io.mark("g1 dma");
@@ -775,7 +826,10 @@ bool kofxi_state_save_portable(dream::System& sys, std::vector<std::uint8_t>& ou
     out.clear();
     out.reserve(32u << 20);
     Writer w{out};
+    g_layout = 0;
     walk_all(w, sys);
+    const std::uint64_t layout = g_layout;
+    w.raw(&layout, sizeof layout);
     g_portable = false;
     return true;
 }
@@ -785,7 +839,13 @@ void kofxi_state_load_portable(dream::System& sys, const std::vector<std::uint8_
     g_portable = true;
     try {
         Reader r{in.data(), in.data() + in.size()};
+        g_layout = 0;
         walk_all(r, sys);
+        const std::uint64_t mine = g_layout;
+        std::uint64_t theirs = 0;
+        r.raw(&theirs, sizeof theirs);
+        if (theirs != mine)
+            throw std::runtime_error("kofxi state: estado de otro sistema (la forma de los datos no coincide)");
     } catch (...) {
         g_portable = false;
         throw;

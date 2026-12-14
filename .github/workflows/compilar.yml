@@ -25,7 +25,7 @@ jobs:
       run:
         working-directory: source
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Herramientas
         run: sudo apt-get update && sudo apt-get install -y ninja-build libcurl4-openssl-dev
       - name: Configurar
@@ -50,7 +50,7 @@ jobs:
       run:
         working-directory: source
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Herramientas
         run: brew install ninja sdl3 vulkan-headers vulkan-loader molten-vk shaderc
       # Sin datos del juego: se compila todo menos el codigo traducido. El zip para el release no se
@@ -80,11 +80,11 @@ jobs:
       run:
         working-directory: source
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Herramientas
         run: sudo apt-get update && sudo apt-get install -y ninja-build glslc
       - name: Compilador, SDL3 y Vulkan (cache)
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/kofxi-tc
           key: kofxi-tc-llvm-mingw-20250826-sdl3-3.2.30-vk-1.3.275
@@ -100,7 +100,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Vulkan SDK (glslc)
         shell: pwsh
         run: |

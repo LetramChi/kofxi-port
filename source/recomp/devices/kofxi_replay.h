@@ -134,6 +134,10 @@ struct KofxiFightView {
     bool cpu[2] = {false, false};
     std::string team[2][3];
     int leader[2] = {-1, -1};  // miembro lider de cada equipo (0..2), -1 si no se sabe
+    // 9.13: team[][] va en el orden de pelea (antes, en el orden en que se eligieron); leader, on_screen y ko
+    // siguen ese mismo orden. on_screen -1: no se sabe.
+    bool ko[2][3] = {};
+    int on_screen[2] = {-1, -1};
 };
 KofxiFightView kofxi_fight_view(const unsigned char* ram);
 
