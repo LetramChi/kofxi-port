@@ -52,5 +52,9 @@ cmake -S recomp -B build/windows-ci -G Ninja -DCMAKE_TOOLCHAIN_FILE="$TC/toolcha
 grep -q "Vulkan backend enabled" build/windows-ci/CMakeFiles/CMakeConfigureLog.yaml 2>/dev/null || true
 cmake --build build/windows-ci --parallel "$(nproc)" --target \
   kofxi_boot_check kofxi_devices dream_render_vk kofxi_system_menu_tests kofxi_portable_profile_tests \
-  kofxi_devices_tests kofxi_state_hash_tests
+  kofxi_devices_tests kofxi_state_hash_tests kofxi_determinism_probe
+# Sonda de bit-exactitud (0.9.14): se corre en un Windows de verdad (job windows-sonda), con sus DLL al lado.
+mkdir -p build/windows-ci/sonda
+cp build/windows-ci/kofxi_determinism_probe.exe build/windows-ci/sonda/
+cp "$TC/$LLVM_MINGW/x86_64-w64-mingw32/bin/libc++.dll" "$TC/$LLVM_MINGW/x86_64-w64-mingw32/bin/libunwind.dll" build/windows-ci/sonda/
 echo "compilacion para Windows: ok"

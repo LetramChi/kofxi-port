@@ -88,6 +88,13 @@ target_include_directories(kofxi_state_hash_tests SYSTEM PRIVATE ${DREAM_ROOT_SU
 target_link_libraries(kofxi_state_hash_tests PRIVATE dream::runtime)
 dream_target_defaults(kofxi_state_hash_tests)
 add_test(NAME kofxi.state_hash_sampling COMMAND kofxi_state_hash_tests)
+# Sonda de bit-exactitud entre sistemas (0.9.14): la aritmetica del CPU del arcade (punto flotante en los modos
+# de FPSCR, fmac/fipr/ftrv/fsca, enteros con acarreo) tiene que dar los mismos bits en Linux, macOS y Windows.
+# La referencia (tests/determinism_golden.txt) se genera en Linux x86-64; el CI la compara en los tres.
+add_executable(kofxi_determinism_probe tests/determinism_probe.cpp)
+target_link_libraries(kofxi_determinism_probe PRIVATE dream::runtime)
+dream_target_defaults(kofxi_determinism_probe)
+add_test(NAME kofxi.determinism COMMAND kofxi_determinism_probe --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/determinism_golden.txt)
 # Planificador original de DreamRecomp (sin los cambios del motor), para comparar con el modificado.
 add_library(kofxi_scheduler_reference STATIC tools/upstream_reference/runtime/src/sched/scheduler.cpp)
 target_include_directories(kofxi_scheduler_reference PRIVATE tools/upstream_reference/runtime/include)
