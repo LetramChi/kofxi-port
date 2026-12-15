@@ -3190,27 +3190,27 @@ struct Live {
     // Dano del combo bajo el HIT COMBO del que ataca (fase 10.3): "18 DMG" en blanco sobre un recuadro
     // oscuro, que se lee igual sobre escenarios claros. Unidades del juego (112 = un personaje), como
     // en Mad Gear. Centrado bajo el letrero HIT COMBO (medido en 640x480: P1 65, P2 575).
-    // 0.9.15: a la derecha, en otra caja y en amarillo, el stun que hizo el combo ("32DMG" "45STUN", el numero pegado a
-    // la palabra). Las dos cajas no pasan del ancho del letrero HIT COMBO (medido en 640x480: x 9..121 para P1 y
-    // 519..631 para P2): la letra es la mas grande con la que cabe el caso mas ancho ("888DMG" "888STUN"), asi no
-    // cambia de tamano cuando el dano pasa de 99.
+    // 0.9.15: bajo el letrero HIT COMBO de quien ataca, dos cajas chicas del mismo ancho que juntas miden lo mismo
+    // que el letrero (medido en 640x480: x 9..121 para P1 y 519..631 para P2): a la izquierda el dano en blanco
+    // ("32DMG") y a la derecha, en amarillo, el stun que hizo el combo ("45STUN"), el numero pegado a la palabra y
+    // centrado en su caja. La letra es la mas grande con la que cabe "888STUN" en media caja, asi no cambia de
+    // tamano a mitad de un combo.
     void draw_combo(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
         const int left[2] = {static_cast<int>(9u * w / 640u), static_cast<int>(519u * w / 640u)};
-        const int avail = static_cast<int>(112u * w / 640u);
+        const int right[2] = {static_cast<int>(121u * w / 640u), static_cast<int>(631u * w / 640u)};
         auto text_w = [](const char* t, int s) { return static_cast<int>(dream::render::text_width(t, static_cast<unsigned>(s))); };
-        // ancho de una caja (con su borde) y de las dos juntas, para una escala s
-        auto box_w = [&](const char* num, const char* word, int s) { return text_w(num, s) + text_w(word, s) + 4 * s; };
-        auto pair_w = [&](const char* a, const char* b, int s) { return box_w(a, "DMG", s) + 2 * s + box_w(b, "STUN", s); };
+        // numero, 2*s y la palabra (el ultimo pixel de separacion de la palabra no cuenta)
+        auto content_w = [&](const char* num, const char* word, int s) { return text_w(num, s) + text_w(word, s); };
+        auto half_w = [&](int side, int s) { return (right[side] - left[side] - 2 * s) / 2; };
         int s = static_cast<int>(std::max(1u, h / 360u));
-        while (s > 1 && pair_w("888", "888", s) > avail) --s;
+        while (s > 1 && content_w("888", "STUN", s) + 4 * s > half_w(0, s)) --s;
         const auto us = static_cast<unsigned>(s);
-        auto box = [&](int x, int y, const char* num, const char* word, std::uint32_t ink) {
-            // x es el borde izquierdo de la caja; el texto va 2*s adentro y la palabra 2*s despues del numero
-            dream::render::fill_rect(px, w, w, h, x, y - 2 * s, box_w(num, word, s),
+        auto box = [&](int x, int bw, int y, const char* num, const char* word, std::uint32_t ink) {
+            dream::render::fill_rect(px, w, w, h, x, y - 2 * s, bw,
                                      static_cast<int>(dream::render::text_height(us)) + 3 * s, 0xB0000000u);
-            dream::render::draw_text(px, w, w, h, x + 2 * s, y, num, dream::render::TextStyle{ink, 0, us});
-            dream::render::draw_text(px, w, w, h, x + 2 * s + text_w(num, s) + s, y, word,
-                                     dream::render::TextStyle{ink, 0, us});
+            const int tx = x + (bw - content_w(num, word, s)) / 2;
+            dream::render::draw_text(px, w, w, h, tx, y, num, dream::render::TextStyle{ink, 0, us});
+            dream::render::draw_text(px, w, w, h, tx + text_w(num, s) + s, y, word, dream::render::TextStyle{ink, 0, us});
         };
         for (unsigned side = 0; side < 2; ++side) {
             const int dmg = kofxi_combo_damage(side);
@@ -3219,11 +3219,10 @@ struct Live {
             char a[12], b[12];
             std::snprintf(a, sizeof a, "%d", dmg);
             std::snprintf(b, sizeof b, "%d", std::max(stun, 0));
-            const int tw = stun >= 0 ? pair_w(a, b, s) : box_w(a, "DMG", s);
-            const int x = left[side] + std::max(0, (avail - tw) / 2);  // centrado bajo HIT COMBO
+            const int half = half_w(static_cast<int>(side), s);
             const int y = static_cast<int>(244u * h / 480u);
-            box(x, y, a, "DMG", 0xFFFFFFFFu);
-            if (stun >= 0) box(x + box_w(a, "DMG", s) + 2 * s, y, b, "STUN", 0xFF40D6FFu);
+            box(left[side], half, y, a, "DMG", 0xFFFFFFFFu);
+            if (stun >= 0) box(right[side] - half, half, y, b, "STUN", 0xFF40D6FFu);
         }
     }
 
