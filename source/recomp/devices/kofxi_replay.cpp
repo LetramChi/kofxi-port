@@ -10,6 +10,9 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <future>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
 
@@ -18,6 +21,12 @@
 #include "kofxi_input_snap.h"
 #include "kofxi_net.h"
 #include "dream/runtime/system.h"
+#if __has_include("kofxi_compat_id.h")
+#include "kofxi_compat_id.h"
+#endif
+#ifndef KOFXI_SIM_ID
+#define KOFXI_SIM_ID "test"
+#endif
 
 namespace fs = std::filesystem;
 
@@ -35,7 +44,8 @@ namespace {
 
 constexpr std::uint32_t kFramePointEntry = 0x8C023128u;
 constexpr std::uint32_t kMagic = 0x5052584Bu;  // "KXRP"
-constexpr std::uint32_t kFormat = 1;
+constexpr std::uint32_t kFormat = 2;  // 0.9.16: + fotos de la memoria (se leen tambien las de formato 1)
+constexpr std::size_t kRamSize = 16u << 20;
 constexpr std::size_t kKeep = 50;                      // repeticiones que se conservan (9.9.1: 100 -> 50, ~4-8 MB cada una)
 constexpr std::uint32_t kMaxFrames = 60u * 60u * 20u;  // una pelea de mas de 20 minutos no se graba
 constexpr std::uint32_t kSceneFight = 0x0303u;
@@ -231,6 +241,11 @@ bool kofxi_replay_write_file(const std::string& path, const KofxiReplayFile& f, 
     o.blob(packed);
     o.words(f.inputs);
     o.words(f.hashes);
+    o.u32(static_cast<std::uint32_t>(f.keys.size()));
+    for (const auto& key : f.keys) {
+        o.u32(key.k);
+        o.blob(key.packed);
+    }
     std::error_code ec;
     fs::create_directories(fs::path(path).parent_path(), ec);
     const std::string tmp = path + ".tmp";
@@ -273,7 +288,8 @@ bool kofxi_replay_read_file(const std::string& path, KofxiReplayFile& f, bool he
         error = "no es una repeticion";
         return false;
     }
-    if (r.u32() != kFormat) {
+    const std::uint32_t format = r.u32();
+    if (format != 1 && format != kFormat) {
         error = "formato de otra version";
         return false;
     }
@@ -304,6 +320,16 @@ bool kofxi_replay_read_file(const std::string& path, KofxiReplayFile& f, bool he
     const std::vector<std::uint8_t> packed = r.blob();
     f.inputs = r.words();
     f.hashes = r.words();
+    f.keys.clear();
+    if (format >= 2) {
+        const std::uint32_t n = r.u32();
+        for (std::uint32_t i = 0; i < n && r.ok; ++i) {
+            KofxiReplayFile::Key key;
+            key.k = r.u32();
+            key.packed = r.blob();
+            if (r.ok) f.keys.push_back(std::move(key));
+        }
+    }
     if (!r.ok) {
         error = "archivo incompleto";
         return false;
@@ -411,9 +437,16 @@ void prune() {
 }
 
 // Comprime y escribe en otro hilo: el juego sigue mientras tanto.
-void write_async(KofxiReplayFile f, std::string name) {
+void write_async(KofxiReplayFile f, std::string name, std::vector<std::future<KofxiReplayFile::Key>> keys = {}) {
     ++g_writing;
-    std::thread([f = std::move(f), name = std::move(name)]() mutable {
+    std::thread([f = std::move(f), name = std::move(name), keys = std::move(keys)]() mutable {
+        bool chain_ok = true;  // van encadenadas: si una no se pudo comprimir, las siguientes no sirven
+        for (auto& key : keys) {
+            KofxiReplayFile::Key one = key.get();
+            chain_ok = chain_ok && !one.packed.empty();
+            if (chain_ok) f.keys.push_back(std::move(one));
+        }
+        std::sort(f.keys.begin(), f.keys.end(), [](const auto& a, const auto& b) { return a.k < b.k; });
         std::string error;
         const std::string path = (fs::path(C.dir) / name).string();
         if (kofxi_replay_write_file(path, f, error)) {
@@ -434,10 +467,83 @@ std::vector<std::uint8_t> raw_of(const T& v) {
     return out;
 }
 
+// ---------------------------------------------------------------- fotos de la memoria (0.9.16)
+// Se comprimen en otro hilo: en el cuadro solo se copia la memoria (16 MB, unos pocos ms).
+using RamBase = std::shared_ptr<const std::vector<std::uint8_t>>;
+RamBase ram_copy(const unsigned char* ram) { return std::make_shared<const std::vector<std::uint8_t>>(ram, ram + kRamSize); }
+// La foto guarda las paginas de 4 KB que cambiaron desde la foto anterior (la primera, desde el estado inicial),
+// enteras: un mapa de 4096 bits y despues esas paginas, todo comprimido. Asi cada una lleva solo lo de sus 5 s
+// (al entrar el personaje siguiente del equipo cambia media memoria, pero una sola vez).
+constexpr std::size_t kPage = 4096, kPages = kRamSize / kPage, kPageMap = kPages / 8;
+std::future<KofxiReplayFile::Key> key_async(RamBase base, RamBase now, std::uint32_t k) {
+    return std::async(std::launch::async, [base = std::move(base), now = std::move(now), k] {
+        const auto t0 = std::chrono::steady_clock::now();
+        KofxiReplayFile::Key key;
+        key.k = k;
+        std::vector<std::uint8_t> raw(kPageMap);
+        raw.reserve(kPageMap + kRamSize / 4);
+        std::size_t changed = 0;
+        for (std::size_t p = 0; p < kPages; ++p) {
+            const std::uint8_t* a = now->data() + p * kPage;
+            if (std::memcmp(a, base->data() + p * kPage, kPage) == 0) continue;
+            raw[p / 8] = static_cast<std::uint8_t>(raw[p / 8] | (1u << (p % 8)));
+            raw.insert(raw.end(), a, a + kPage);
+            ++changed;
+        }
+        // Primero, sin comprimir, cuantas paginas trae (para saber el tamano al descomprimir).
+        std::vector<std::uint8_t> packed(4 + kofxi_deflate_bound(raw.size()));
+        for (int i = 0; i < 4; ++i) packed[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(changed >> (8 * i));
+        const std::size_t n = kofxi_deflate(raw.data(), raw.size(), packed.data() + 4, packed.size() - 4);
+        if (n) {
+            packed.resize(4 + n);
+            key.packed = std::move(packed);
+        }
+        std::fprintf(stderr, "repeticion: foto del cuadro %u: %zu paginas cambiadas, %zu KB, %.0f ms\n", k, changed,
+                     n / 1024, ms_since(t0));
+        return key;
+    });
+}
+
+// Lleva `mem` (la memoria de la foto anterior) a la de esta foto.
+bool key_apply(const KofxiReplayFile::Key& key, std::vector<std::uint8_t>& mem) {
+    if (mem.size() != kRamSize || key.packed.size() < 4) return false;
+    std::size_t pages = 0;
+    for (int i = 0; i < 4; ++i) pages |= static_cast<std::size_t>(key.packed[static_cast<std::size_t>(i)]) << (8 * i);
+    if (pages > kPages) return false;
+    std::vector<std::uint8_t> raw(kPageMap + pages * kPage);
+    if (kofxi_inflate(key.packed.data() + 4, key.packed.size() - 4, raw.data(), raw.size()) != raw.size()) return false;
+    const std::uint8_t* src = raw.data() + kPageMap;
+    for (std::size_t p = 0; p < kPages; ++p)
+        if ((raw[p / 8] >> (p % 8)) & 1u) {
+            std::memcpy(mem.data() + p * kPage, src, kPage);
+            src += kPage;
+        }
+    return true;
+}
+
+// Version de simulacion de una repeticion: la que guarda (desde 0.9.16) o la de su version si se conoce. Las
+// de entregas anteriores se calcularon con recomp/cmake_compat_id.py sobre el codigo de cada etiqueta.
+std::string sim_of(const std::vector<std::pair<std::string, std::string>>& meta) {
+    std::string version;
+    for (const auto& [k, v] : meta) {
+        if (k == "sim") return v;
+        if (k == "version") version = v;
+    }
+    static const std::pair<const char*, const char*> known[] = {
+        {"9.9", "adfd8179"},  {"9.9.1", "adfd8179"},  {"9.10", "0e0481d3"},   {"9.11", "34d00d88"},
+        {"9.12", "7b262e9a"}, {"9.12.1", "651f8ff6"}, {"0.9.13", "1fca35ac"}, {"0.9.14", "33e1d20a"},
+        {"0.9.15", "33e1d20a"}};
+    for (const auto& [v, s] : known)
+        if (version == v) return s;
+    return {};
+}
+
 // ---------------------------------------------------------------- grabacion sin red
 struct LocalRec {
     bool on = false;
     KofxiReplayFile f;
+    RamBase base;                                          // memoria al empezar la pelea
+    std::vector<std::future<KofxiReplayFile::Key>> keys;  // fotos que se estan comprimiendo
     kofxi::CheatOptions cheats_at_start;
     std::uint32_t prev_scene = 0;
     bool vbase_set = false;
@@ -449,6 +555,8 @@ void local_abort(const char* why) {
     R.on = false;
     give_buffer(std::move(R.f.state));
     R.f = KofxiReplayFile{};
+    R.keys.clear();  // espera a las que se estaban comprimiendo
+    R.base.reset();
 }
 
 void local_begin(dream::System& sys, std::uint32_t sig) {
@@ -472,13 +580,16 @@ void local_begin(dream::System& sys, std::uint32_t sig) {
               {"p2", t1 == 2 ? "CPU" : "P2"},
               {"team1", team_text(ram, 0)},
               {"team2", team_text(ram, 1)},
-              {"version", C.version}};
+              {"version", C.version},
+              {"sim", KOFXI_SIM_ID}};
     f.snap = raw_of(kofxi_input_capture());
     f.cheats = raw_of(kofxi::cheat_runtime());
     f.hashes.push_back(ram_hash(ram, 0, 0));  // inicio del cuadro 0
     R.f = std::move(f);
     R.cheats_at_start = kofxi::cheats();
     R.vbase_set = false;
+    R.base = ram_copy(ram);
+    R.keys.clear();
     R.on = true;
 }
 
@@ -489,11 +600,15 @@ void local_finish() {
     R.f = KofxiReplayFile{};
     if (f.hashes.size() < 120) {  // menos de 2 s: no es una pelea
         give_buffer(std::move(f.state));
+        R.keys.clear();
+        R.base.reset();
         return;
     }
     f.meta.emplace_back("frames", std::to_string(f.hashes.size()));
     const std::string kind = meta_of(f, "kind");
-    write_async(std::move(f), now_text("%Y-%m-%d_%H-%M-%S_") + kind + ".kxr");
+    write_async(std::move(f), now_text("%Y-%m-%d_%H-%M-%S_") + kind + ".kxr", std::move(R.keys));
+    R.keys.clear();
+    R.base.reset();
 }
 
 void local_record(dream::System& sys) {
@@ -517,6 +632,11 @@ void local_record(dream::System& sys) {
         local_abort("pelea demasiado larga");
     } else {
         const auto k = static_cast<std::int64_t>(R.f.hashes.size());
+        if (k % static_cast<std::int64_t>(kofxi_replay_key_every) == 0 && R.base) {
+            RamBase now = ram_copy(ram);
+            R.keys.push_back(key_async(R.base, now, static_cast<std::uint32_t>(k)));
+            R.base = std::move(now);
+        }
         R.f.hashes.push_back(ram_hash(ram, k, static_cast<unsigned>(k % 16)));
     }
     R.prev_scene = scene;
@@ -542,6 +662,13 @@ struct NetRec {
     KofxiReplayFile f;
     int from = 0, to = 0;
     std::uint32_t trace0 = 0;
+    RamBase base;
+    struct Pending {
+        int frame = 0;
+        std::uint32_t trace_before = 0;
+        std::future<KofxiReplayFile::Key> key;
+    };
+    std::vector<Pending> keys;
 } NR;
 
 // ---------------------------------------------------------------- reproduccion
@@ -557,6 +684,10 @@ struct Player {
     std::vector<std::uint8_t> flash_backup;
     bool flash_suspended = false;
     std::uint32_t k = 0;
+    std::vector<std::uint8_t> chain;  // 0.9.16: memoria de la ultima foto aplicada a la cadena (al inicio, la inicial)
+    std::size_t chain_keys = 0;       // fotos ya aplicadas a `chain`
+    std::size_t next_key = 0;
+    unsigned resyncs = 0;
     bool paused = false;
     int steps = 0;
     unsigned speed = 1;
@@ -738,6 +869,7 @@ void restore_after(dream::System& sys) {
     }
     give_buffer(std::move(P.ret));
     P.f = KofxiReplayFile{};
+    std::vector<std::uint8_t>().swap(P.chain);
     (void)sys;
 }
 
@@ -782,6 +914,10 @@ void start_playback(dream::System& sys) {
         g_kofxi_net_inputs_on = true;
     }
     std::vector<std::uint8_t>().swap(P.f.state);
+    if (!P.f.keys.empty()) P.chain.assign(sys.memory.ram(), sys.memory.ram() + kRamSize);
+    P.chain_keys = 0;
+    P.next_key = 0;
+    P.resyncs = 0;
     P.st = St::Playing;
     P.k = 0;
     P.paused = false;
@@ -841,7 +977,26 @@ void check_hash(const unsigned char* ram) {
     }
 }
 
+// 0.9.16: si la repeticion ya se separo y este cuadro tiene foto, la memoria vuelve a la grabada.
+void apply_key(dream::System& sys) {
+    while (P.next_key < P.f.keys.size() && P.f.keys[P.next_key].k < P.k) ++P.next_key;
+    if (!P.desync || P.chain.size() != kRamSize || P.next_key >= P.f.keys.size() || P.f.keys[P.next_key].k != P.k)
+        return;
+    const std::size_t want = ++P.next_key;  // aplicar a la cadena todas hasta esta
+    while (P.chain_keys < want)
+        if (!key_apply(P.f.keys[P.chain_keys++], P.chain)) {
+            std::vector<std::uint8_t>().swap(P.chain);  // cadena rota: no se corrige mas
+            return;
+        }
+    std::memcpy(sys.memory.ram(), P.chain.data(), kRamSize);
+    P.desync = false;
+    ++P.resyncs;
+    std::fprintf(stderr, "repeticion: vuelve a coincidir con la foto del cuadro %u (vez %u)\n", P.k, P.resyncs);
+    if (P.resyncs == 1) say("REPLAY BACK IN SYNC");
+}
+
 void play_frame(dream::System& sys) {
+    if (!V.active) apply_key(sys);  // la verificacion quiere saber si se separa, no corregirla
     const unsigned char* ram = sys.memory.ram();
     const std::uint32_t k = P.k;
     check_hash(ram);
@@ -1144,14 +1299,27 @@ void kofxi_replay_net_begin(dream::System& sys, int frame, std::uint32_t trace_a
               {"team1", team_text(ram, 0)},
               {"team2", team_text(ram, 1)},
               {"side", std::to_string(my_side + 1)},
-              {"version", C.version}};
+              {"version", C.version},
+              {"sim", KOFXI_SIM_ID}};
     f.f0 = frame;
     NR.f = std::move(f);
     NR.from = frame;
     NR.to = frame;
     NR.trace0 = trace_at_start;
+    NR.base = ram_copy(ram);
+    NR.keys.clear();
     NR.on = true;
     NR.ended = false;
+}
+
+void kofxi_replay_net_key(dream::System& sys, int frame, std::uint32_t trace_before) {
+    if (!NR.on || NR.ended || !NR.base || frame <= NR.from || trace_before == 0) return;
+    if ((frame - NR.from) % static_cast<int>(kofxi_replay_key_every) != 0) return;
+    // Una foto que un rollback invalida despues se descarta al cerrar; la siguiente se compara con esta igual,
+    // asi que desde ahi la cadena queda cortada y tambien se descartan las siguientes (ver net_finish).
+    RamBase now = ram_copy(sys.memory.ram());
+    NR.keys.push_back({frame, trace_before, key_async(NR.base, now, static_cast<std::uint32_t>(frame - NR.from))});
+    NR.base = std::move(now);
 }
 
 void kofxi_replay_net_end(int frame) {
@@ -1187,11 +1355,23 @@ void kofxi_replay_net_finish(const std::vector<std::uint32_t>& inputs, const std
         std::fprintf(stderr, "repeticion en red descartada: SAVE REPLAYS se apago durante la pelea\n");
         return;
     }
+    auto pending = std::move(NR.keys);
+    NR.keys.clear();
+    NR.base.reset();
     if (inputs.size() < 120) return;
     f.inputs = inputs;
     f.hashes = traces;
     f.meta.emplace_back("frames", std::to_string(inputs.size()));
-    write_async(std::move(f), now_text("%Y-%m-%d_%H-%M-%S_net.kxr"));
+    // Fotos: solo las de cuadros cuyo rastro anterior es el confirmado (rastro i = final del cuadro from + i).
+    // Van encadenadas: desde la primera que no sirve, ninguna.
+    std::vector<std::future<KofxiReplayFile::Key>> keys;
+    for (auto& p : pending) {
+        const long idx = static_cast<long>(p.frame) - 1 - static_cast<long>(NR.from);
+        if (idx < 0 || static_cast<std::size_t>(idx) >= traces.size() || traces[static_cast<std::size_t>(idx)] != p.trace_before)
+            break;
+        keys.push_back(std::move(p.key));
+    }
+    write_async(std::move(f), now_text("%Y-%m-%d_%H-%M-%S_net.kxr"), std::move(keys));
 }
 
 void kofxi_replay_net_session_end(int last_frame) {
@@ -1250,9 +1430,11 @@ bool kofxi_replay_play(const std::string& path, std::string& error) {
         error = "EMPTY REPLAY";
         return false;
     }
-    const std::string version = meta_of(f, "version");
-    if (!version.empty() && version != C.version)
-        say("REPLAY FROM V" + version + ": IT MAY NOT MATCH THIS VERSION");
+    // 0.9.16: se avisa solo si la simulacion de la pelea cambio (o no se sabe), no por cualquier version distinta.
+    const std::string version = meta_of(f, "version"), sim = sim_of(f.meta);
+    if (sim != KOFXI_SIM_ID && !version.empty())
+        say(f.keys.empty() ? "REPLAY FROM V" + version + ": IT MAY NOT MATCH THIS VERSION"
+                           : "REPLAY FROM V" + version + ": IT WILL CORRECT ITSELF IF IT DRIFTS");
     P.f = std::move(f);
     P.st = St::Pending;
     std::fprintf(stderr, "repeticion: %s\n", path.c_str());

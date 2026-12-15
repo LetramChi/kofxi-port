@@ -1159,6 +1159,11 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
                         }
                     }
                 }
+                // 0.9.16: fotos de la memoria para la repeticion (cada 5 s, solo en el primer paso por el cuadro).
+                if (!no_game && !a.rolling_back && !N.solo && a.frame > 0) {
+                    const auto fb = static_cast<std::size_t>(a.frame - 1);
+                    kofxi_replay_net_key(sys, a.frame, fb < N.trace_set.size() && N.trace_set[fb] ? N.trace[fb] : 0u);
+                }
                 if (a.frame >= 0) {
                     const auto fi = static_cast<std::size_t>(a.frame);
                     if (N.rec.size() <= fi) {

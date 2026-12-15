@@ -40,6 +40,12 @@ void set_replay_net_rules(bool on) noexcept { g_netrules = on; }
 void set_replay_cheat_lock(bool) {}
 }
 // ---- juego falso ----
+// 0.9.16: "otra version" que simula distinto entre estos cuadros de la repeticion (fotos de la memoria)
+static std::uint32_t g_variant_from = 0xFFFFFFFFu, g_variant_to = 0;
+static bool variant_now() {
+    const auto st = kofxi_replay_status();
+    return st.playing && st.frame >= g_variant_from && st.frame < g_variant_to;
+}
 dream::System S;
 std::uint64_t vblank = 1000;
 void set_scene(unsigned v) { S.memory.r[0x27CB64] = v & 0xFF; S.memory.r[0x27CB65] = v >> 8; }
@@ -53,7 +59,7 @@ int frame(std::uint16_t p1, std::uint16_t p2) {
     kofxi_replay_vblank_p1(vblank, p1);
     // "juego": la posicion de cada lado depende de los botones; un contador de cuadros
     unsigned x = rd(S.memory.r.data(), 0x100000, 4);
-    x = x * 31 + p1 * 7 + p2 * 13 + 1;
+    x = x * 31 + p1 * 7 + p2 * 13 + 1 + (variant_now() ? 5u : 0u);
     std::memcpy(&S.memory.r[0x100000], &x, 4);
     S.memory.r[0x200000 + (x % 4096)] ^= static_cast<unsigned char>(p1);
     return 0;
@@ -61,7 +67,7 @@ int frame(std::uint16_t p1, std::uint16_t p2) {
 // ---- pelea en red simulada: la entrada la fija la sesion por cuadro del juego ----
 int net_game_frame(std::uint16_t a, std::uint16_t b) {
     unsigned x = rd(S.memory.r.data(), 0x100000, 4);
-    x = x * 31 + a * 7 + b * 13 + 1;
+    x = x * 31 + a * 7 + b * 13 + 1 + (variant_now() ? 5u : 0u);
     std::memcpy(&S.memory.r[0x100000], &x, 4);
     return 0;
 }
@@ -91,6 +97,7 @@ int net_test(bool corrupt_start) {
             if (corrupt_start) st ^= 1;  // un rollback corrigio el inicio despues
             kofxi_replay_net_finish(i2, t2, st);
         }
+        if (f > 0) kofxi_replay_net_key(S, f, trace[f - 1]);
         net_game_frame(static_cast<std::uint16_t>(in), static_cast<std::uint16_t>(in >> 16));
         // GekkoNet: AdvanceEvent(f) y despues SaveEvent(f): el rastro f es el final del cuadro f.
         trace.push_back(kofxi_replay_ram_hash(S.memory.r.data(), f, static_cast<unsigned>(f % 16)));
@@ -113,7 +120,24 @@ int net_test(bool corrupt_start) {
         ++n;
     }
     std::printf("  reproducida: %d cuadros, desincronizada=%d, entradas de red al volver=%d\n", n, desync, g_kofxi_net_inputs_on);
-    return !desync && !g_kofxi_net_inputs_on && !corrupt_start ? 0 : 1;
+    if (desync || g_kofxi_net_inputs_on || corrupt_start) return 1;
+    // 0.9.16: otra simulacion entre los cuadros 100 y 150: se separa y la foto del cuadro 300 la corrige.
+    g_variant_from = 100; g_variant_to = 150;
+    kofxi_replay_play(list[0].path, err);
+    n = 0; bool sep = false, back = false; unsigned x_end = 0;
+    while (kofxi_replay_playing() && n < 3000) {
+        for (;;) { try { kofxi_replay_frame_point(S); break; } catch (Resume&) { continue; } }
+        if (!kofxi_replay_playing()) break;
+        const auto st = kofxi_replay_status();
+        if (st.desync) sep = true;
+        if (sep && !st.desync && st.frame > 300) back = true;
+        net_game_frame(g_kofxi_net_inputs[0], g_kofxi_net_inputs[1]);
+        x_end = rd(S.memory.r.data(), 0x100000, 4);
+        ++n;
+    }
+    g_variant_from = 0xFFFFFFFFu; g_variant_to = 0;
+    std::printf("  con otra simulacion: se separo=%d, la foto la corrigio=%d, mismo final=%d\n", sep, back, x_end == x_last);
+    return sep && back && x_end == x_last ? 0 : 1;
 }
 int main() {
     namespace fs = std::filesystem;
@@ -215,6 +239,27 @@ int main() {
     bool desync = false; n = 0;
     while (kofxi_replay_playing() && n < 2000) { frame(0x1234, 0x4321); ++n; if (kofxi_replay_status().desync) desync = true; }
     std::printf("alterada: desincronizacion detectada=%d (cuadro %u)\n", desync, kofxi_replay_status().desync_frame);
+    // 0.9.16: la misma pelea con otra simulacion entre los cuadros 100 y 150: se separa y la foto del cuadro
+    // 300 la devuelve a lo grabado (el final es el mismo de la grabacion).
+    int r_key = 0;
+    {
+        KofxiReplayFile kf; std::string ek;
+        kofxi_replay_read_file(list[0].path, kf, false, ek);
+        g_variant_from = 100; g_variant_to = 150;
+        kofxi_replay_play(list[0].path, err);
+        bool sep = false, back = false, end_same = false; n = 0;
+        while (kofxi_replay_playing() && n < 2000) {
+            frame(0x1234, 0x4321); ++n;
+            const auto st = kofxi_replay_status();
+            if (st.desync) sep = true;
+            if (sep && !st.desync && st.frame > 300) back = true;
+            if (st.playing && st.frame == st.frames) end_same = rd(S.memory.r.data(), 0x100000, 4) == x_end;
+        }
+        g_variant_from = 0xFFFFFFFFu; g_variant_to = 0;
+        std::printf("fotos: %zu en el archivo (cuadros%s%u), otra simulacion: se separo=%d, corregida=%d, mismo final=%d\n",
+                    kf.keys.size(), kf.keys.empty() ? " -" : " ", kf.keys.empty() ? 0u : kf.keys[0].k, sep, back, end_same);
+        r_key = kf.keys.size() == 1 && kf.keys[0].k == 300 && sep && back && end_same ? 0 : 1;
+    }
     // para la verificacion (9.9b): una buena y la alterada en otra carpeta
     std::filesystem::remove_all("verif");
     std::filesystem::create_directories("verif");
@@ -277,7 +322,8 @@ int main() {
     const int r4 = code == 1 && good_ok && bad_ok ? 0 : 1;
     // controles
     kofxi_replay_change_speed(1); kofxi_replay_change_speed(1); kofxi_replay_change_speed(1);
-    std::printf("resultado: sin red %s, en red %s, inicio corregido descartado %s, verificacion %s, take over %s\n",
-                r1 ? "FALLA" : "ok", r2 ? "FALLA" : "ok", r3 ? "FALLA" : "ok", r4 ? "FALLA" : "ok", r5 ? "FALLA" : "ok");
-    return r1 | r2 | r3 | r4 | r5;
+    std::printf("resultado: sin red %s, en red %s, inicio corregido descartado %s, verificacion %s, take over %s, fotos %s\n",
+                r1 ? "FALLA" : "ok", r2 ? "FALLA" : "ok", r3 ? "FALLA" : "ok", r4 ? "FALLA" : "ok", r5 ? "FALLA" : "ok",
+                r_key ? "FALLA" : "ok");
+    return r1 | r2 | r3 | r4 | r5 | r_key;
 }

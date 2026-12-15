@@ -80,6 +80,10 @@ void kofxi_replay_net_end(int frame);
 bool kofxi_replay_net_pending(int& from, int& to);
 // Entradas confirmadas (p1 | p2 << 16) y huellas desde `from` hasta `to`.
 // start_trace: rastro confirmado del cuadro anterior al inicio (= el estado guardado al empezar).
+// 0.9.16: en cada cuadro de la pelea en red que avanza por primera vez (no en un rollback): guarda una foto de la
+// memoria cada kofxi_replay_key_every cuadros. `trace_before` es el rastro del cuadro anterior en ese momento; al
+// cerrar la grabacion la foto se queda solo si coincide con el rastro confirmado (si no, un rollback la corrigio).
+void kofxi_replay_net_key(dream::System& sys, int frame, std::uint32_t trace_before);
 void kofxi_replay_net_finish(const std::vector<std::uint32_t>& inputs, const std::vector<std::uint32_t>& traces,
                              std::uint32_t start_trace = 0);
 // Fin de la sesion: la pelea en curso termina en `last_frame`.
@@ -192,6 +196,16 @@ struct KofxiReplayFile {
     std::uint64_t vbase = 0;
     std::int64_t f0 = 0;
     std::vector<std::uint32_t> inputs, hashes;
+    // 0.9.16 (formato 2): fotos de la memoria principal cada kofxi_replay_key_every cuadros, para que una version
+    // que simula distinto se corrija sola. `k` es el cuadro de la repeticion (el mismo indice que P.k al
+    // reproducir) y `packed` las paginas de 4 KB de la memoria que cambiaron desde el estado inicial (con su mapa),
+    // comprimidas.
+    struct Key {
+        std::uint32_t k = 0;
+        std::vector<std::uint8_t> packed;
+    };
+    std::vector<Key> keys;
 };
+constexpr std::uint32_t kofxi_replay_key_every = 300;  // 5 s
 bool kofxi_replay_write_file(const std::string& path, const KofxiReplayFile& f, std::string& error);
 bool kofxi_replay_read_file(const std::string& path, KofxiReplayFile& f, bool header_only, std::string& error);
