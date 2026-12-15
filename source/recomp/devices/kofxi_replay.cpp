@@ -323,6 +323,14 @@ struct LeaderMemo {
     int slot = -1;
     unsigned ids[3] = {0xFFu, 0xFFu, 0xFFu};
 } g_leader_memo[2];
+// 0.9.14: al empezar una pelea el juego todavia tiene la vida del partido anterior (visto en el estado con que
+// empiezan las repeticiones: 0xFFFF en los derrotados del ganador y en los tres del perdedor) y la pone en 0
+// unos cuadros despues. Un miembro cuenta como derrotado solo si se le vio vivo en esta pelea; sin esto el
+// panel TEAM mostraba al empezar a los derrotados del partido anterior en rojo oscuro.
+struct AliveMemo {
+    bool in_fight = false;
+    bool seen[2][3] = {};
+} g_alive_memo;
 }  // namespace
 
 KofxiFightView kofxi_fight_view(const unsigned char* ram) {
@@ -330,6 +338,10 @@ KofxiFightView kofxi_fight_view(const unsigned char* ram) {
     if (!ram) return v;
     const std::uint32_t sig = kofxi_match_signature(ram);
     v.in_fight = (sig & 0xFFFFu) == kSceneFight;
+    if (v.in_fight && !g_alive_memo.in_fight)
+        for (auto& side_seen : g_alive_memo.seen)
+            for (bool& s : side_seen) s = false;
+    g_alive_memo.in_fight = v.in_fight;
     // Fuera de la pelea (tambien la pausa de KO entre personajes) no se olvida: el juego ya puede haber
     // borrado la marca del equipo que perdio, y al volver a pelear se sigue mostrando el mismo lider.
     if (!v.in_fight) return v;
@@ -342,6 +354,10 @@ KofxiFightView kofxi_fight_view(const unsigned char* ram) {
         unsigned place[3];
         int on = -1;
         kofxi_team_state(ram, side, ko, place, on);
+        for (unsigned i = 0; i < 3; ++i) {
+            if (!ko[i]) g_alive_memo.seen[side][i] = true;
+            else if (!g_alive_memo.seen[side][i]) ko[i] = false;  // resto del partido anterior
+        }
         for (unsigned i = 0; i < 3; ++i) {  // i = miembro (orden de eleccion); place[i] = su lugar en la pelea
             const char* n = kofxi_char_name(ids[i]);
             if (n) v.team[side][place[i]] = n;
