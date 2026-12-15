@@ -352,7 +352,16 @@ int check(const std::map<std::string, Result>& m, const char* path) {
         if (name != "fsca" && name != "nan-bits") {
             // Los casos del primer tramo distinto, para compararlos con --dump en el sistema de referencia.
             for (const Block& b : blocks())
-                if (b.name == name) run_block(b, static_cast<int>(first), 32);  // --dump da el tramo entero
+                if (b.name == name) {
+                    // 0.9.14: el tramo entero (1024 casos), para encontrar en el registro los que cambian.
+                    std::printf("columnas de out: %s\n", b.name.rfind("single", 0) == 0
+                                    ? "fadd fsub fmul fdiv fsqrt fsrra fmac ftrc float fcmp fcnvsd"
+                                    : b.name.rfind("double", 0) == 0 ? "fadd fsub fmul fdiv fsqrt ftrc float fcnvds fcmp"
+                                    : b.name.rfind("tiny", 0) == 0 ? "fmul fdiv fmac d2f d2f(-)"
+                                    : b.name.rfind("vector", 0) == 0 ? "fr0..fr15 tras fipr, fipr, ftrv"
+                                                                     : "addc t subc t addv t subv t shad shld rotcl t div1 t sr dmuls mac.l");
+                    run_block(b, static_cast<int>(first));
+                }
         }
     }
     std::printf(bad ? "RESULTADO: %d bloque(s) distintos de la referencia\n" : "RESULTADO: todo igual a la referencia\n", bad);
