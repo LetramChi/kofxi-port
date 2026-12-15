@@ -220,7 +220,8 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
     if (page == kTrainingPage)
         // 9.13: como TRAINING del port PS2: herramientas para mirar el juego en cualquier modo sin red (arcade, versus,
         // repeticiones). El medidor y las cajas tambien al ver una repeticion.
-        return {kOvlMeterRow, kTrainMeterPosRow, kTrainHitboxRow, kTrainSpeedRow, kTrainPauseRow, kTrainStepRow};
+        return {kOvlMeterRow, kTrainMeterPosRow, kTrainHitboxRow, kTrainBoxSyncRow, kTrainSpeedRow, kTrainPauseRow,
+                kTrainStepRow};
     if (page == kPracticePage) {
         // PRACTICE (propio de este port): el muneco, la grabacion y las ayudas de pelea. Al ver una repeticion,
         // arriba TAKE OVER.
@@ -364,7 +365,9 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
             e.restart = true;
             break;
         }
-        case kFilterRow: val("PICTURE LOOK", settings_.sharp_plus ? "SHARP+" : settings_.smooth ? "SMOOTH" : "SHARP", "F2"); break;
+        case kFilterRow:
+            val("PICTURE LOOK", settings_.crt ? "CRT" : settings_.sharp_plus ? "SHARP+" : settings_.smooth ? "SMOOTH" : "SHARP", "F2");
+            break;
         case kTspFilterRow: val("TEXTURES", settings_.bilinear ? "BILINEAR" : "POINT"); break;
         // --- ON-SCREEN INFO ---
         case kOvlPlayersRow: {
@@ -386,6 +389,7 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
         // --- TRAINING ---
         case kOvlMeterRow: val("FRAME METER", onoff(settings_.frame_meter), "F6"); break;
         case kTrainHitboxRow: val("HITBOXES", onoff(settings_.hitboxes), "F7"); break;
+        case kTrainBoxSyncRow: val("BOXES WITH PICTURE", onoff(settings_.hitbox_sync)); break;
         case kTrainMeterPosRow: val("METER POSITION", settings_.meter_top ? "TOP" : "BOTTOM"); break;
         case kTrainSpeedRow: val("SPEED", std::to_string(settings_.speed) + "%"); break;
         case kTrainPauseRow: act("PAUSE", paused_ ? "PAUSED" : "", "F10"); break;
@@ -610,7 +614,7 @@ std::string SystemMenu::help_of(int id) const {
         case kOvlImageRow: return "KOFXI.PNG (OVERLAYS FOLDER), THE PORT'S BUILT-IN ART, OR ANY OTHER .PNG OF THE OVERLAYS FOLDER.";
         case kOvlLabelsRow: return "P1 AND P2 AT THE TOP OF THE OVERLAY, IN THE PLAYERS' COLOURS.";
         case kScaleRow: return "THE RESOLUTION THE GAME IS DRAWN AT. USED THE NEXT TIME THE GAME STARTS.";
-        case kFilterRow: return "SHARP: PIXELS AS PIXELS. SMOOTH: SOFT. SHARP+: WHOLE PIXELS, ONLY THE REST SMOOTHED.";
+        case kFilterRow: return "SHARP: PIXELS AS PIXELS. SHARP+: WHOLE PIXELS. SMOOTH: SOFT. CRT: A TUBE SCREEN'S LINES.";
         case kTspFilterRow: return "HOW THE GAME'S TEXTURES ARE FILTERED.";
         case kOvlPlayersRow: return "PLAYER NAMES, AND THE SCORE, ON THE SIDES.";
         case kOvlP2NameRow: return "PLAYER 2'S NAME WITHOUT NETPLAY. TYPE IT, OR ENTER FOR THE CONTROLLER.";
@@ -622,7 +626,8 @@ std::string SystemMenu::help_of(int id) const {
         case kOvlWatchersRow: return "HOW MANY ARE WATCHING YOUR MATCH.";
         case kOvlReplayInfoRow: return "THE REPLAY / LIVE LINE WITH NAMES, TIME AND HELP.";
         case kOvlMeterRow: return "ONE CELL PER FRAME FOR EACH PLAYER: STARTUP, ACTIVE, RECOVERY, AND THE ADVANTAGE. OFFLINE AND REPLAYS.";
-        case kTrainHitboxRow: return "THE FIGHTERS' COLLISION BOXES OVER THE GAME. OFFLINE AND REPLAYS.";
+        case kTrainHitboxRow: return "THE COLLISION BOXES OF THE FIGHTERS AND THEIR PROJECTILES. OFFLINE AND REPLAYS.";
+        case kTrainBoxSyncRow: return "ON: THE BOXES MATCH THE PICTURE. OFF: AS THE GAME HAS THEM, ONE FRAME AHEAD.";
         case kTakeSideRow: case kTakeOtherRow: return "TAKE CONTROL OF THE REPLAY HERE (ENTER). TRAINING POINT (L3 / F8) TOO.";
         case kTakeRetryRow: return "BACK TO THE TAKE OVER POINT.";
         case kTakeResumeRow: return "THE REPLAY GOES ON FROM WHERE YOU TOOK IT.";
@@ -913,6 +918,7 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
         case kOvlInputsRow: settings_.input_history = !settings_.input_history; dirty_ = true; return Action::Changed;
         case kOvlMeterRow: settings_.frame_meter = !settings_.frame_meter; dirty_ = true; return Action::Changed;
         case kTrainHitboxRow: settings_.hitboxes = !settings_.hitboxes; dirty_ = true; return Action::Changed;
+        case kTrainBoxSyncRow: settings_.hitbox_sync = !settings_.hitbox_sync; dirty_ = true; return Action::Changed;
         case kTrainMeterPosRow: settings_.meter_top = !settings_.meter_top; dirty_ = true; return Action::Changed;
         case kTrainSpeedRow: {
             static const unsigned kSpeeds[] = {100, 75, 50, 25};
@@ -982,11 +988,12 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
                 std::clamp(static_cast<int>(settings_.scale) + step, 1, 3));
             break;
         case kFilterRow: {
-            // SHARP -> SHARP+ -> SMOOTH (fase 10.3); hacia la izquierda, al reves.
-            int f = settings_.sharp_plus ? 1 : settings_.smooth ? 2 : 0;
-            f = (f + (step < 0 ? 2 : 1)) % 3;
+            // SHARP -> SHARP+ -> SMOOTH (fase 10.3) -> CRT (0.9.15); hacia la izquierda, al reves.
+            int f = settings_.crt ? 3 : settings_.sharp_plus ? 1 : settings_.smooth ? 2 : 0;
+            f = (f + (step < 0 ? 3 : 1)) % 4;
             settings_.sharp_plus = f == 1;
             settings_.smooth = f == 2;
+            settings_.crt = f == 3;
             break;
         }
         case kTspFilterRow:
@@ -1160,7 +1167,7 @@ SystemMenu::Action SystemMenu::activate() {
     }
     if (id == kOvlPlayersRow || id == kOvlStatsRow || id == kOvlFullRow || id == kOvlComboRow ||
         id == kOvlWatchersRow || id == kOvlReplayInfoRow || id == kOvlInputsRow || id == kOvlTeamsRow ||
-        id == kOvlMeterRow || id == kTrainHitboxRow || id == kTrainMeterPosRow || id == kTrainSpeedRow ||
+        id == kOvlMeterRow || id == kTrainHitboxRow || id == kTrainBoxSyncRow || id == kTrainMeterPosRow || id == kTrainSpeedRow ||
         id == kTrainDummyRow || id == kTrainGuardRow ||
         id == kTrainGuardTypeRow || id == kTrainStanceRow || id == kTrainSwapRow || id == kTrainReversalRow ||
         id == kRecSlotRow || id == kRecPlaybackRow || id == kRecHotkeyRow || id == kRecTypeRow ||

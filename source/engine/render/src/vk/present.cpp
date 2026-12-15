@@ -417,7 +417,7 @@ bool Presenter::draw(VkCommandBuffer cmd, VkExtent2D target) {
     const float image_aspect = static_cast<float>(width_) / static_cast<float>(height_);
     const float target_aspect =
         static_cast<float>(target.width) / static_cast<float>(target.height);
-    PushConstants push{{1.0f, 1.0f}, {0.0f, 0.0f}, {0.0f, 0.0f}, {1.0f, 1.0f}, {sharp_plus ? 1.0f : 0.0f, 0.0f}};
+    PushConstants push{{1.0f, 1.0f}, {0.0f, 0.0f}, {0.0f, 0.0f}, {1.0f, 1.0f}, {crt ? 3.0f : sharp_plus ? 1.0f : 0.0f, 0.0f}};
     if (target_aspect > image_aspect)
         push.scale[0] = image_aspect / target_aspect;
     else

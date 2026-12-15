@@ -48,6 +48,26 @@ bool pointer(std::uint32_t p, std::uint32_t size) { return p >= 0x8C000000u && p
 
 bool offensive_category(unsigned c) { return c == 8 || c == 9 || c == 10 || (c >= 15 && c <= 18); }
 
+// 0.9.15: proyectiles. El creador de proyectiles (0x8C0B13FC, docs/research/runtime/f4-projectile-allocation-body-
+// 2026-10-10.md) anota cada uno en 8 plazas por lado: equipo + 0x100 + plaza * 4 (0x8C27CC54 + lado * 0x1F8) guarda la
+// tarea de control y su +16 el objeto, de 0x60C bytes y con la misma disposicion que un personaje (cajas en +0x314,
+// vivas en +0x39E, posicion en +0/+2, orientacion en +0x8C). Una plaza libre queda en 0.
+constexpr std::uint32_t kProjectileSlots = 0x100u;
+std::uint32_t projectile_object(const unsigned char* ram, unsigned side, unsigned slot) {
+    const std::uint32_t ctl = r32(ram, kTeam + side * kStride + kProjectileSlots + slot * 4u);
+    if (!pointer(ctl, 0x20)) return 0;
+    const std::uint32_t obj = r32(ram, (ctl & kRamMask) + 16u);
+    return pointer(obj, 0x60C) ? obj : 0;
+}
+// Si una caja viva del objeto puede golpear.
+bool object_attacks(const unsigned char* ram, std::uint32_t off) {
+    const unsigned live = r8(ram, off + 0x39E) & 0x3Fu;
+    for (unsigned b = 0; b < 6; ++b)
+        if (((live >> b) & 1u) && b != 4 && offensive_category(r8(ram, kBoxCategory + r8(ram, off + 0x314 + b * 10 + 4))))
+            return true;
+    return false;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------- lectura y clasificacion
@@ -88,6 +108,12 @@ FdActor kofxi_fd_read_actor(const unsigned char* ram, unsigned side) {
             a.box_cat[b] = r8(ram, kBoxCategory + a.box_id[b]);
             if (((a.mask >> b) & 1u) && offensive_category(a.box_cat[b])) a.attack_box = true;
         }
+        // 0.9.15 (como el port PS2): un proyectil suyo con caja de ataque viva cuenta como su ataque (antes el
+        // medidor mostraba el golpe sin caja de ataque en cada proyectil).
+        if (!a.attack_box)
+            for (unsigned slot = 0; slot < 8 && !a.attack_box; ++slot)
+                if (const std::uint32_t obj = projectile_object(ram, side, slot); obj && object_attacks(ram, obj & kRamMask))
+                    a.attack_box = a.projectile = true;
         if (point < 3) {
             const unsigned hp = r16(ram, kTeam + side * kStride + 0x150 + point * 0x20 + 4);
             a.health = hp <= 127u ? hp : 0u;
@@ -100,6 +126,8 @@ FdActor kofxi_fd_read_actor(const unsigned char* ram, unsigned side) {
 // Rangos corregidos con la sesion del 5-dic-2026 (6 personajes contra la CPU): 27/28 son la rodada (sin
 // caja de ataque, 28 cuadros), 39..53 llevan cajas de guardia (categoria 6), 256/263 aparecen en los dos
 // lados al empezar la ronda y 293..295 no son golpes.
+bool kofxi_fd_is_round_pose(unsigned action) { return action == 256 || action == 263 || action == 270; }
+
 bool kofxi_fd_is_attack_action(unsigned action) {
     return action >= 88 && action <= 292 && action != 256 && action != 263 && action != 270;
 }
@@ -107,11 +135,14 @@ bool kofxi_fd_is_attack_action(unsigned action) {
 FdPhase kofxi_fd_classify(const FdActor& a, bool had_active) {
     if (!a.valid) return FdPhase::None;
     const unsigned act = a.action;
+    // 0.9.15 (como el port PS2): presentacion y victoria del round sin fase; el medidor no arranca con ellas.
+    if (kofxi_fd_is_round_pose(act)) return FdPhase::None;
     if (kofxi_fd_is_attack_action(act)) {
         if (a.attack_box) return FdPhase::Active;
         return had_active ? FdPhase::Recovery : FdPhase::Startup;
     }
-    if (a.attack_box) return FdPhase::Active;  // una accion fuera de la lista con caja de ataque
+    // Un proyectil que vuela mientras su dueno ya se mueve libre no es del dueno.
+    if (a.attack_box && !a.projectile) return FdPhase::Active;  // una accion fuera de la lista con caja de ataque
     if (act <= 7) return FdPhase::Free;
     if (act >= 8 && act <= 38) return FdPhase::Move;
     if (act >= 39 && act <= 53) return FdPhase::Guard;
@@ -200,6 +231,46 @@ FdBoxView kofxi_fd_boxes(const FdActor a[2], int cam_x, int cam_y) {
         }
     }
     return v;
+}
+
+void kofxi_fd_object_boxes(const unsigned char* ram, int cam_x, int cam_y, FdBoxView& v) {
+    if (!ram) return;
+    for (unsigned side = 0; side < 2; ++side)
+        for (unsigned slot = 0; slot < 8; ++slot) {
+            const std::uint32_t obj = projectile_object(ram, side, slot);
+            if (!obj) continue;
+            const std::uint32_t off = obj & kRamMask;
+            const unsigned live = r8(ram, off + 0x39E) & 0x3Fu;
+            if (!live) continue;
+            const unsigned flags = r8(ram, off + 0x8C);
+            const int fx = (flags & 2u) ? 1 : -1, fy = (flags & 1u) ? 1 : -1;  // como un personaje: 2 mira a la derecha
+            const int ox = static_cast<std::int16_t>(r16(ram, off)) - cam_x;
+            const int oy = static_cast<std::int16_t>(r16(ram, off + 2)) - cam_y;
+            bool drew = false;
+            for (unsigned b = 0; b < 6 && v.more < kFdMoreBoxes; ++b) {
+                if (!((live >> b) & 1u)) continue;
+                const std::uint32_t bo = off + 0x314 + b * 10;
+                const unsigned w = r8(ram, bo + 7), h = r8(ram, bo + 8);
+                if (w == 0 && h == 0) continue;
+                const unsigned c = r8(ram, kBoxCategory + r8(ram, bo + 4));
+                const FdBoxKind kind = b == 4 ? FdBoxKind::Throw
+                                       : offensive_category(c) ? FdBoxKind::Attack
+                                       : c == 6 ? FdBoxKind::Guard : FdBoxKind::Hurt;
+                const int cx = ox + static_cast<std::int16_t>(r16(ram, bo)) * 2 * fx;
+                const int cy = oy + static_cast<std::int16_t>(r16(ram, bo + 2)) * 2 * fy;
+                FdBox& out = v.more_box[v.more++];
+                out.x0 = static_cast<short>(cx - static_cast<int>(w) * 2);
+                out.x1 = static_cast<short>(cx + static_cast<int>(w) * 2);
+                out.y0 = static_cast<short>(cy - static_cast<int>(h) * 2);
+                out.y1 = static_cast<short>(cy + static_cast<int>(h) * 2);
+                out.kind = kind;
+                drew = true;
+            }
+            if (drew && v.more_pivots < kFdMorePivots) {
+                v.more_px[v.more_pivots] = static_cast<short>(ox);
+                v.more_py[v.more_pivots++] = static_cast<short>(oy);
+            }
+        }
 }
 
 // ---------------------------------------------------------------- medidor en pantalla
@@ -474,6 +545,8 @@ namespace {
 std::mutex g_meter_m;
 bool g_meter_on = false;
 bool g_hitbox_on = false;
+bool g_hitbox_sync = true;   // 0.9.15: las cajas del cuadro anterior (el que se ve)
+FdBoxView g_hitbox_before;   // las leidas en el cuadro anterior
 FdBoxView g_hitbox_view;
 FdMeter g_meter;
 FdMeterView g_meter_view;  // copia publicada para el dibujo
@@ -490,9 +563,14 @@ bool kofxi_framedata_active() {
     return L.enabled || g_meter_on || g_hitbox_on;
 }
 
+void kofxi_hitbox_sync(bool on) {
+    std::lock_guard<std::mutex> lk(g_meter_m);
+    g_hitbox_sync = on;
+}
+
 void kofxi_hitbox_enable(bool on) {
     std::lock_guard<std::mutex> lk(g_meter_m);
-    if (g_hitbox_on && !on) g_hitbox_view = FdBoxView{};
+    if (g_hitbox_on && !on) g_hitbox_view = g_hitbox_before = FdBoxView{};
     g_hitbox_on = on;
 }
 
@@ -534,6 +612,7 @@ void kofxi_framedata_frame(const unsigned char* ram, std::uint64_t frame, const 
         g_meter.out_of_fight();
         g_meter_view.visible = false;
         g_hitbox_view.visible = false;
+        g_hitbox_before = FdBoxView{};
         return;
     }
     if (L.enabled && !L.csv && !L.sum) open_files();
@@ -566,11 +645,24 @@ void kofxi_framedata_frame(const unsigned char* ram, std::uint64_t frame, const 
     if (hitbox_on) {
         const int cam_x = static_cast<std::int16_t>(r16(ram, kFdCamera));
         const int cam_y = static_cast<std::int16_t>(r16(ram, kFdCamera + 2));
-        const FdBoxView bv = kofxi_fd_boxes(a, cam_x, cam_y);
+        FdBoxView bv = kofxi_fd_boxes(a, cam_x, cam_y);
+        kofxi_fd_object_boxes(ram, cam_x, cam_y, bv);
         std::lock_guard<std::mutex> lk(g_meter_m);
-        g_hitbox_view = bv;
+        // 0.9.15 (como el port PS2): lo leido al final de un cuadro es el estado del cuadro siguiente; con
+        // BOXES WITH PICTURE se muestran las del cuadro anterior, que coinciden con lo que se ve.
+        g_hitbox_view = g_hitbox_sync ? g_hitbox_before : bv;
+        g_hitbox_before = bv;
     }
-    if (meter_on) {
+    // 0.9.15 (como el port PS2): con la presentacion o la victoria del round el medidor empieza de nuevo, asi lo
+    // que dejo el round anterior (un KO, la pose del ganador) no queda en pantalla al empezar el siguiente.
+    const bool pose = (a[0].valid && kofxi_fd_is_round_pose(a[0].action)) ||
+                      (a[1].valid && kofxi_fd_is_round_pose(a[1].action));
+    if (meter_on && pose) {
+        L.tracker.reset();
+        std::lock_guard<std::mutex> lk(g_meter_m);
+        g_meter = FdMeter{};
+        g_meter_view = g_meter.view();
+    } else if (meter_on) {
         const bool fz[2] = {L.tracker.frozen_now(0), L.tracker.frozen_now(1)};
         std::lock_guard<std::mutex> lk(g_meter_m);
         g_meter.step(ph, fz, closed);

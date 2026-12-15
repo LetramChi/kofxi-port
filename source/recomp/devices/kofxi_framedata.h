@@ -39,6 +39,7 @@ struct FdActor {
     unsigned box_id[7] = {};
     unsigned box_cat[7] = {};  // categoria del motor (tabla 0x8C12C114)
     bool attack_box = false;   // alguna caja viva puede golpear
+    bool projectile = false;   // 0.9.15: ... y es de un proyectil suyo, no del personaje
     bool cpu = false;          // lo maneja la CPU (descriptor +0xDC bit 0x200)
     unsigned health = 0;
 };
@@ -137,15 +138,27 @@ struct FdBox {
     short x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     FdBoxKind kind = FdBoxKind::Hurt;
 };
+// 0.9.15 (como el port PS2): ademas de los dos personajes, los proyectiles y ayudantes de cada lado (`more`),
+// cada uno con su cruz en el origen.
+constexpr unsigned kFdMoreBoxes = 96, kFdMorePivots = 16;
 struct FdBoxView {
     bool visible = false;
     unsigned count[2] = {0, 0};
     FdBox box[2][7];
     bool pivot[2] = {false, false};
     short pivot_x[2] = {0, 0}, pivot_y[2] = {0, 0};
+    unsigned more = 0, more_pivots = 0;
+    FdBox more_box[kFdMoreBoxes];
+    short more_px[kFdMorePivots] = {}, more_py[kFdMorePivots] = {};
 };
 constexpr std::uint32_t kFdCamera = 0x27CAA8u;  // s16 x, s16 y (desde 0x8C000000)
 FdBoxView kofxi_fd_boxes(const FdActor a[2], int cam_x, int cam_y);
+// Agrega a `v` las cajas de los proyectiles de los dos lados (registro de 8 plazas por lado en equipo + 0x100).
+void kofxi_fd_object_boxes(const unsigned char* ram, int cam_x, int cam_y, FdBoxView& v);
+// Las acciones de presentacion y victoria del round (256, 263, 270; tambien al reponer PRACTICE).
+bool kofxi_fd_is_round_pose(unsigned action);
+// TRAINING > BOXES WITH PICTURE: las cajas del cuadro anterior, que es el que se ve (por defecto encendido).
+void kofxi_hitbox_sync(bool on);
 void kofxi_hitbox_enable(bool on);
 FdBoxView kofxi_hitbox_view();  // copia para dibujar (cualquier hilo)
 

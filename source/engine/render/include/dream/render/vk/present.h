@@ -60,6 +60,8 @@ public:
     // SHARP+ (KOF XI, fase 10.3): whole-number magnification with only the remainder smoothed. Needs
     // the linear sampler, so set_smooth(true) goes with it.
     bool sharp_plus = false;
+    // CRT (KOF XI 0.9.15): scanlines and an aperture-grille mask, as in the KOF XI PS2 port. Linear sampler too.
+    bool crt = false;
     // Capa de texto nitido (KOF XI, fase 10.3). Select before create(): the image is premultiplied
     // RGBA blended over the frame, drawn pixel for pixel with draw_layer().
     bool layer = false;

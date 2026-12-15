@@ -583,6 +583,7 @@ dream::render::SystemSettings load_settings(const std::string& path) {
         {
             s.smooth = value == "smooth";
             s.sharp_plus = value == "sharp+";
+            s.crt = value == "crt";
         }
         else if (key == "textures")
             s.bilinear = value != "point";
@@ -699,6 +700,8 @@ dream::render::SystemSettings load_settings(const std::string& path) {
             s.meter_top = value == "top";
         } else if (key == "hitboxes") {
             s.hitboxes = value == "on";
+        } else if (key == "hitbox_sync") {
+            s.hitbox_sync = value != "off";
         } else if (key == "dummy" || key == "dummy_guard" || key == "dummy_guard_type" || key == "dummy_stance") {
             const unsigned v = static_cast<unsigned>(std::strtoul(value.c_str(), nullptr, 10));
             if (key == "dummy") s.dummy_side = std::min(v, 3u);
@@ -751,7 +754,7 @@ dream::render::SystemSettings load_settings(const std::string& path) {
 bool save_settings(const std::string& path, const dream::render::SystemSettings& s) {
     std::ostringstream out;
     out << "scale=" << s.scale << '\n';
-    out << "filter=" << (s.sharp_plus ? "sharp+" : s.smooth ? "smooth" : "sharp") << '\n';
+    out << "filter=" << (s.crt ? "crt" : s.sharp_plus ? "sharp+" : s.smooth ? "smooth" : "sharp") << '\n';
     out << "textures=" << (s.bilinear ? "bilinear" : "point") << '\n';
     out << "present=" << (s.present == 1 ? "immediate" : s.present == 2 ? "mailbox" : "vsync")
         << '\n';
@@ -805,6 +808,7 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
     out << "frame_meter=" << (s.frame_meter ? "on" : "off") << '\n';
     out << "meter_position=" << (s.meter_top ? "top" : "bottom") << '\n';
     out << "hitboxes=" << (s.hitboxes ? "on" : "off") << '\n';
+    out << "hitbox_sync=" << (s.hitbox_sync ? "on" : "off") << '\n';
     out << "dummy=" << s.dummy_side << '\n';
     out << "dummy_guard=" << s.dummy_guard << '\n';
     out << "dummy_guard_type=" << s.dummy_guard_type << '\n';
@@ -1204,7 +1208,8 @@ struct Live {
             return false;
         }
         presenter.sharp_plus = settings.sharp_plus;
-        presenter.set_smooth(settings.smooth || settings.sharp_plus);
+        presenter.crt = settings.crt;
+        presenter.set_smooth(settings.smooth || settings.sharp_plus || settings.crt);
         ui_layer.layer = true;
         ui_ok = ui_layer.create(window.context(), window.render_pass());
         if (!ui_ok)
@@ -1610,6 +1615,7 @@ struct Live {
             kofxi_framemeter_enable(settings.frame_meter && !net_hud);
             const FdMeterView meter_view = kofxi_framemeter_view();
             const bool meter_vis = ui_ok && settings.frame_meter && !net_hud && meter_view.visible && meter_view.count > 0;
+            kofxi_hitbox_sync(settings.hitbox_sync);
             kofxi_hitbox_enable(settings.hitboxes && !net_hud);
             const FdBoxView box_view = kofxi_hitbox_view();
             const bool boxes_vis = ui_ok && settings.hitboxes && !net_hud && box_view.visible;
@@ -2484,7 +2490,8 @@ struct Live {
         kofxi_runahead_set(settings.run_ahead);
         kofxi_replay_set_record(settings.save_replays);
         presenter.sharp_plus = settings.sharp_plus;
-        presenter.set_smooth(settings.smooth || settings.sharp_plus);
+        presenter.crt = settings.crt;
+        presenter.set_smooth(settings.smooth || settings.sharp_plus || settings.crt);
 #ifdef KOFXI_WINDOWS_UI
         if (display.overlay_enabled != settings.overlay) {
             display.overlay_enabled = settings.overlay;
@@ -3183,26 +3190,50 @@ struct Live {
     // Dano del combo bajo el HIT COMBO del que ataca (fase 10.3): "18 DMG" en blanco sobre un recuadro
     // oscuro, que se lee igual sobre escenarios claros. Unidades del juego (112 = un personaje), como
     // en Mad Gear. Centrado bajo el letrero HIT COMBO (medido en 640x480: P1 65, P2 575).
+    // 0.9.15: a la derecha, en otra caja y en amarillo, el stun que hizo el combo ("32DMG" "45STUN", el numero pegado a
+    // la palabra), con la letra a dos tercios del tamano anterior para que las dos cajas quepan en los dos lados;
+    // dentro de la imagen si se acercan al borde.
     void draw_combo(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
-        const int s = static_cast<int>(std::max(1u, h / 240u));
+        const int s = static_cast<int>(std::max(1u, h / 360u));
+        const auto us = static_cast<unsigned>(s);
+        const int pad = 2 * s, join = 2 * s, between = 6 * s;  // borde de la caja, numero-palabra, entre cajas
+        auto width = [&](const char* num, const char* word) {
+            return static_cast<int>(dream::render::text_width(num, us) + dream::render::text_width(word, us)) - 2 * s + join;
+        };
+        auto box = [&](int x, int y, const char* num, const char* word, std::uint32_t ink) {
+            const int bw = width(num, word);
+            dream::render::fill_rect(px, w, w, h, x - pad, y - pad, bw + 2 * pad,
+                                     static_cast<int>(dream::render::text_height(us)) + 3 * s, 0xB0000000u);
+            dream::render::draw_text(px, w, w, h, x, y, num, dream::render::TextStyle{ink, 0, us});
+            const int nx = x + static_cast<int>(dream::render::text_width(num, us)) - s + join;
+            dream::render::draw_text(px, w, w, h, nx, y, word, dream::render::TextStyle{ink, 0, us});
+        };
         for (unsigned side = 0; side < 2; ++side) {
             const int dmg = kofxi_combo_damage(side);
             if (dmg < 0) continue;
-            char t[16];
-            std::snprintf(t, sizeof t, "%d DMG", dmg);
-            const int tw = static_cast<int>(dream::render::text_width(t, static_cast<unsigned>(s))) - s;
+            const int stun = kofxi_combo_stun(side);
+            char a[12], b[12];
+            std::snprintf(a, sizeof a, "%d", dmg);
+            std::snprintf(b, sizeof b, "%d", std::max(stun, 0));
+            const int wa = width(a, "DMG");
+            const int tw = stun >= 0 ? wa + between + width(b, "STUN") : wa;
             const int cx = static_cast<int>((side == 0 ? 65u : 575u) * w / 640u);  // centro de HIT COMBO
-            const int x = cx - tw / 2, y = static_cast<int>(244u * h / 480u);
-            dream::render::fill_rect(px, w, w, h, x - 2 * s, y - 2 * s, tw + 4 * s,
-                                     static_cast<int>(dream::render::text_height(static_cast<unsigned>(s))) + 3 * s,
-                                     0xB0000000u);
-            dream::render::draw_text(px, w, w, h, x, y, t, dream::render::TextStyle{0xFFFFFFFFu, 0, static_cast<unsigned>(s)});
+            const int margin = 3 * s;
+            const int x = std::clamp(cx - tw / 2, margin, std::max(margin, static_cast<int>(w) - tw - margin));
+            const int y = static_cast<int>(244u * h / 480u);
+            box(x, y, a, "DMG", 0xFFFFFFFFu);
+            if (stun >= 0) box(x + wa + between, y, b, "STUN", 0xFF40D6FFu);
         }
     }
 
     // Visor de cajas (TRAINING > HITBOXES): las cajas vienen en coordenadas del juego (640x480) desde
-    // kofxi_hitbox_view; aqui se escalan al cuadro. Relleno suave y borde: ataque rojo, cuerpo azul, guardia
-    // por cercania gris, agarre magenta y empuje amarillo (solo borde); una cruz en el origen de cada uno.
+    // kofxi_hitbox_view; aqui se escalan al cuadro. Borde nitido y relleno suave. 0.9.15: los colores del visor de
+    // odabugs, los que usan HIT BOX de International y Mad Gear y conoce la comunidad de KOF XI (igual que el port
+    // PS2): ataque rojo, cuerpo azul, guardia por cercania amarillo oscuro, agarre magenta y empuje verde (solo
+    // borde). Los proyectiles y ayudantes tambien, y una cruz en el origen de cada uno.
+    static constexpr std::uint32_t box_rgba(unsigned r, unsigned g, unsigned b, unsigned a = 0xFF) {
+        return (a << 24) | (b << 16) | (g << 8) | r;
+    }
     void draw_hitboxes(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const FdBoxView& v) {
         using dream::render::fill_rect;
         const int t = static_cast<int>(std::max(1u, h / 480u));
@@ -3217,28 +3248,33 @@ struct Live {
             fill_rect(px, w, w, h, ax, ay, t, by - ay, edge);
             fill_rect(px, w, w, h, bx - t, ay, t, by - ay, edge);
         };
+        auto draw = [&](const FdBox& b) {
+            switch (b.kind) {
+                case FdBoxKind::Push: frame(b.x0, b.y0, b.x1, b.y1, box_rgba(0x00, 0xC8, 0x00), 0); break;
+                case FdBoxKind::Hurt: frame(b.x0, b.y0, b.x1, b.y1, box_rgba(0x44, 0x88, 0xFF), box_rgba(0x44, 0x88, 0xFF, 0x40)); break;
+                case FdBoxKind::Guard: frame(b.x0, b.y0, b.x1, b.y1, box_rgba(0xCC, 0xAA, 0x00), box_rgba(0xCC, 0xAA, 0x00, 0x28)); break;
+                case FdBoxKind::Throw: frame(b.x0, b.y0, b.x1, b.y1, box_rgba(0xFF, 0x00, 0xFF), box_rgba(0xFF, 0x00, 0xFF, 0x48)); break;
+                case FdBoxKind::Attack: frame(b.x0, b.y0, b.x1, b.y1, box_rgba(0xFF, 0x44, 0x44), box_rgba(0xFF, 0x44, 0x44, 0x50)); break;
+            }
+        };
         // Primero empuje y cuerpo, encima guardia, agarre y ataque (lo importante queda arriba).
         static const FdBoxKind order[5] = {FdBoxKind::Push, FdBoxKind::Hurt, FdBoxKind::Guard, FdBoxKind::Throw,
                                            FdBoxKind::Attack};
-        for (FdBoxKind k : order)
+        for (FdBoxKind k : order) {
             for (unsigned side = 0; side < 2; ++side)
-                for (unsigned i = 0; i < v.count[side]; ++i) {
-                    const FdBox& b = v.box[side][i];
-                    if (b.kind != k) continue;
-                    switch (k) {
-                        case FdBoxKind::Push: frame(b.x0, b.y0, b.x1, b.y1, 0xC020D8F0u, 0); break;
-                        case FdBoxKind::Hurt: frame(b.x0, b.y0, b.x1, b.y1, 0xFFFF9A3Cu, 0x40FF9A3Cu); break;
-                        case FdBoxKind::Guard: frame(b.x0, b.y0, b.x1, b.y1, 0xD0B4B4B4u, 0x28B4B4B4u); break;
-                        case FdBoxKind::Throw: frame(b.x0, b.y0, b.x1, b.y1, 0xFFF040E0u, 0x48F040E0u); break;
-                        case FdBoxKind::Attack: frame(b.x0, b.y0, b.x1, b.y1, 0xFF3C3CF0u, 0x583C3CF0u); break;
-                    }
-                }
-        for (unsigned side = 0; side < 2; ++side) {
-            if (!v.pivot[side]) continue;
-            const int cx = X(v.pivot_x[side]), cy = Y(v.pivot_y[side]), r = 5 * t;
+                for (unsigned i = 0; i < v.count[side]; ++i)
+                    if (v.box[side][i].kind == k) draw(v.box[side][i]);
+            for (unsigned i = 0; i < v.more && i < kFdMoreBoxes; ++i)
+                if (v.more_box[i].kind == k) draw(v.more_box[i]);
+        }
+        auto cross = [&](short gx, short gy) {
+            const int cx = X(gx), cy = Y(gy), r = 5 * t;
             fill_rect(px, w, w, h, cx - r, cy - t / 2, 2 * r + 1, t, 0xFFFFFFFFu);
             fill_rect(px, w, w, h, cx - t / 2, cy - r, t, 2 * r + 1, 0xFFFFFFFFu);
-        }
+        };
+        for (unsigned side = 0; side < 2; ++side)
+            if (v.pivot[side]) cross(v.pivot_x[side], v.pivot_y[side]);
+        for (unsigned i = 0; i < v.more_pivots && i < kFdMorePivots; ++i) cross(v.more_px[i], v.more_py[i]);
     }
 
     // Medidor de cuadros (paso 3, despues de la 9.11): dos filas de casillas abajo del juego, una por
@@ -3432,13 +3468,16 @@ struct Live {
         KofxiNetStatus ns;
         const bool online = kofxi_net_status(ns);
         if (window.pressed(Control::PictureLook)) {
-            const int f = ((settings.sharp_plus ? 1 : settings.smooth ? 2 : 0) + 1) % 3;
+            // 0.9.15: SHARP -> SHARP+ -> SMOOTH -> CRT
+            const int f = ((settings.crt ? 3 : settings.sharp_plus ? 1 : settings.smooth ? 2 : 0) + 1) % 4;
             settings.sharp_plus = f == 1;
             settings.smooth = f == 2;
+            settings.crt = f == 3;
             presenter.sharp_plus = settings.sharp_plus;
-            presenter.set_smooth(settings.smooth || settings.sharp_plus);
+            presenter.crt = settings.crt;
+            presenter.set_smooth(settings.smooth || settings.sharp_plus || settings.crt);
             settings_dirty = true;
-            show_note(std::string("PICTURE LOOK: ") + (f == 1 ? "SHARP+" : f == 2 ? "SMOOTH" : "SHARP"));
+            show_note(std::string("PICTURE LOOK: ") + (f == 1 ? "SHARP+" : f == 2 ? "SMOOTH" : f == 3 ? "CRT" : "SHARP"));
         }
         if (window.pressed(Control::History)) {
             settings.input_history = !settings.input_history;

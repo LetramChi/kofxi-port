@@ -118,6 +118,7 @@ struct SystemSettings {
     unsigned scale = 1;     // 1..3, applied on the next launch
     bool smooth = false;    // magnify with bilinear rather than showing pixels as pixels
     bool sharp_plus = false;  // SHARP+: whole-number scale, only the remainder smoothed (fase 10.3)
+    bool crt = false;         // CRT (0.9.15): scanlines and a light mask, as in the KOF XI PS2 port
     // Guest texture filtering. true keeps the TSP FilterMode the game asks for; false forces
     // nearest-neighbour in the host sampler (the Dreamcast port's bilinear-off look) without
     // touching guest code or state.
@@ -193,6 +194,9 @@ struct SystemSettings {
     // Visor de cajas (TRAINING > HITBOXES): ataque, cuerpo, guardia, agarre y empuje sobre el juego. Solo sin
     // red y al ver una repeticion.
     bool hitboxes = false;
+    // 0.9.15 (como el port PS2): TRAINING > BOXES WITH PICTURE. Encendido, las cajas van un cuadro atras, el que se
+    // ve; apagado, como las deja el juego al final del cuadro (un cuadro adelante de la imagen). Se guarda.
+    bool hitbox_sync = true;
     // 9.13 (como el port PS2): TRAINING > METER POSITION, abajo (sobre las barras de poder) o arriba (bajo las
     // de vida). Se guarda.
     bool meter_top = false;
@@ -479,7 +483,8 @@ private:
         kTrainSpeedRow,     // TRAINING > SPEED
         kTrainPauseRow,     // TRAINING > PAUSE (F10)
         kTrainStepRow,      // TRAINING > ONE FRAME ON (F12)
-        kPracticeRow        // PRACTICE en el inicio
+        kPracticeRow,       // PRACTICE en el inicio
+        kTrainBoxSyncRow    // 0.9.15: TRAINING > BOXES WITH PICTURE
     };
     std::vector<ReplayRow> replays_;
     int replay_page_ = 0;

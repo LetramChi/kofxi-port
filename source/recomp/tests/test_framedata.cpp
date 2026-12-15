@@ -75,7 +75,8 @@ int main() {
     set(1, 294, false);
     expect(kofxi_fd_classify(kofxi_fd_read_actor(ram.data(), 1), false) == FdPhase::Other, "accion 294 = otra");
     set(1, 256, false);
-    expect(kofxi_fd_classify(kofxi_fd_read_actor(ram.data(), 1), false) == FdPhase::Other, "accion 256 = inicio de ronda");
+    expect(kofxi_fd_classify(kofxi_fd_read_actor(ram.data(), 1), false) == FdPhase::None,
+           "accion 256 = inicio de ronda: sin fase (0.9.15, el medidor no arranca)");
 
     // Seguimiento con el registro completo (archivos en una carpeta temporal).
     const std::string dir = "build_framedata_out";
@@ -206,6 +207,29 @@ int main() {
         expect(v.count[1] == 3 && v.box[1][0].kind == FdBoxKind::Attack && v.box[1][0].x1 == 340 - 128 + 64 &&
                v.box[1][1].x0 == 308 && v.box[1][1].x1 == 388, "cajas: mirando a la izquierda se reflejan");
         expect(v.pivot[0] && v.pivot_x[0] == 340 && v.pivot_y[0] == 448, "cajas: origen del personaje");
+    }
+    // 0.9.15: un proyectil de P2 (plaza 3 del registro en equipo + 0x100): la tarea de control apunta en +16 al
+    // objeto, con una caja de ataque viva (caja 1, id 0x30) de centro (10, 8) y medio tamano 12 x 6, mirando a la
+    // izquierda; objeto en (1100, 600) con la camara en (900, 224): origen en (200, 376), caja en x 156..204, y 348..372.
+    {
+        setup();
+        const std::uint32_t team2 = 0x27CB54u + 0x1F8u, ctl = 0x600000u, obj = 0x601000u;
+        w32(team2 + 0x100u + 3 * 4, 0x8C000000u | ctl);
+        w32(ctl + 16, 0x8C000000u | obj);
+        w16(obj, 1100); w16(obj + 2, 600); w8(obj + 0x8C, 0);
+        w8(obj + 0x39E, 1u << 1);
+        const std::uint32_t bo = obj + 0x314 + 10;
+        w16(bo, 10); w16(bo + 2, 8); w8(bo + 4, 0x30); w8(bo + 7, 12); w8(bo + 8, 6);
+        FdBoxView v;
+        kofxi_fd_object_boxes(ram.data(), 900, 224, v);
+        expect(v.more == 1 && v.more_box[0].kind == FdBoxKind::Attack && v.more_box[0].x0 == 156 &&
+                   v.more_box[0].x1 == 204 && v.more_box[0].y0 == 348 && v.more_box[0].y1 == 372,
+               "proyectil: caja de ataque en pantalla");
+        expect(v.more_pivots == 1 && v.more_px[0] == 200 && v.more_py[0] == 376, "proyectil: su origen");
+        w8(obj + 0x39E, 0);
+        FdBoxView none;
+        kofxi_fd_object_boxes(ram.data(), 900, 224, none);
+        expect(none.more == 0 && none.more_pivots == 0, "proyectil sin cajas vivas: nada");
     }
     // Medidor en pantalla.
     {

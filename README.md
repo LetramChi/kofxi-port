@@ -18,9 +18,9 @@ On Windows, open **KOFXI.exe** in the root of the game folder, next to **SDL3.dl
 | Left column | What is on the right |
 |---|---|
 | Resume | Back to the game. The cursor starts here, so **F1** then **Enter** resumes at once. |
-| Video | **Full Screen** (F11), **Window Shape** (16:9 or 4:3), **Overlay Beside the Picture**, **Overlay Image**, **P1 / P2 Labels**, **Resolution** (1x, 2x, 3x; at the next start), **Picture Look** (F2: **SHARP**, **SHARP+** or **SMOOTH**) and **Textures**. See **Window, overlay and info panels**. |
+| Video | **Full Screen** (F11), **Window Shape** (16:9 or 4:3), **Overlay Beside the Picture**, **Overlay Image**, **P1 / P2 Labels**, **Resolution** (1x, 2x, 3x; at the next start), **Picture Look** (F2: **SHARP**, **SHARP+**, **SMOOTH** or **CRT**) and **Textures**. See **Window, overlay and info panels**. |
 | On-screen Info | What the port shows over the game in every mode: **Players** (names and score), **P2 Name**, **Team Names**, **Input History** (F3) and **FPS + Stats**. The combo damage is always shown. |
-| Training | Tools to look at the game in any mode, offline and in replays (hidden in netplay), as in the KOF XI PS2 port: **Frame Meter** (F6), **Meter Position**, **Hitboxes** (F7), **Speed**, **Pause** (F10) and **One Frame On** (F12). See **Training** below. |
+| Training | Tools to look at the game in any mode, offline and in replays (hidden in netplay), as in the KOF XI PS2 port: **Frame Meter** (F6), **Meter Position**, **Hitboxes** (F7), **Boxes With Picture**, **Speed**, **Pause** (F10) and **One Frame On** (F12). See **Training** below. |
 | Practice | Offline only (hidden in netplay). **Join P2**, **Control** (swap sides), **Dummy** and **Recording** (see **Practice** below), then **CPU STOP** (the CPU stands still) and life, super and TAG per player. While watching a replay it also offers **TAKE OVER**. |
 | Game | The rules of the match (before 9.13, **Cheats**): all bosses, duplicate characters, LDM with any character, stage, win limit, round time, **TIME STOP** (the round clock stands still), **SELECT TIME** (infinite time in character, leader and order select) and JUDGEMENT. Offline only. |
 | Controls | **Change Keys** opens the controllers screen: choose P1 or P2 and the device (each player's gamepad, or the keyboard), then **Test Controller**, **Quick Remap** (maps A–E, Start and Coin one by one), the buttons (Start, Coin, A–E, directions, Service, Test), dead zone and reset. **Test Controller** shows what reaches the game. |
@@ -42,7 +42,7 @@ All function keys, F1 to F12. Since 9.13 they are the same as in the KOF XI PS2 
 | Key | Function |
 |---|---|
 | F1 | The menu (**Select + RB** on a gamepad). In netplay the game keeps running while the menu is open. |
-| F2 | **Picture Look**: SHARP, SHARP+ and SMOOTH in turn. |
+| F2 | **Picture Look**: SHARP, SHARP+, SMOOTH and CRT in turn. |
 | F3 | **Input History** on or off. |
 | F4 | **Training Rec/Play** (gamepad: right stick click). Bindable in **Controls → Change Keys**. |
 | F5 | Save the training point (like holding **Training Point**). |
@@ -255,7 +255,9 @@ The number inside each segment is its length in frames. While both characters ar
 
 **Frame log.** `Registrar_Cuadros.cmd` (or `KOFXI.exe --registrar-cuadros`) opens the game and writes, for every fight offline or every replay you watch, a frame-by-frame CSV of both characters, a summary of every attack and a raw memory dump to **logs/cuadros**. It is a research tool for the frame meter and future training features; send those files if the meter shows something odd.
 
-**Hitboxes** (off by default) draws the collision boxes of both characters over the game.
+**Hitboxes** (off by default) draws the collision boxes of both characters and of their projectiles over the game, in the colours of odabugs' hitbox viewer (the ones Mad Gear and the International version use): attack red, hurt blue, proximity guard dark yellow, throw magenta and push green (outline only). A small white cross marks the origin of each one. A projectile also counts as its owner's attack in the frame meter, and the meter starts again at each round's intro.
+
+**Boxes With Picture** (on by default): the boxes are held back one frame, so they sit on the fighters as drawn. Off, they are shown as the game has them at the end of a frame, one frame ahead of the picture.
 
 **Meter Position**: **BOTTOM** (under the fighters, over the power gauges) or **TOP** (under the life bars). Saved.
 
@@ -335,7 +337,7 @@ The side panels go over whichever art you choose. **P1 / P2 Labels** shows or hi
 
 If every section is off, the panel is not drawn and only the overlay art remains. Without side room (4:3 window, a 5:4 monitor or a very small window) names, ping and spectators go over the game as before, without Team Names and without the input history of your own fight; replays still show the input history over the game. Menus, the combo damage and large notices always go over the game.
 
-**Combo damage.** From the second hit, the damage of the current combo appears in a box above HIT COMBO, for example **45 DMG**, in the game's own units (112 is one character's full life). It is always on, offline and in netplay.
+**Combo damage and stun.** From the second hit, the damage of the current combo appears in a box under HIT COMBO, for example **45DMG**, in the game's own units (112 is one character's full life), and next to it, in yellow, the stun the combo dealt, for example **38STUN** (the stun gauge is also 112; at 112 the opponent is dizzy). It is always on, offline and in netplay.
 
 **Console and fullscreen.** Edit the **[escritorio]** section of the TOML while the game is closed:
 
@@ -355,7 +357,7 @@ The long **[functions]** list and **symbols.tsv** are located in the sources und
 
 ## Performance with Vulkan
 
-In **F1 → Video → Resolution**, **1x** uses the internal 640 x 480 resolution even when playing in fullscreen. The port scales the image to fit the monitor. **Picture Look → SHARP+** keeps pixels square and only softens the edge between them when the scale is not a whole number (at whole-number scales it looks exactly like SHARP); **SMOOTH** blurs the whole image. Menus, the side panels, the FPS line and the combo damage are drawn at the window's resolution, so they stay crisp with any filter. Shader pipelines are kept in **cache/** after the first run, so new effects do not stutter the next time. You can check the FPS and relative game speed with **F1 → On-screen Info → FPS + Stats**.
+In **F1 → Video → Resolution**, **1x** uses the internal 640 x 480 resolution even when playing in fullscreen. The port scales the image to fit the monitor. **Picture Look → SHARP+** keeps pixels square and only softens the edge between them when the scale is not a whole number (at whole-number scales it looks exactly like SHARP); **SMOOTH** blurs the whole image. **CRT** draws the game's 480 lines as the scanlines of a tube screen, with a light mask of red, green and blue columns (the same look as the KOF XI PS2 port); it shows best at 1080 rows and above. Menus, the side panels, the FPS line and the combo damage are drawn at the window's resolution, so they stay crisp with any filter. Shader pipelines are kept in **cache/** after the first run, so new effects do not stutter the next time. You can check the FPS and relative game speed with **F1 → On-screen Info → FPS + Stats**.
 
 **System → Input Lag.** **LOW** (default) shows each frame as soon as the game finishes it and reads the controls just before the next one. In tests the time the program adds between reading the controls and handing the picture to the screen dropped from about 17 ms (**CLASSIC**, the previous order) to 5–7 ms, on both test PCs and in netplay. CLASSIC is kept for comparison. Every 30 s **startup.log** writes a `latencia:` line with the average and the peak.
 
