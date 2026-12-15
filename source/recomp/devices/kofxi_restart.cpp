@@ -175,4 +175,42 @@ bool restart_process() {
     return false;
 }
 
+void hand_over_to_kofxi_exe() {
+#ifdef _WIN32
+    wchar_t self[MAX_PATH * 2] = {};
+    const DWORD n = GetModuleFileNameW(nullptr, self, MAX_PATH * 2);
+    if (!n || n >= MAX_PATH * 2) return;
+    std::wstring path(self, n);
+    const std::size_t slash = path.find_last_of(L"\\/");
+    const std::wstring dir = slash == std::wstring::npos ? std::wstring() : path.substr(0, slash + 1);
+    const std::wstring name = slash == std::wstring::npos ? path : path.substr(slash + 1);
+    if (_wcsicmp(name.c_str(), L"kofxi_boot.exe") != 0) return;
+    const std::wstring target = dir + L"KOFXI.exe";
+    if (GetFileAttributesW(target.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    // La linea de ordenes de este proceso, con el programa cambiado por KOFXI.exe.
+    std::wstring cmd = L"\"" + target + L"\"";
+    const wchar_t* rest = GetCommandLineW();
+    if (rest) {  // saltar el primer argumento (entre comillas o hasta el primer espacio)
+        if (*rest == L'"') {
+            ++rest;
+            while (*rest && *rest != L'"') ++rest;
+            if (*rest) ++rest;
+        } else {
+            while (*rest && *rest != L' ' && *rest != L'\t') ++rest;
+        }
+        cmd += rest;
+    }
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (CreateProcessW(target.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        std::fprintf(stderr, "kofxi: kofxi_boot.exe ya no se usa; se abre KOFXI.exe\n");
+        std::fflush(nullptr);
+        ExitProcess(0);
+    }
+#endif
+}
+
 }  // namespace kofxi

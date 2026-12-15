@@ -32,6 +32,12 @@ bool restart_game(unsigned long long session_frames);
 // true una vez tras un RestartRequested; el bucle de main lo consulta para empezar otra sesion.
 bool take_restart_request();
 
+// 0.9.15 (Windows): si este programa es la copia vieja kofxi_boot.exe y al lado esta KOFXI.exe, abre KOFXI.exe
+// con los mismos argumentos y termina este proceso (no vuelve). Asi quien abre kofxi_boot.exe (un acceso directo,
+// o el relanzado de una actualizacion hecha desde la 0.9.14) termina en KOFXI.exe, que guarda la copia en backup.
+// En otro caso no hace nada.
+void hand_over_to_kofxi_exe();
+
 // Cita un argumento para la línea de comandos de Windows (comillas si lleva espacios o comillas).
 std::string quote_windows_arg(const std::string& arg);
 

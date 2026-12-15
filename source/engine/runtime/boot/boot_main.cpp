@@ -6437,6 +6437,7 @@ int main(int argc, char** argv) {
     // a mano (y la sesion en red elige sus partidas guardadas), en vez de heredar las del anterior.
     kofxi::remember_command_line(argc, argv);
 #if defined(_WIN32) && defined(KOFXI_WINDOWS_UI)
+    kofxi::hand_over_to_kofxi_exe();  // 0.9.15: la copia vieja kofxi_boot.exe abre KOFXI.exe y se retira
     // 9.9.3: si el juego se cierra solo, que quede escrito el motivo. Sin esto Windows lo termina sin dejar
     // nada en startup.log. Con una falla del programa se anota la direccion y se guarda logs\crash.dmp; con
     // una excepcion C++ sin atrapar, su texto. No hace nada mientras todo anda bien.

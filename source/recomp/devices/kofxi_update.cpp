@@ -219,8 +219,7 @@ bool kofxi_update_apply_zip(const std::string& zip, const std::string& expected_
         return false;
     }
     bool has_exe = false;
-    // 9.13: el programa se llama KOFXI.exe; el kit trae tambien kofxi_boot.exe (la misma copia) para las
-    // instalaciones y lanzadores viejos.
+    // 9.13: el programa se llama KOFXI.exe; hasta 0.9.14 el kit traia tambien kofxi_boot.exe (la misma copia).
     auto is_exe = [](const std::string& name) { return name == "kofxi.exe" || name == "kofxi_boot.exe"; };
     for (const auto& e : entries) has_exe |= is_exe(lower(e.path));
     if (!has_exe) {
@@ -349,6 +348,11 @@ void kofxi_update_cleanup(const fs::path& root) {
         if (ext == ".old") olds.push_back(it->path());
         else if (ext == ".new" && fs::remove(it->path(), ec)) ++removed;
     }
+    // 0.9.15: el kit ya no trae la copia kofxi_boot.exe (desde 9.13 el programa es KOFXI.exe). La que dejo una
+    // version anterior quedaria vieja para siempre (una actualizacion solo cambia lo que trae el zip), asi que se
+    // guarda en backup con el resto de la version anterior.
+    if (fs::exists(root / "KOFXI.exe", ec) && fs::exists(root / "kofxi_boot.exe", ec))
+        olds.push_back(root / "kofxi_boot.exe");
     if (removed) std::fprintf(stderr, "actualizacion: %zu archivos a medio instalar borrados\n", removed);
     if (olds.empty()) return;
     const fs::path backup = root / "backup";
@@ -356,7 +360,7 @@ void kofxi_update_cleanup(const fs::path& root) {
     std::size_t moved = 0;
     for (const auto& old : olds) {
         fs::path rel = fs::relative(old, root, ec);
-        rel.replace_extension();  // kofxi_boot.exe.old -> kofxi_boot.exe
+        if (lower(rel.extension().string()) == ".old") rel.replace_extension();  // kofxi_boot.exe.old -> kofxi_boot.exe
         const fs::path to = backup / rel;
         fs::create_directories(to.parent_path(), ec);
         if (rename_over(old, to)) ++moved;

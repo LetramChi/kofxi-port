@@ -87,6 +87,13 @@ int main(int argc, char** argv) {
     kofxi_update_cleanup(root);
     CHECK(slurp(root / "backup/kofxi_boot.exe") == "INTERMEDIO");
     CHECK(!fs::exists(root / "backup/README.md"));
+    // 6) 0.9.15: con KOFXI.exe, la copia kofxi_boot.exe que dejo una version anterior pasa a backup.
+    put(root / "KOFXI.exe", "EXE NUEVO");
+    put(root / "kofxi_boot.exe", "COPIA VIEJA");
+    kofxi_update_cleanup(root);
+    CHECK(!fs::exists(root / "kofxi_boot.exe"));
+    CHECK(slurp(root / "backup/kofxi_boot.exe") == "COPIA VIEJA");
+    CHECK(slurp(root / "KOFXI.exe") == "EXE NUEVO");
     std::printf("resultado: %s\n", fails ? "FALLA" : "ok");
     return fails ? 1 : 0;
 }
