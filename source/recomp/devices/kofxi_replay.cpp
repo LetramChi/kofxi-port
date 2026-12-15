@@ -103,11 +103,26 @@ double ms_since(std::chrono::steady_clock::time_point t0) {
 
 std::atomic<int> g_writing{0};
 std::uint32_t g_message_id = 0;
+std::uint32_t g_rec_id = 0;  // 0.9.16: sube cada vez que empieza a grabarse una pelea
 std::string g_message;
 
 void say(const std::string& text) {
     g_message = text;
     ++g_message_id;
+}
+
+// 0.9.16: el ganador de la pelea para la lista: el lado al que no le derrotaron a los tres (vida 0xFFFF en
+// equipo + 0x154 + n * 0x20). 0 mientras no se sabe (o si cayeron los dos).
+int winner_now(const unsigned char* ram) {
+    bool out[2];
+    for (unsigned side = 0; side < 2; ++side) {
+        out[side] = true;
+        for (unsigned i = 0; i < 3; ++i) {
+            const std::uint32_t a = 0x27CB54u + side * 0x1F8u + 0x154u + i * 0x20u;
+            if ((ram[a] | (ram[a + 1] << 8)) != 0xFFFF) out[side] = false;
+        }
+    }
+    return out[0] == out[1] ? 0 : out[0] ? 2 : 1;
 }
 
 // ---------------------------------------------------------------- huella de la memoria
@@ -544,6 +559,7 @@ struct LocalRec {
     KofxiReplayFile f;
     RamBase base;                                          // memoria al empezar la pelea
     std::vector<std::future<KofxiReplayFile::Key>> keys;  // fotos que se estan comprimiendo
+    int winner = 0;
     kofxi::CheatOptions cheats_at_start;
     std::uint32_t prev_scene = 0;
     bool vbase_set = false;
@@ -590,7 +606,9 @@ void local_begin(dream::System& sys, std::uint32_t sig) {
     R.vbase_set = false;
     R.base = ram_copy(ram);
     R.keys.clear();
+    R.winner = 0;
     R.on = true;
+    ++g_rec_id;  // aviso REC (0.9.16)
 }
 
 void local_finish() {
@@ -605,6 +623,7 @@ void local_finish() {
         return;
     }
     f.meta.emplace_back("frames", std::to_string(f.hashes.size()));
+    if (R.winner) f.meta.emplace_back("winner", std::to_string(R.winner));
     const std::string kind = meta_of(f, "kind");
     write_async(std::move(f), now_text("%Y-%m-%d_%H-%M-%S_") + kind + ".kxr", std::move(R.keys));
     R.keys.clear();
@@ -638,6 +657,7 @@ void local_record(dream::System& sys) {
             R.base = std::move(now);
         }
         R.f.hashes.push_back(ram_hash(ram, k, static_cast<unsigned>(k % 16)));
+        if (const int w = winner_now(ram)) R.winner = w;
     }
     R.prev_scene = scene;
 }
@@ -669,6 +689,7 @@ struct NetRec {
         std::future<KofxiReplayFile::Key> key;
     };
     std::vector<Pending> keys;
+    int winner = 0;
 } NR;
 
 // ---------------------------------------------------------------- reproduccion
@@ -1308,12 +1329,16 @@ void kofxi_replay_net_begin(dream::System& sys, int frame, std::uint32_t trace_a
     NR.trace0 = trace_at_start;
     NR.base = ram_copy(ram);
     NR.keys.clear();
+    NR.winner = 0;
     NR.on = true;
     NR.ended = false;
+    ++g_rec_id;  // aviso REC (0.9.16)
 }
 
 void kofxi_replay_net_key(dream::System& sys, int frame, std::uint32_t trace_before) {
-    if (!NR.on || NR.ended || !NR.base || frame <= NR.from || trace_before == 0) return;
+    if (!NR.on || NR.ended) return;
+    if (const int w = winner_now(sys.memory.ram())) NR.winner = w;
+    if (!NR.base || frame <= NR.from || trace_before == 0) return;
     if ((frame - NR.from) % static_cast<int>(kofxi_replay_key_every) != 0) return;
     // Una foto que un rollback invalida despues se descarta al cerrar; la siguiente se compara con esta igual,
     // asi que desde ahi la cadena queda cortada y tambien se descartan las siguientes (ver net_finish).
@@ -1362,6 +1387,7 @@ void kofxi_replay_net_finish(const std::vector<std::uint32_t>& inputs, const std
     f.inputs = inputs;
     f.hashes = traces;
     f.meta.emplace_back("frames", std::to_string(inputs.size()));
+    if (NR.winner) f.meta.emplace_back("winner", std::to_string(NR.winner));
     // Fotos: solo las de cuadros cuyo rastro anterior es el confirmado (rastro i = final del cuadro from + i).
     // Van encadenadas: desde la primera que no sirve, ninguna.
     std::vector<std::future<KofxiReplayFile::Key>> keys;
@@ -1404,6 +1430,7 @@ std::vector<KofxiReplayEntry> kofxi_replay_list() {
         e.team1 = meta_of(f, "team1");
         e.team2 = meta_of(f, "team2");
         e.version = meta_of(f, "version");
+        e.winner = std::atoi(meta_of(f, "winner").c_str());
         e.frames = static_cast<std::uint32_t>(std::strtoul(meta_of(f, "frames").c_str(), nullptr, 10));
         out.push_back(std::move(e));
     }
@@ -1580,6 +1607,7 @@ KofxiReplayStatus kofxi_replay_status() {
     KofxiReplayStatus s;
     s.message = g_message;
     s.message_id = g_message_id;
+    s.rec_id = g_rec_id;
     s.playing = P.st != St::Off;
     if (V.active) {
         s.verify_total = static_cast<std::uint32_t>(V.queue.size());

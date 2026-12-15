@@ -690,8 +690,12 @@ std::string SystemMenu::help_of(int id) const {
             if (id >= kReplay0 && id <= kReplay9) {
                 const int i = replay_page_ * kReplaysPerPage + (id - kReplay0);
                 if (!replay_note_.empty()) return replay_note_;
-                if (i < static_cast<int>(replays_.size()))
-                    return "P1 " + replays_[static_cast<std::size_t>(i)].team1 + "   P2 " + replays_[static_cast<std::size_t>(i)].team2;
+                if (i < static_cast<int>(replays_.size())) {
+                    const auto& r = replays_[static_cast<std::size_t>(i)];
+                    std::string t = "P1 " + r.team1 + "   P2 " + r.team2;
+                    if (r.winner == 1 || r.winner == 2) t += "   WINNER: P" + std::to_string(r.winner);
+                    return t;
+                }
             }
             return {};
     }

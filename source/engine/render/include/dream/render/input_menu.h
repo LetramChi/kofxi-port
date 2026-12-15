@@ -183,10 +183,10 @@ struct SystemSettings {
     bool net_show_score = true;
     bool net_full_stats = false;  // segunda linea: variacion del ping y rollback
     bool combo_damage = true;     // dano del combo bajo HIT COMBO (fase 10.3): parte del juego, siempre visible
-    bool save_replays = true;     // SAVE REPLAYS (9.9): graba cada pelea en replays/ (sin red y en red)
+    bool save_replays = false;    // SAVE REPLAYS (9.9; apagado por defecto desde 0.9.16): graba cada pelea en replays/ (sin red y en red)
     // 9.9.2: lo que se ve encima al mirar una repeticion o una partida en vivo, y el aviso de quien mira.
     bool show_watchers = true;    // "N WATCHING" / "<NOMBRE> IS WATCHING" para los jugadores
-    bool replay_info = true;      // linea REPLAY/LIVE con nombres, tiempo y ayuda (OUT OF SYNC se ve igual)
+    bool replay_info = false;     // (apagado por defecto desde 0.9.16) linea REPLAY/LIVE con nombres, tiempo y ayuda (OUT OF SYNC se ve igual)
     bool input_history = true;    // cuadro de direcciones y botones de cada jugador
     // Medidor de cuadros (despues de la 9.11): arranque, activo, recuperacion y ventaja abajo, como el de
     // Street Fighter 6. Solo sin red y al ver una repeticion.
@@ -262,6 +262,7 @@ public:
     // Pagina REPLAYS (fase 11): una fila por repeticion, de 10 en 10.
     struct ReplayRow {
         std::string label, value, team1, team2;
+        int winner = 0;  // 0.9.16: 1 o 2 (0: no se sabe)
     };
     void set_replays(std::vector<ReplayRow> rows) {
         replays_ = std::move(rows);

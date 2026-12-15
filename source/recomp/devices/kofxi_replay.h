@@ -24,6 +24,7 @@ struct KofxiReplayEntry {
     std::string team1, team2;
     std::string version;
     std::uint32_t frames = 0;
+    int winner = 0;  // 0.9.16: 1 o 2; 0 si no se sabe (repeticiones anteriores)
 };
 
 struct KofxiReplayStatus {
@@ -40,6 +41,7 @@ struct KofxiReplayStatus {
     // Mensaje para mostrar unos segundos (error al empezar, grabacion descartada...), con su numero.
     std::string message;
     std::uint32_t message_id = 0;
+    std::uint32_t rec_id = 0;  // 0.9.16: cambia al empezar a grabar una pelea (aviso REC)
     // TAKE OVER (despues de la 9.11): el jugador maneja un lado desde un punto de la repeticion.
     bool takeover = false;
     unsigned takeover_side = 0;   // 0 = P1, 1 = P2

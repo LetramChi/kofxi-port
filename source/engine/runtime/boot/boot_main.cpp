@@ -1680,6 +1680,11 @@ struct Live {
                 replay_msg = replay_st.message;
                 replay_msg_until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
             }
+            // 0.9.16: aviso corto al empezar a grabar una pelea (SAVE REPLAYS encendido).
+            if (replay_st.rec_id != replay_rec_seen) {
+                if (replay_rec_seen != ~0u) show_note("REC: RECORDING THIS FIGHT", 2500);
+                replay_rec_seen = replay_st.rec_id;
+            }
             const bool replay_msg_on = !replay_msg.empty() && std::chrono::steady_clock::now() < replay_msg_until;
             const bool replay_vis = ui_ok && (replay_st.playing || replay_msg_on);
             const bool quit_vis = ui_ok && window.quit_prompt();  // 9.9b: "PRESS ESC AGAIN TO EXIT"
@@ -1982,6 +1987,7 @@ struct Live {
     bool replay_was_playing = false;
     int replay_back_to_list = -1;  // repeticion elegida en la lista (se vuelve a ella al terminar)
     std::uint32_t replay_msg_seen = 0;
+    std::uint32_t replay_rec_seen = ~0u;  // 0.9.16: aviso REC
     std::chrono::steady_clock::time_point replay_msg_until{};
     std::string replay_msg;
     std::string copied_code;
@@ -2425,6 +2431,7 @@ struct Live {
             r.value = cut(e.p1, 9) + " VS " + cut(e.p2, 9);
             r.team1 = cut(e.team1, 36);
             r.team2 = cut(e.team2, 36);
+            r.winner = e.winner;
             rows.push_back(std::move(r));
         }
         system.set_replays(std::move(rows));
