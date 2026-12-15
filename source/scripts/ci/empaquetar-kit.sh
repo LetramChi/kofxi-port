@@ -33,7 +33,7 @@ cp config/kofxi.toml "$KIT/config/"
 cp overlays/kofxi.png "$KIT/overlays/"
 cp -r licenses README.md "$KIT/"
 P=source/packaging
-cp $P/compilar/{Preparar.cmd,Preparar.ps1,LEEME.txt} $P/windows/{jugar_red.ps1,Verificar_Repeticiones.cmd,Registrar_Cuadros.cmd} "$KIT/"
+cp $P/compilar/{Preparar.cmd,Preparar.ps1,LEEME.txt} $P/windows/jugar_red.ps1 "$KIT/"
 cp $P/windows/diagnostics/repetir_sesion.ps1 "$KIT/diagnostics/"
 cp "$T/SDL3/x86_64-w64-mingw32/bin/SDL3.dll" "$T/llvm-mingw/x86_64-w64-mingw32/bin/"{libc++,libunwind}.dll "$KIT/"
 

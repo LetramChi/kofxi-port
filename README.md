@@ -159,7 +159,7 @@ Every fight is saved by itself to the **replays** folder, offline (versus or aga
 
 The buttons of each side appear at the sides of the screen, below the combo counter: the direction as on a number pad (**5** neutral, **6** forward to the right, **2** down, **3** down-right...), then **A** to **E**, and in grey how many frames each change lasted. Your save memories are never written while a replay plays. The replay checks itself frame by frame; if it ever drifts from what was recorded (for example a replay made with an older version), **OUT OF SYNC** appears with the time. A fight is not saved if a cheat changes during it. Setting `KOFXI_NO_REPLAYS=1` also turns recording off.
 
-**Checking replays.** `Verificar_Repeticiones.cmd` (in the game folder) plays every replay in the **replays** folder at full speed and writes the result to `logs/verificacion-replays.txt`: **IGUAL** (same) when the replay matches what was recorded frame by frame, or **PROBLEMA** with where it drifts. It takes a few seconds per fight; **Esc** stops it. The same check runs with `KOFXI.exe --verificar-replays [folder]`.
+**Checking replays.** `KOFXI.exe --verificar-replays` (from a command prompt in the game folder) plays every replay in the **replays** folder at full speed and writes the result to `logs/verificacion-replays.txt`: **IGUAL** (same) when the replay matches what was recorded frame by frame, or **PROBLEMA** with where it drifts. It takes a few seconds per fight; **Esc** stops it. Add a folder to check another one: `KOFXI.exe --verificar-replays D:\other\replays`.
 
 ## Preparation
 
@@ -208,7 +208,7 @@ Since 9.11 the game identifies itself with a **compatibility version**: the vers
 
 - **Start the game from Terminal on macOS** (`./jugar.sh` or **KOF_XI.command**). macOS 15 and later can block an app's access to the local network until you allow it; programs started from Terminal are not affected. Playing over the internet with the code works either way.
 - macOS asks once whether the game may accept incoming connections: allow it, as with Windows Firewall.
-- A matching version does not prove the two machines simulate exactly the same: the memory comparison every 2 seconds still shows **DESYNC DETECTED** if they ever drift apart. Checking replays (`Verificar_Repeticiones.cmd` on Windows, `./kofxi_boot --verificar-replays` on macOS and Linux) with replays recorded on another system is the quickest way to confirm they match.
+- A matching version does not prove the two machines simulate exactly the same: the memory comparison every 2 seconds still shows **DESYNC DETECTED** if they ever drift apart. Checking replays (`KOFXI.exe --verificar-replays` on Windows, `./kofxi_boot --verificar-replays` on macOS and Linux) with replays recorded on another system is the quickest way to confirm they match.
 
 Status: the macOS build (Apple M2 Pro, macOS 26) replayed a session recorded on Windows and matched it at every checkpoint. A Linux x86-64 build (Ubuntu 24.04, clang) compiles with these scripts and shows the same compatibility version as the Windows EXE, but has not been played yet. A live match Mac against Windows and the netplay menu on macOS are still being tested.
 
@@ -228,7 +228,6 @@ From the **Actions** tab (**Compilar → Run workflow**) GitHub can publish a pr
 | `saves_red/` | Copy of the host's save memories for the last netplay session. Created by netplay; it can be deleted. |
 | `overlays/` | PNG bezels/frames. The configuration selects one by its path. |
 | `logs/` | Last session report and startup messages (`startup.log`, and `startup-anterior.log` from the time before). Netplay sessions are kept in `logs/red`. |
-| `Verificar_Repeticiones.cmd` | Checks every saved replay against this version (see **Replays**). |
 | `sources/` | Build instructions in `BUILD.md`. The source code is in the repository's `source/` folder, and each release also attaches it as `kofxi-port-source.zip`. |
 | `tests/RESULTS.md` | Results for this release (the repository also has the menu screenshots). |
 
@@ -253,7 +252,7 @@ Once the game has started, verify your unlocks. You can archive **roms/kofxi.zip
 
 The number inside each segment is its length in frames. While both characters are frozen by the hit stop (the pause on contact), the meter does not advance; if only one is still frozen, its cell is darker. Above P1 and below P2 the last attack of each player shows **STARTUP** (the frame of the first active frame, as in KOF frame data tables), **ACTIVE** and **RECOVERY**, and on the right the advantage **ON HIT** or **ON BLOCK** (green in your favour, red against). The meter starts when either player leaves neutral and stops after 20 frames with both idle; it stays on screen until the next attack. Kyo's normals were checked against the KOF XI frame data on [wiki.hardedge.org](https://wiki.hardedge.org/index.php?title=Kyo_Kusanagi(KOFXI)) (startup, active frames and advantage on hit and on block match).
 
-**Frame log.** `Registrar_Cuadros.cmd` (or `KOFXI.exe --registrar-cuadros`) opens the game and writes, for every fight offline or every replay you watch, a frame-by-frame CSV of both characters, a summary of every attack and a raw memory dump to **logs/cuadros**. It is a research tool for the frame meter and future training features; send those files if the meter shows something odd.
+**Frame log.** `KOFXI.exe --registrar-cuadros` (from a command prompt in the game folder) opens the game and writes, for every fight offline or every replay you watch, a frame-by-frame CSV of both characters, a summary of every attack and a raw memory dump to **logs/cuadros**. It is a research tool for the frame meter and future training features; send those files if the meter shows something odd.
 
 **Hitboxes** (off by default) draws the collision boxes of both characters and of their projectiles over the game, in the colours of odabugs' hitbox viewer (the ones Mad Gear and the International version use): attack red, hurt blue, proximity guard dark yellow, throw magenta and push green (outline only). A small white cross marks the origin of each one. A projectile also counts as its owner's attack in the frame meter, and the meter starts again at each round's intro.
 
