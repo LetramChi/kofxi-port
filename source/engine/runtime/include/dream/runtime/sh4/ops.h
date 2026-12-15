@@ -324,14 +324,21 @@ inline thread_local std::uint32_t applied_fp_mode_bits = 0xFFFFFFFFu;
 // cuando el resultado es cero, el modo es al mas cercano y el valor exacto (en doble) llega a FLT_MIN.
 namespace detail {
 #if defined(__aarch64__) || defined(_M_ARM64)
-inline float fz_as_x86(float r, double exact) noexcept {
+// exact: el resultado en doble; dir: signo de (valor verdadero - exact), 0 si exact es exacto. Hace falta
+// porque en FMAC y en la division el doble ya redondea: -FLT_MIN + (algo diminuto) da justo -FLT_MIN en
+// doble, y con un limite abierto se escapaba (la sonda lo vio en macOS, FMAC, 0.9.14).
+inline float fz_as_x86(float r, double exact, int dir = 0) noexcept {
     if (r != 0.0f || (applied_fp_mode_bits & ::dream::fenv::kFpscrRmMask) != 0) return r;
     constexpr double kMin = 1.17549435082228750797e-38;               // FLT_MIN = 2^-126
-    constexpr double kHalfUlp = 3.50324616081204267731e-46;            // 2^-151: medio ulp bajo FLT_MIN
+    constexpr double kLow = kMin - 3.50324616081204267731e-46;         // FLT_MIN - 2^-151 (medio ulp)
     const double m = std::fabs(exact);
-    if (m >= kMin - kHalfUlp && m < kMin) return exact > 0 ? 1.17549435e-38f : -1.17549435e-38f;
+    const int mdir = exact < 0 ? -dir : dir;                           // signo de (|verdadero| - m)
+    // En kLow justo es empate: al mas cercano par da FLT_MIN (mantisa par); un pelo bajo da 0.
+    const bool up = (m > kLow && m <= kMin) || (m == kLow && mdir >= 0);
+    if (up) return exact > 0 ? 1.17549435e-38f : -1.17549435e-38f;
     return r;
 }
+inline int sign_of(double v) noexcept { return v > 0 ? 1 : (v < 0 ? -1 : 0); }
 #endif
 }  // namespace detail
 
@@ -345,7 +352,11 @@ inline float fmul(float a, float b) noexcept {
 inline float fdiv(float a, float b) noexcept {
     const float r = a / b;
 #if defined(__aarch64__) || defined(_M_ARM64)
-    if (r == 0.0f && b != 0.0f) return detail::fz_as_x86(r, static_cast<double>(a) / static_cast<double>(b));
+    if (r == 0.0f && b != 0.0f) {
+        const double q = static_cast<double>(a) / static_cast<double>(b);
+        const double rem = std::fma(-q, static_cast<double>(b), static_cast<double>(a));  // exacto
+        return detail::fz_as_x86(r, q, b > 0 ? detail::sign_of(rem) : -detail::sign_of(rem));
+    }
 #endif
     return r;
 }
@@ -363,8 +374,13 @@ inline float d2f(double d) noexcept {
 inline float fmac(float fr0, float frm, float frn) noexcept {
     const float r = std::fmaf(fr0, frm, frn);
 #if defined(__aarch64__) || defined(_M_ARM64)
-    if (r == 0.0f)
-        return detail::fz_as_x86(r, std::fma(static_cast<double>(fr0), static_cast<double>(frm), static_cast<double>(frn)));
+    if (r == 0.0f) {
+        const double p = static_cast<double>(fr0) * static_cast<double>(frm);  // exacto en doble
+        const double c = static_cast<double>(frn);
+        const double s = p + c, bv = s - p;
+        const double e = (p - (s - bv)) + (c - bv);                              // TwoSum: s + e es exacto
+        return detail::fz_as_x86(r, s, detail::sign_of(e));
+    }
 #endif
     return r;
 }
