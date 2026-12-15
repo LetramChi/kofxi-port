@@ -13,7 +13,7 @@ On Windows, open **KOFXI.exe** in the root of the game folder, next to **SDL3.dl
 
 ## Game Menu
 
-**F1** (or **Select + RB** on a gamepad) opens the menu and pauses the game. It is laid out like the menu of the KOF XI PS2 port: on the left the actions and the categories, on the right the options of the highlighted category with their values, and at the bottom what the highlighted line does and the keys to use. The version appears at the top right (for example **V0.9.13**). The game checks GitHub once at startup; when a newer version is published, the left column shows **UPDATE GAME** (see **Updating** below). Set `KOFXI_UPDATE_CHECK=0` to skip the check.
+**F1** (or **Select + RB** on a gamepad) opens the menu and pauses the game. It is laid out like the menu of the KOF XI PS2 port: on the left the actions and the categories, on the right the options of the highlighted category with their values, and at the bottom what the highlighted line does and the keys to use. The version appears at the top right (for example **V0.9.14**). The game checks GitHub once at startup; when a newer version is published, the left column shows **UPDATE GAME** (see **Updating** below). Set `KOFXI_UPDATE_CHECK=0` to skip the check.
 
 | Left column | What is on the right |
 |---|---|
