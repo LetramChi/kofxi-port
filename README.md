@@ -229,7 +229,6 @@ From the **Actions** tab (**Compilar → Run workflow**) GitHub can publish a pr
 | `overlays/` | PNG bezels/frames. The configuration selects one by its path. |
 | `logs/` | Last session report and startup messages (`startup.log`, and `startup-anterior.log` from the time before). Netplay sessions are kept in `logs/red`. |
 | `sources/` | Build instructions in `BUILD.md`. The source code is in the repository's `source/` folder, and each release also attaches it as `kofxi-port-source.zip`. |
-| `tests/RESULTS.md` | Results for this release (the repository also has the menu screenshots). |
 
 Once the game has started, verify your unlocks. You can archive **roms/kofxi.zip**, the BIOS, and the original **nvram** copies outside the kit. If you use Flycast or other games with those files, keep the copy they use.
 
