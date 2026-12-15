@@ -107,6 +107,7 @@ private:
     unsigned player_ = 0;
     bool pad_connected_[2] = {false, false};
     int row_ = kFirstBinding;
+    mutable int scroll_ = 0;  // 9.13: primera fila visible (la lista se desplaza, como en el menu)
 };
 
 

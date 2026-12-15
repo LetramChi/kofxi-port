@@ -116,8 +116,8 @@ void single_case(Rng& r, Ctx& c, std::vector<std::uint64_t>& in, Out& out) {
     float x;
     x = a; x += b; out.f(x);               // FADD
     x = a; x -= b; out.f(x);               // FSUB
-    x = a; x *= b; out.f(x);               // FMUL
-    x = a; x /= b; out.f(x);               // FDIV
+    out.f(dream::sh4::fmul(a, b));         // FMUL (como lo emite el traductor)
+    out.f(dream::sh4::fdiv(a, b));         // FDIV
     out.f(std::sqrt(static_cast<float>(a)));         // FSQRT
     out.f(1.0f / std::sqrt(static_cast<float>(a)));  // FSRRA
     out.f(dream::sh4::fmac(a, b, d));      // FMAC
@@ -139,8 +139,31 @@ void double_case(Rng& r, Ctx& c, std::vector<std::uint64_t>& in, Out& out) {
     out.d(std::sqrt(static_cast<double>(a)));
     out.i(dream::sh4::ftrc(static_cast<double>(a)));
     out.d(static_cast<double>(n));
-    out.f(static_cast<float>(a));  // FCNVDS
+    out.f(dream::sh4::d2f(a));  // FCNVDS
     out.i((a == b ? 1u : 0u) | (a > b ? 2u : 0u));
+    (void)c;
+}
+
+// Resultados justo alrededor de FLT_MIN (0.9.14): donde x86-64 y ARM64 llevaban a cero en distinto momento.
+// Con entradas al azar casi nunca se llega ahi; aqui todas las operaciones apuntan a esa frontera.
+void tiny_case(Rng& r, Ctx& c, std::vector<std::uint64_t>& in, Out& out) {
+    const double kMin = 1.17549435082228750797e-38;
+    const double target = kMin * (1.0 + (static_cast<double>(static_cast<int>(r.u32() % 17) - 12) * 0x1p-25));
+    // Entradas normales (un denormal de entrada valdria cero con DN = 1): a y b cerca de 2^-63.
+    const float a = (1.0f + static_cast<float>(r.u32() >> 9) * 0x1p-23f) * 0x1p-63f;
+    const volatile float b = static_cast<float>(target / static_cast<double>(a));     // a*b cerca de target
+    const volatile float n = a * 0x1p60f;                                             // ~2^-3
+    // ~2^123: n/d cerca de target, movido unos ulp para que el cociente caiga tambien entre dos floats.
+    const volatile float d = bits_f(f_bits(static_cast<float>(static_cast<double>(n) / target)) +
+                                    static_cast<std::uint32_t>(static_cast<int>(r.u32() % 7) - 3));
+    const double p = static_cast<double>(a) * 4.0 * static_cast<double>(b);
+    const volatile float e = static_cast<float>(target - p);                          // ~-3*target: 4ab + e cerca de target
+    in = {f_bits(a), f_bits(b), f_bits(d), f_bits(e)};
+    out.f(dream::sh4::fmul(a, b));
+    out.f(dream::sh4::fdiv(n, d));
+    out.f(dream::sh4::fmac(a * 4.0f, b, e));
+    out.f(dream::sh4::d2f(target));
+    out.f(dream::sh4::d2f(-target));
     (void)c;
 }
 
@@ -181,6 +204,7 @@ std::vector<Block> blocks() {
     for (const ModeInfo& m : kModes) v.push_back({std::string("single-") + m.tag, m.fpscr, single_case});
     for (const ModeInfo& m : kModes) v.push_back({std::string("double-") + m.tag, m.fpscr | 0x00080000u, double_case});
     for (const ModeInfo& m : kModes) v.push_back({std::string("vector-") + m.tag, m.fpscr, vector_case});
+    for (const ModeInfo& m : kModes) v.push_back({std::string("tiny-") + m.tag, m.fpscr, tiny_case});
     v.push_back({"integer", 0x00040001u, integer_case});
     return v;
 }

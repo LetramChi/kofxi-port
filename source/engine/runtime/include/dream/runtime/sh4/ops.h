@@ -310,10 +310,63 @@ inline std::uint32_t ftrc(double d) noexcept {
     return static_cast<std::uint32_t>(static_cast<std::int32_t>(d));
 }
 
+namespace detail {
+// RM/DN bits of the last FPSCR value handed to fenv::apply on this thread; all ones = none yet.
+inline thread_local std::uint32_t applied_fp_mode_bits = 0xFFFFFFFFu;
+}  // namespace detail
+
+// Resultados diminutos con FPSCR.DN = 1 (0.9.14). Los dos CPU llevan a cero un resultado menor que FLT_MIN,
+// pero en distinto momento: x86-64 (MXCSR.FTZ) redondea primero y mira despues; ARM64 (FPCR.FZ) mira antes
+// de redondear. Un resultado exacto justo bajo FLT_MIN que al redondear al mas cercano llega a FLT_MIN da
+// FLT_MIN en x86 y 0 en ARM64: la sonda de bit-exactitud lo encontro en FMAC en macOS. La suma y la resta
+// no pueden caer ahi (un resultado diminuto de una suma es exacto); la multiplicacion, la division, FMAC y
+// el paso de doble a simple si. En ARM64 se corrige a lo de x86 (y Flycast), que es la referencia: solo
+// cuando el resultado es cero, el modo es al mas cercano y el valor exacto (en doble) llega a FLT_MIN.
+namespace detail {
+#if defined(__aarch64__) || defined(_M_ARM64)
+inline float fz_as_x86(float r, double exact) noexcept {
+    if (r != 0.0f || (applied_fp_mode_bits & ::dream::fenv::kFpscrRmMask) != 0) return r;
+    constexpr double kMin = 1.17549435082228750797e-38;               // FLT_MIN = 2^-126
+    constexpr double kHalfUlp = 3.50324616081204267731e-46;            // 2^-151: medio ulp bajo FLT_MIN
+    const double m = std::fabs(exact);
+    if (m >= kMin - kHalfUlp && m < kMin) return exact > 0 ? 1.17549435e-38f : -1.17549435e-38f;
+    return r;
+}
+#endif
+}  // namespace detail
+
+inline float fmul(float a, float b) noexcept {
+    const float r = a * b;
+#if defined(__aarch64__) || defined(_M_ARM64)
+    if (r == 0.0f) return detail::fz_as_x86(r, static_cast<double>(a) * static_cast<double>(b));
+#endif
+    return r;
+}
+inline float fdiv(float a, float b) noexcept {
+    const float r = a / b;
+#if defined(__aarch64__) || defined(_M_ARM64)
+    if (r == 0.0f && b != 0.0f) return detail::fz_as_x86(r, static_cast<double>(a) / static_cast<double>(b));
+#endif
+    return r;
+}
+// Doble a simple (FCNVDS, y el final de FIPR/FTRV).
+inline float d2f(double d) noexcept {
+    const float r = static_cast<float>(d);
+#if defined(__aarch64__) || defined(_M_ARM64)
+    if (r == 0.0f) return detail::fz_as_x86(r, d);
+#endif
+    return r;
+}
+
 // FMAC: FRn = FR0 * FRm + FRn with a single rounding (the SH-4 FMAC is a fused unit). Recorded
 // here as the one place the choice lives (ADR 16); WP1.5 checks it against the interpreter.
 inline float fmac(float fr0, float frm, float frn) noexcept {
-    return std::fmaf(fr0, frm, frn);
+    const float r = std::fmaf(fr0, frm, frn);
+#if defined(__aarch64__) || defined(_M_ARM64)
+    if (r == 0.0f)
+        return detail::fz_as_x86(r, std::fma(static_cast<double>(fr0), static_cast<double>(frm), static_cast<double>(frn)));
+#endif
+    return r;
 }
 
 // FSCA: FPUL holds an angle as a 16.16 fixed fraction of a turn in its low 16 bits. The result is
@@ -344,7 +397,7 @@ inline void fipr(Ctx& c, unsigned m, unsigned n) noexcept {
     d += static_cast<double>(a[1]) * b[1];
     d += static_cast<double>(a[2]) * b[2];
     d += static_cast<double>(a[3]) * b[3];
-    c.fr[n + 3] = static_cast<float>(d);
+    c.fr[n + 3] = d2f(d);
 }
 
 // FTRV XMTRX,FVn: FV[n] = XMTRX * FV[n], XMTRX being the back bank as a 4x4 column-major matrix.
@@ -358,13 +411,9 @@ inline void ftrv(Ctx& c, unsigned n) noexcept {
         r[i] = static_cast<double>(xm[i]) * x + static_cast<double>(xm[i + 4]) * y +
                static_cast<double>(xm[i + 8]) * z + static_cast<double>(xm[i + 12]) * w;
     }
-    for (unsigned i = 0; i < 4; ++i) c.fr[n + i] = static_cast<float>(r[i]);
+    for (unsigned i = 0; i < 4; ++i) c.fr[n + i] = d2f(r[i]);
 }
 
-namespace detail {
-// RM/DN bits of the last FPSCR value handed to fenv::apply on this thread; all ones = none yet.
-inline thread_local std::uint32_t applied_fp_mode_bits = 0xFFFFFFFFu;
-}  // namespace detail
 
 // LDS Rm,FPSCR: store, swap banks if FR changed, and program the host rounding/denormal mode.
 inline void write_fpscr(Ctx& c, std::uint32_t v) noexcept {

@@ -1183,9 +1183,9 @@ private:
             case Op::FSUB:
                 return pr ? set_drn(drn + " - " + drm) : frn + " -= " + frm + ";";
             case Op::FMUL:
-                return pr ? set_drn(drn + " * " + drm) : frn + " *= " + frm + ";";
+                return pr ? set_drn(drn + " * " + drm) : frn + " = fmul(" + frn + ", " + frm + ");";
             case Op::FDIV:
-                return pr ? set_drn(drn + " / " + drm) : frn + " /= " + frm + ";";
+                return pr ? set_drn(drn + " / " + drm) : frn + " = fdiv(" + frn + ", " + frm + ");";
             case Op::FCMP_EQ:
                 return "c.t = " + (pr ? drn + " == " + drm : frn + " == " + frm) + ";";
             case Op::FCMP_GT:
@@ -1204,7 +1204,7 @@ private:
             case Op::FCNVSD:
                 return set_drn("static_cast<double>(u2f(c.fpul))");
             case Op::FCNVDS:
-                return "c.fpul = f2u(static_cast<float>(" + drn + "));";
+                return "c.fpul = f2u(d2f(" + drn + "));";
             case Op::FSCA:
                 return "fsca(c, " + std::to_string(n & ~1u) + ");";
             case Op::FIPR:

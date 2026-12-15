@@ -156,103 +156,6 @@ void InputMenu::apply_capture(const Binding& b, bool cancelled) {
     dirty_ = true;
 }
 
-void InputMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height,
-                     const std::vector<std::string>& devices) const {
-    if (!open_ || !rgba || width == 0 || height == 0)
-        return;
-    const int w = static_cast<int>(width), h = static_cast<int>(height);
-    // Everything is proportional to the frame, so the screen looks the same at --scale 1 and 4.
-    const unsigned s = std::max(1u, width / 320u);
-    const int pad = static_cast<int>(s) * 6;
-    const int rows = row_count();
-    // Despues de la 9.11 (filas de TRAINING): si no caben, las filas van sin el espacio extra entre ellas.
-    const int roomy = static_cast<int>(text_height(s)) + static_cast<int>(s);
-    const bool fits = roomy * (rows + 5) + pad * 4 + static_cast<int>(s) * 6 <= h;
-    const int line = fits ? roomy : static_cast<int>(text_height(s));
-
-    fill_rect(rgba, pitch, width, height, 0, 0, w, h, kUiShade);
-
-    const int card_w = std::min(w - pad * 2, static_cast<int>(s) * 250);
-    const int card_h = std::min(h - pad * 2, line * (rows + 5) + pad * 2 + static_cast<int>(s) * 6);
-    const int cx = (w - card_w) / 2, cy = (h - card_h) / 2;
-    fill_rect(rgba, pitch, width, height, cx, cy, card_w, card_h, kUiCard);
-
-    // The banner. A plain white block marks it and nothing more: an orange band with white type is
-    // a palette, which nobody owns, while the console's spiral is a registered trademark and
-    // reproducing it in this tool's own UI would be a bad idea however it was drawn.
-    const int banner_h = line + pad;
-    fill_rect(rgba, pitch, width, height, cx, cy, card_w, banner_h, kUiOrange);
-    const int mark = banner_h / 3;
-    fill_rect(rgba, pitch, width, height, cx + pad, cy + (banner_h - mark) / 2, mark, mark,
-              kUiWhite);
-    TextStyle banner{kUiWhite, 0, s};
-    draw_text(rgba, pitch, width, height, cx + pad + mark + pad, cy + pad / 2, "CONTROLLERS",
-              banner);
-
-    const int left = cx + pad;
-    const int right = cx + card_w - pad;
-    int y = cy + banner_h + pad;
-
-    // One row. The selected row is a full-width orange bar with white type, which is the only
-    // strong colour on the card and so reads as the cursor at a glance.
-    auto row = [&](int index, const std::string& name, const std::string& value) {
-        const bool sel = index == row_;
-        if (sel)
-            fill_rect(rgba, pitch, width, height, left - static_cast<int>(s) * 2,
-                      y - static_cast<int>(s), right - left + static_cast<int>(s) * 4, line,
-                      kUiOrange);
-        const TextStyle t{sel ? kUiWhite : kUiInk, 0, s};
-        draw_text(rgba, pitch, width, height, left, y, name, t);
-        if (!value.empty()) {
-            const int vx = right - static_cast<int>(text_width(value, s));
-            draw_text(rgba, pitch, width, height, vx, y, value, t);
-        }
-        y += line;
-    };
-
-    const std::string device_name =
-        device_ == 0 ? std::string("KEYBOARD")
-                     : (player_ + 1 < devices.size()
-                            ? devices[player_ + 1]
-                            : std::string("GAMEPAD ") + (player_ == 0 ? "1" : "2"));
-    row(kPlayerRow, "PLAYER", player_ == 0 ? "< 1 >" : "< 2 >");
-    row(kDeviceRow, "DEVICE", "< " + device_name + " >");
-    row(kDeadzoneRow, "DEAD ZONE", "< " + std::to_string(bindings_.deadzone_percent) + "% >");
-    row(kRampRow, "TRIGGER RAMP", bindings_.trigger_ramp ? "< ON >" : "< OFF >");
-    // Fase 10.4/10.5: la misma pantalla de NETPLAY > TEST CONTROLLER, para el jugador elegido arriba.
-    row(kTestRow, "TEST CONTROLLER", ">");
-    row(kRemapRow, "QUICK REMAP", "A-E, START, COIN >");
-
-    y += static_cast<int>(s);
-    fill_rect(rgba, pitch, width, height, left, y, right - left, static_cast<int>(s), kUiGrey);
-    y += static_cast<int>(s) * 2;
-
-    int binding_row = kFirstBinding;
-    for (const PadControl c : kMenuOrder) {
-        if (!pad_control_menu_visible(c)) continue;
-        const bool waiting = awaiting_ && binding_row == row_;
-        row(binding_row, pad_control_label(c), waiting ? "PRESS ANY INPUT" : editing()[c].label());
-        ++binding_row;
-        if (ends_group(c)) {
-            fill_rect(rgba, pitch, width, height, left, y, right - left, 1, kUiGrey);
-            y += static_cast<int>(s);  // fase 10.4: separaciones mas justas para las filas nuevas
-        }
-    }
-
-    fill_rect(rgba, pitch, width, height, left, y, right - left, 1, kUiGrey);
-    y += static_cast<int>(s);
-    row(reset_row(), "RESET THIS DEVICE", "");
-    row(close_row(), "BACK", "");
-
-    // The footer says how to work the screen, because the screen is the only place that says it.
-    const TextStyle hint{kUiGrey, 0, s};
-    const char* help = awaiting_ ? (device_ == 0 ? "PRESS A KEY, DEL CLEARS, ESC CANCELS"
-                                                 : "PRESS A BUTTON, DEL CLEARS, ESC CANCELS")
-                                 : "ARROWS MOVE, ENTER BINDS, ESC BACK";
-    draw_text(rgba, pitch, width, height, left, cy + card_h - line, help, hint);
-}
-
-
 // --- the system screen ----------------------------------------------------------------------
 
 bool SystemMenu::update_row_visible() const {
@@ -1509,6 +1412,184 @@ std::vector<std::string> wrap_text(const std::string& text, std::size_t chars) {
     }
     return out;
 }
+
+// 9.13: el marco comun del menu (medidas de zn-fighters, colores del port PS2). Lo usan CONTROLLERS y
+// CONTROLLER TEST, para que se vean igual que el menu F1: mismo panel, misma escala, mismo encabezado.
+namespace {
+struct MenuFrame {
+    u32* px;
+    unsigned pitch, width, height;
+    int s, ox, oy, units_w, units_h;
+    unsigned us;
+    int line;
+    static constexpr int kPad = 9, kTop = 34, kRefH = 310, kOptionH = 16, kGap = 8, kDescLines = 2;
+    static constexpr int kBody = kRefH - kTop - 2 - 5 - kDescLines * 10 - 4 - 10 - kPad;  // 226
+    int u(int v) const { return v * s; }
+    void rect(int x, int y, int rw, int rh, u32 c) const { fill_rect(px, pitch, width, height, ox + x, oy + y, rw, rh, c); }
+    void text(int x, int y, unsigned sc, const std::string& str, u32 c) const {
+        draw_text(px, pitch, width, height, ox + x, oy + y, str, TextStyle{c, 0, sc});
+    }
+    static int chars(const std::string& str) { return static_cast<int>(str.size()); }
+    static std::string fit(const std::string& str, std::size_t max) {
+        return str.size() <= max ? str : str.substr(0, max - 3) + "...";
+    }
+};
+
+MenuFrame begin_frame(u32* px, unsigned pitch, unsigned width, unsigned height, const std::string& corner) {
+    const int w = static_cast<int>(width), h = static_cast<int>(height);
+    fill_rect(px, pitch, width, height, 0, 0, w, h, kUiShade);
+    MenuFrame f{px, pitch, width, height, 1, 0, 0, 620, MenuFrame::kRefH, 1u, 1};
+    f.s = std::clamp(std::min(h * 88 / 100 / MenuFrame::kRefH, w * 9 / 10 / 560), 1, 6);  // como SystemMenu::draw
+    f.units_w = std::min(620, w * 9 / 10 / f.s);
+    f.us = static_cast<unsigned>(f.s);
+    f.line = std::max(1, f.s / 2);
+    const int pw = f.units_w * f.s, ph = f.units_h * f.s;
+    f.ox = std::max(0, (w - pw) / 2);
+    f.oy = std::max(0, (h - ph) / 2);
+    f.rect(0, 0, pw, ph, kMPanel);
+    f.rect(0, ph - f.line, pw, f.line, kMFrame);
+    f.rect(0, 0, f.line, ph, kMFrame);
+    f.rect(pw - f.line, 0, f.line, ph, kMFrame);
+    f.rect(0, 0, pw, f.u(1), kMBar);
+    const int pad = MenuFrame::kPad;
+    f.text(f.u(pad), f.u(9), 2 * f.us, "KOF XI", kMTitle);
+    f.rect(f.u(pad + 6 * 12 + 3), f.u(9 + 6), f.u(2), f.u(2), kMDim);
+    f.text(f.u(pad + 6 * 12 + 10), f.u(9), 2 * f.us, "MENU", kMText);
+    f.text(f.u(f.units_w - pad - MenuFrame::chars(corner) * 6 + 1), f.u(13), f.us, corner, kMDim);
+    f.rect(f.u(pad), f.u(MenuFrame::kTop - 4), f.u(f.units_w - 2 * pad), f.line, kMFrame);
+    return f;
+}
+
+// Abajo, como en el menu: la descripcion (2 lineas) y las teclas.
+void end_frame(const MenuFrame& f, const std::string& help, u32 help_color, const std::string& keys) {
+    const int pad = MenuFrame::kPad;
+    const int dy = MenuFrame::kTop + MenuFrame::kBody + 2;
+    f.rect(f.u(pad), f.u(dy), f.u(f.units_w - 2 * pad), f.line, kMFrame);
+    const auto lines = wrap_text(help, static_cast<std::size_t>((f.units_w - 2 * pad) / 6));
+    for (int i = 0; i < std::min(MenuFrame::kDescLines, static_cast<int>(lines.size())); ++i)
+        f.text(f.u(pad), f.u(dy + 5 + i * 10), f.us, lines[static_cast<std::size_t>(i)], help_color);
+    f.text(f.u(pad), f.u(f.units_h - pad - 10), f.us, keys, kMText);
+}
+}  // namespace
+
+}  // namespace (se cierra para definir InputMenu::draw y se vuelve a abrir despues)
+
+// CONTROLLERS (9.13, con el diseno del menu F1): una lista con los ajustes del jugador y sus botones. Si no
+// cabe, se desplaza con la fila elegida (triangulos junto al titulo).
+void InputMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height,
+                     const std::vector<std::string>& devices) const {
+    if (!open_ || !rgba || width == 0 || height == 0)
+        return;
+    const MenuFrame f = begin_frame(rgba, pitch, width, height, "GAME PAUSED     F1: CLOSE");
+    const int pad = MenuFrame::kPad, top = MenuFrame::kTop;
+    const int lx = pad + 6, lw = f.units_w - 2 * pad - 6;
+
+    const std::string device_name =
+        device_ == 0 ? std::string("KEYBOARD")
+                     : (player_ + 1 < devices.size() ? devices[player_ + 1]
+                                                     : std::string("GAMEPAD ") + (player_ == 0 ? "1" : "2"));
+    f.text(f.u(pad), f.u(top), 2 * f.us, "CONTROLS > CONTROLLERS", kMTitle);
+
+    // Las filas, con sus separaciones (-1). Cada fila: etiqueta, valor, si el valor cambia con izq./der.
+    struct Item { int row; std::string label, value; bool has_value; };
+    std::vector<Item> items;
+    items.push_back({kPlayerRow, "PLAYER", player_ == 0 ? "1" : "2", true});
+    items.push_back({kDeviceRow, "DEVICE", device_name, true});
+    items.push_back({kDeadzoneRow, "DEAD ZONE", std::to_string(bindings_.deadzone_percent) + "%", true});
+    items.push_back({kRampRow, "TRIGGER RAMP", bindings_.trigger_ramp ? "ON" : "OFF", true});
+    items.push_back({kTestRow, "TEST CONTROLLER", "", false});
+    items.push_back({kRemapRow, "QUICK REMAP", "A-E, START, COIN", false});
+    items.push_back({-1, "", "", false});
+    int binding_row = kFirstBinding;
+    for (const PadControl c : kMenuOrder) {
+        if (!pad_control_menu_visible(c)) continue;
+        const bool waiting = awaiting_ && binding_row == row_;
+        items.push_back({binding_row, pad_control_label(c), waiting ? "PRESS ANY INPUT" : editing()[c].label(), false});
+        ++binding_row;
+        if (ends_group(c)) items.push_back({-1, "", "", false});
+    }
+    if (!items.empty() && items.back().row == -1) items.pop_back();
+    items.push_back({-1, "", "", false});
+    items.push_back({reset_row(), "RESET THIS DEVICE", "", false});
+    items.push_back({close_row(), "BACK", "", false});
+
+    const int n = static_cast<int>(items.size());
+    int sel = 0;
+    for (int i = 0; i < n; ++i)
+        if (items[static_cast<std::size_t>(i)].row == row_) sel = i;
+    auto item_h = [&](int i) { return items[static_cast<std::size_t>(i)].row < 0 ? MenuFrame::kGap : MenuFrame::kOptionH; };
+    const int list_top = top + 22, list_h = MenuFrame::kBody - 22;
+    auto fits = [&](int from, int to) {
+        int sum = 0;
+        for (int i = from; i <= to; ++i) sum += item_h(i);
+        return sum <= list_h;
+    };
+    scroll_ = std::clamp(scroll_, 0, std::max(0, n - 1));
+    if (sel < scroll_) scroll_ = sel;
+    while (!fits(scroll_, sel)) ++scroll_;
+    while (scroll_ > 0 && fits(scroll_ - 1, n - 1)) --scroll_;
+    if (scroll_ > 0 && scroll_ < sel && items[static_cast<std::size_t>(scroll_)].row < 0) ++scroll_;
+
+    const int value_end = lx + lw - 4;
+    int y = list_top, last = scroll_ - 1;
+    for (int i = scroll_; i < n; ++i) {
+        if (y - list_top + item_h(i) > list_h) break;
+        last = i;
+        const Item& it = items[static_cast<std::size_t>(i)];
+        if (it.row < 0) {
+            f.rect(f.u(lx), f.u(y + MenuFrame::kGap / 2 - 1), f.u(lw), f.line, kMOff);
+            y += MenuFrame::kGap;
+            continue;
+        }
+        const bool lit = i == sel;
+        const bool waiting = awaiting_ && lit;
+        if (lit) {
+            f.rect(f.u(lx - 4), f.u(y), f.u(lw + 4), f.u(MenuFrame::kOptionH - 2), kMSel);
+            f.rect(f.u(lx - 4), f.u(y), f.u(1), f.u(MenuFrame::kOptionH - 2), kMBar);
+        }
+        f.text(f.u(lx), f.u(y + 3), f.us, MenuFrame::fit(it.label, 34), kMText);
+        std::string v = MenuFrame::fit(it.value, 30);
+        if (lit && it.has_value) v = "< " + v + " >";
+        else if (lit && !waiting) v += v.empty() ? ">" : "  >";
+        if (!v.empty())
+            f.text(f.u(value_end - MenuFrame::chars(v) * 6), f.u(y + 3), f.us, v,
+                   waiting || (lit && it.has_value) ? kMTitle : kMText);
+        y += MenuFrame::kOptionH;
+    }
+    // Triangulos de scroll junto al titulo (como en el menu).
+    auto tri = [&](int x, int ty, bool up) {
+        for (int r = 0; r < 4; ++r) {
+            const int half = up ? r : 3 - r;
+            f.rect(f.u(x + 3 - half), f.u(ty + r), f.u(2 * half + 1), f.u(1), kMDim);
+        }
+    };
+    const int ax = lx + lw - 7;
+    if (scroll_ > 0) tri(ax, top + 3, true);
+    if (last < n - 1) tri(ax, top + 10, false);
+    // Jugador y dispositivo, a la izquierda de los triangulos.
+    const std::string who = std::string("PLAYER ") + (player_ == 0 ? "1" : "2") + "  " + MenuFrame::fit(device_name, 24);
+    f.text(f.u(ax - 6 - MenuFrame::chars(who) * 6), f.u(top + 4), f.us, who, kMDim);
+
+    std::string help;
+    const int r = row_;
+    PadControl pc{};
+    if (awaiting_) help = device_ == 0 ? "PRESS THE KEY FOR THIS BUTTON. DEL CLEARS IT, ESC CANCELS."
+                                       : "PRESS THE GAMEPAD BUTTON FOR THIS ONE. DEL CLEARS IT, ESC CANCELS.";
+    else if (r == kPlayerRow) help = "WHICH PLAYER THESE CONTROLS ARE FOR.";
+    else if (r == kDeviceRow) help = "THE KEYBOARD OR THIS PLAYER'S GAMEPAD: EACH ONE KEEPS ITS OWN BUTTONS.";
+    else if (r == kDeadzoneRow) help = "HOW FAR THE STICK MOVES BEFORE IT COUNTS AS A DIRECTION.";
+    else if (r == kRampRow) help = "ANALOG TRIGGERS PRESS THE BUTTON AT HALF WAY. OFF: ONLY WHEN FULLY PRESSED.";
+    else if (r == kTestRow) help = "SEE EVERY BUTTON AS THE GAME GETS IT, FOR THIS PLAYER.";
+    else if (r == kRemapRow) help = "PRESS THE BUTTONS A, B, C, D, E, START AND COIN ONE AFTER ANOTHER.";
+    else if (r == reset_row()) help = "PUTS BACK THE FACTORY BUTTONS OF THIS DEVICE.";
+    else if (r == close_row()) help = "BACK TO THE MENU.";
+    else if (on_binding(r, pc)) help = std::string("ENTER, THEN PRESS THE KEY OR BUTTON FOR ") + pad_control_label(pc) + ". DEL CLEARS IT.";
+    const std::string keys = awaiting_ ? "PRESS A KEY OR BUTTON   DEL CLEAR   ESC CANCEL"
+                                       : "UP/DOWN CHOOSE   LEFT/RIGHT CHANGE   ENTER BIND   ESC BACK";
+    end_frame(f, help, awaiting_ ? kMTitle : kMDim, keys);
+}
+
+namespace {
 }  // namespace
 
 std::string SystemMenu::current_label() const { return describe(current_row()).label; }
@@ -1799,94 +1880,83 @@ void SystemMenu::draw_pad_test(u32* rgba, unsigned pitch, unsigned width, unsign
     const std::uint16_t held = static_cast<std::uint16_t>(~pad_test_);
     const auto on = [&](std::uint16_t bit) { return (held & bit) != 0; };
 
-    const int w = static_cast<int>(width), h = static_cast<int>(height);
-    const unsigned s = std::max(1u, width / 320u);
-    const int si = static_cast<int>(s);
-    const int line = static_cast<int>(text_height(s)) + si;
-    const int pad = si * 6;
-    fill_rect(rgba, pitch, width, height, 0, 0, w, h, kUiShade);
-    const int card_w = std::min(w - pad * 2, si * 250);
-    const int card_h = std::min(h - pad * 2, line * 15 + pad * 2);
-    const int cx = (w - card_w) / 2, cy = (h - card_h) / 2;
-    fill_rect(rgba, pitch, width, height, cx, cy, card_w, card_h, kUiCard);
-    const int banner_h = line + pad;
-    fill_rect(rgba, pitch, width, height, cx, cy, card_w, banner_h, kUiOrange);
-    const int mark = banner_h / 3;
-    fill_rect(rgba, pitch, width, height, cx + pad, cy + (banner_h - mark) / 2, mark, mark, kUiWhite);
-    draw_text(rgba, pitch, width, height, cx + pad + mark + pad, cy + pad / 2, "CONTROLLER TEST",
-              TextStyle{kUiWhite, 0, s});
-    const int left = cx + pad, right = cx + card_w - pad;
-    int y = cy + banner_h + pad;
-    const TextStyle ink{kUiInk, 0, s};
+    // 9.13: el mismo marco del menu F1.
+    const MenuFrame f = begin_frame(rgba, pitch, width, height,
+                                    net_.state == 2 ? "ONLINE     F1: CLOSE" : "GAME PAUSED     F1: CLOSE");
+    const int pad = MenuFrame::kPad, top = MenuFrame::kTop;
+    const int lx = pad + 6, right = f.units_w - pad - 6;
+    f.text(f.u(pad), f.u(top), 2 * f.us,
+           pad_test_from_controllers_ || pad_test_from_controls_ ? "CONTROLS > TEST CONTROLLER" : "NETPLAY > TEST CONTROLLER", kMTitle);
+
     static const char* const kRemapLabels[7] = {"A LP", "B LK", "C HP", "D HK", "E", "START", "COIN"};
-    if (remap_step_ >= 0 && remap_step_ < 7) {
-        const std::string ask = std::string("PRESS THE BUTTON FOR ") + kRemapLabels[remap_step_] + "  (" +
-                                std::to_string(remap_step_ + 1) + "/7)";
-        draw_text(rgba, pitch, width, height, left, y, ask, TextStyle{kUiOrange, 0, s});
+    const bool remapping = remap_step_ >= 0 && remap_step_ < 7;
+    int y = top + 24;
+    if (remapping) {
+        f.text(f.u(lx), f.u(y), f.us,
+               std::string("PRESS THE BUTTON FOR ") + kRemapLabels[remap_step_] + "  (" +
+                   std::to_string(remap_step_ + 1) + "/7)",
+               kMTitle);
     } else {
-        draw_text(rgba, pitch, width, height, left, y,
-                  pad_test_from_controllers_ ? (pad_test_player_ == 1 ? "PLAYER 2" : "PLAYER 1")
-                                             : "PLAYER 1, AS NETPLAY SENDS IT",
-                  ink);
+        f.text(f.u(lx), f.u(y), f.us,
+               pad_test_from_controllers_ ? (pad_test_player_ == 1 ? "PLAYER 2" : "PLAYER 1")
+               : pad_test_from_controls_  ? "PLAYER 1"
+                                          : "PLAYER 1, AS NETPLAY SENDS IT",
+               kMText);
     }
-    y += line;
-    if (!remap_last_.empty()) draw_text(rgba, pitch, width, height, left, y, remap_last_, TextStyle{kUiGrey, 0, s});
-    y += line;
+    if (!remap_last_.empty()) f.text(f.u(lx), f.u(y + 11), f.us, remap_last_, kMDim);
+    y += 28;
 
     // Caja con texto centrado; encendida en naranja.
     auto box = [&](int x, int by, int bw, int bh, const char* label, bool lit) {
-        fill_rect(rgba, pitch, width, height, x, by, bw, bh, lit ? kUiOrange : kUiGrey);
-        if (!lit) fill_rect(rgba, pitch, width, height, x + si, by + si, bw - si * 2, bh - si * 2, kUiCard);
+        if (lit) {
+            f.rect(f.u(x), f.u(by), f.u(bw), f.u(bh), kMBar);
+        } else {
+            f.rect(f.u(x), f.u(by), f.u(bw), f.u(bh), kMOff);
+            f.rect(f.u(x) + f.line, f.u(by) + f.line, f.u(bw) - 2 * f.line, f.u(bh) - 2 * f.line, kMSel);
+        }
         if (label && *label) {
-            const int tw = static_cast<int>(text_width(label, s));
-            draw_text(rgba, pitch, width, height, x + (bw - tw) / 2, by + (bh - static_cast<int>(text_height(s))) / 2,
-                      label, TextStyle{lit ? kUiWhite : kUiInk, 0, s});
+            const int tw = MenuFrame::chars(label) * 6 - 1;
+            f.text(f.u(x + (bw - tw) / 2), f.u(by + (bh - 7) / 2), f.us, label, lit ? kMBarText : kMText);
         }
     };
 
     // Palanca: 3x3, la celda de la direccion se enciende (el centro, en reposo).
-    const int cell = line * 2;
+    constexpr int cell = 30, gapc = 2;
     const int ux = on(kBtnLeft) && !on(kBtnRight) ? 0 : on(kBtnRight) && !on(kBtnLeft) ? 2 : 1;
     const int uy = on(kBtnUp) && !on(kBtnDown) ? 0 : on(kBtnDown) && !on(kBtnUp) ? 2 : 1;
     static const char* const kArrows[3][3] = {{"UL", "U", "UR"}, {"L", "", "R"}, {"DL", "D", "DR"}};
     for (int gy = 0; gy < 3; ++gy)
         for (int gx = 0; gx < 3; ++gx)
-            box(left + gx * (cell + si), y + gy * (cell + si), cell, cell, kArrows[gy][gx], gx == ux && gy == uy);
+            box(lx + gx * (cell + gapc), y + gy * (cell + gapc), cell, cell, kArrows[gy][gx], gx == ux && gy == uy);
 
     // Botones: A B C D E arriba, START y COIN abajo.
-    const int bx0 = left + 3 * (cell + si) + pad * 2;
-    const int bw = std::max(cell, (right - bx0 - si * 8) / 5);
+    const int bx0 = lx + 3 * (cell + gapc) + 18;
+    const int bw = std::max(cell, (right - bx0 - 4 * 4) / 5);
     struct B { const char* label; std::uint16_t bit; };
-    const B top[] = {{"A LP", kBtnA}, {"B LK", kBtnX}, {"C HP", kBtnB}, {"D HK", kBtnY}, {"E", kBtnC}};
+    const B topb[] = {{"A LP", kBtnA}, {"B LK", kBtnX}, {"C HP", kBtnB}, {"D HK", kBtnY}, {"E", kBtnC}};
     // Durante el remapeo se enciende el boton que se esta pidiendo.
-    for (int i = 0; i < 5; ++i) box(bx0 + i * (bw + si * 2), y, bw, cell, top[i].label, on(top[i].bit) || remap_step_ == i);
-    box(bx0, y + cell * 2, bw * 2 + si * 2, cell, "START", on(kBtnStart) || remap_step_ == 5);
-    box(bx0 + (bw + si * 2) * 2, y + cell * 2, bw * 2 + si * 2, cell, "COIN", on(kBtnCoin) || remap_step_ == 6);
+    for (int i = 0; i < 5; ++i) box(bx0 + i * (bw + 4), y, bw, cell, topb[i].label, on(topb[i].bit) || remap_step_ == i);
+    const int wide = bw * 2 + 4;
+    box(bx0, y + 2 * (cell + gapc), wide, cell, "START", on(kBtnStart) || remap_step_ == 5);
+    box(bx0 + (bw + 4) * 2, y + 2 * (cell + gapc), wide, cell, "COIN", on(kBtnCoin) || remap_step_ == 6);
     // Barra mientras se mantiene START para empezar el remapeo.
-    if (remap_step_ < 0 && remap_hold_ > 0) {
-        const int full = bw * 2 + si * 2;
-        fill_rect(rgba, pitch, width, height, bx0, y + cell * 3 + si, static_cast<int>(full * std::min(1.0f, remap_hold_)), si * 2, kUiOrange);
-    }
-    y += 3 * (cell + si) + line;
+    if (remap_step_ < 0 && remap_hold_ > 0)
+        f.rect(f.u(bx0), f.u(y + 3 * (cell + gapc)), static_cast<int>(static_cast<float>(f.u(wide)) * std::min(1.0f, remap_hold_)),
+               f.u(2), kMBar);
+    y += 3 * (cell + gapc) + 8;
 
     // Avisos utiles antes de conectar.
-    const TextStyle warn{kUiOrange, 0, s};
     if (on(kBtnLeft) && on(kBtnRight)) {
-        draw_text(rgba, pitch, width, height, left, y, "LEFT AND RIGHT AT ONCE: THE GAME SEES NEUTRAL", warn);
-        y += line;
+        f.text(f.u(lx), f.u(y), f.us, "LEFT AND RIGHT AT ONCE: THE GAME SEES NEUTRAL", kMTitle);
+        y += 11;
     }
-    if (on(kBtnUp) && on(kBtnDown)) {
-        draw_text(rgba, pitch, width, height, left, y, "UP AND DOWN AT ONCE: THE GAME SEES NEUTRAL", warn);
-        y += line;
-    }
-    const TextStyle hint{kUiGrey, 0, s};
-    if (remap_step_ >= 0) {
-        draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2, "KEY OR GAMEPAD BUTTON, DEL CLEARS", hint);
-        draw_text(rgba, pitch, width, height, left, cy + card_h - line, "ESC SKIPS THIS ONE", hint);
-    } else {
-        draw_text(rgba, pitch, width, height, left, cy + card_h - line * 2, "HOLD START 2 S: QUICK REMAP", hint);
-        draw_text(rgba, pitch, width, height, left, cy + card_h - line, "HOLD ESC TO GO BACK, F1 CLOSES", hint);
-    }
+    if (on(kBtnUp) && on(kBtnDown)) f.text(f.u(lx), f.u(y), f.us, "UP AND DOWN AT ONCE: THE GAME SEES NEUTRAL", kMTitle);
+
+    end_frame(f,
+              remapping ? "A KEY OR A GAMEPAD BUTTON. DEL CLEARS THIS ONE, ESC SKIPS IT."
+                        : "EVERY BUTTON LIGHTS UP AS THE GAME GETS IT. HOLD START 2 S FOR A QUICK REMAP.",
+              remapping ? kMTitle : kMDim,
+              remapping ? "PRESS A KEY OR BUTTON   DEL CLEAR   ESC SKIP" : "HOLD ESC: BACK   F1: CLOSE");
 }
 
 }  // namespace dream::render

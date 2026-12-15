@@ -116,13 +116,13 @@ struct Machine {
                 if (pr)
                     set_dr(c, dn, get_dr(c, dn) * get_dr(c, dm));
                 else
-                    frn *= frm;
+                    frn = fmul(frn, frm);
                 break;
             case Op::FDIV:
                 if (pr)
                     set_dr(c, dn, get_dr(c, dn) / get_dr(c, dm));
                 else
-                    frn /= frm;
+                    frn = fdiv(frn, frm);
                 break;
             case Op::FCMP_EQ:
                 c.t = pr ? (get_dr(c, dn) == get_dr(c, dm)) : (frn == frm);
@@ -155,7 +155,7 @@ struct Machine {
                 set_dr(c, dn, static_cast<double>(u2f(c.fpul)));
                 break;
             case Op::FCNVDS:
-                c.fpul = f2u(static_cast<float>(get_dr(c, dn)));
+                c.fpul = f2u(d2f(get_dr(c, dn)));
                 break;
             case Op::FSCA:
                 fsca(c, dn);
