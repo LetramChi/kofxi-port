@@ -3191,22 +3191,26 @@ struct Live {
     // oscuro, que se lee igual sobre escenarios claros. Unidades del juego (112 = un personaje), como
     // en Mad Gear. Centrado bajo el letrero HIT COMBO (medido en 640x480: P1 65, P2 575).
     // 0.9.15: a la derecha, en otra caja y en amarillo, el stun que hizo el combo ("32DMG" "45STUN", el numero pegado a
-    // la palabra), con la letra a dos tercios del tamano anterior para que las dos cajas quepan en los dos lados;
-    // dentro de la imagen si se acercan al borde.
+    // la palabra). Las dos cajas no pasan del ancho del letrero HIT COMBO (medido en 640x480: x 9..121 para P1 y
+    // 519..631 para P2): la letra es la mas grande con la que cabe el caso mas ancho ("888DMG" "888STUN"), asi no
+    // cambia de tamano cuando el dano pasa de 99.
     void draw_combo(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
-        const int s = static_cast<int>(std::max(1u, h / 360u));
+        const int left[2] = {static_cast<int>(9u * w / 640u), static_cast<int>(519u * w / 640u)};
+        const int avail = static_cast<int>(112u * w / 640u);
+        auto text_w = [](const char* t, int s) { return static_cast<int>(dream::render::text_width(t, static_cast<unsigned>(s))); };
+        // ancho de una caja (con su borde) y de las dos juntas, para una escala s
+        auto box_w = [&](const char* num, const char* word, int s) { return text_w(num, s) + text_w(word, s) + 4 * s; };
+        auto pair_w = [&](const char* a, const char* b, int s) { return box_w(a, "DMG", s) + 2 * s + box_w(b, "STUN", s); };
+        int s = static_cast<int>(std::max(1u, h / 360u));
+        while (s > 1 && pair_w("888", "888", s) > avail) --s;
         const auto us = static_cast<unsigned>(s);
-        const int pad = 2 * s, join = 2 * s, between = 6 * s;  // borde de la caja, numero-palabra, entre cajas
-        auto width = [&](const char* num, const char* word) {
-            return static_cast<int>(dream::render::text_width(num, us) + dream::render::text_width(word, us)) - 2 * s + join;
-        };
         auto box = [&](int x, int y, const char* num, const char* word, std::uint32_t ink) {
-            const int bw = width(num, word);
-            dream::render::fill_rect(px, w, w, h, x - pad, y - pad, bw + 2 * pad,
+            // x es el borde izquierdo de la caja; el texto va 2*s adentro y la palabra 2*s despues del numero
+            dream::render::fill_rect(px, w, w, h, x, y - 2 * s, box_w(num, word, s),
                                      static_cast<int>(dream::render::text_height(us)) + 3 * s, 0xB0000000u);
-            dream::render::draw_text(px, w, w, h, x, y, num, dream::render::TextStyle{ink, 0, us});
-            const int nx = x + static_cast<int>(dream::render::text_width(num, us)) - s + join;
-            dream::render::draw_text(px, w, w, h, nx, y, word, dream::render::TextStyle{ink, 0, us});
+            dream::render::draw_text(px, w, w, h, x + 2 * s, y, num, dream::render::TextStyle{ink, 0, us});
+            dream::render::draw_text(px, w, w, h, x + 2 * s + text_w(num, s) + s, y, word,
+                                     dream::render::TextStyle{ink, 0, us});
         };
         for (unsigned side = 0; side < 2; ++side) {
             const int dmg = kofxi_combo_damage(side);
@@ -3215,14 +3219,11 @@ struct Live {
             char a[12], b[12];
             std::snprintf(a, sizeof a, "%d", dmg);
             std::snprintf(b, sizeof b, "%d", std::max(stun, 0));
-            const int wa = width(a, "DMG");
-            const int tw = stun >= 0 ? wa + between + width(b, "STUN") : wa;
-            const int cx = static_cast<int>((side == 0 ? 65u : 575u) * w / 640u);  // centro de HIT COMBO
-            const int margin = 3 * s;
-            const int x = std::clamp(cx - tw / 2, margin, std::max(margin, static_cast<int>(w) - tw - margin));
+            const int tw = stun >= 0 ? pair_w(a, b, s) : box_w(a, "DMG", s);
+            const int x = left[side] + std::max(0, (avail - tw) / 2);  // centrado bajo HIT COMBO
             const int y = static_cast<int>(244u * h / 480u);
             box(x, y, a, "DMG", 0xFFFFFFFFu);
-            if (stun >= 0) box(x + wa + between, y, b, "STUN", 0xFF40D6FFu);
+            if (stun >= 0) box(x + box_w(a, "DMG", s) + 2 * s, y, b, "STUN", 0xFF40D6FFu);
         }
     }
 
