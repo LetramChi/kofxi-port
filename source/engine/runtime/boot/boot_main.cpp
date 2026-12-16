@@ -3906,6 +3906,7 @@ struct Live {
     }
 
     // Reune lo que va en cada panel segun lo que se esta jugando, y sube a la GPU solo lo que cambio.
+    PanelData panel_memo[2];  // 0.9.17: nombre y equipo de la ultima pelea (ver update_panels)
     void update_panels(VkCommandBuffer cmd) {
         panel_visible[0] = panel_visible[1] = false;
         if (!panels_active || !memory_) return;
@@ -3961,14 +3962,48 @@ struct Live {
                 d.leader = fv.leader[side];
                 d.on_screen = fv.on_screen[side];
             }
-            // Seccion INPUT HISTORY: repeticion o partida en vivo, o la pelea propia sin red. Lo que juega la
-            // CPU no tiene botones que mostrar.
+            // 0.9.17: fuera de la pelea (seleccion de personajes, pantalla del ganador, NEXT STAGE) el nombre y el
+            // equipo de la ultima pelea siguen a la vista en los dos paneles, hasta que empieza la siguiente.
+            PanelData& memo = panel_memo[side];
+            if (!d.name.empty()) {
+                memo.name = d.name;
+                memo.name_ink = d.name_ink;
+            } else if (players > 0) {
+                d.name = memo.name;
+                d.name_ink = memo.name_ink;
+                if (d.name.empty() && side == 0 && !net) {  // antes de la primera pelea: el NAME de este PC
+                    d.name = kofxi_net_clean_name(settings.net_name);
+                    if (d.name.empty()) {
+                        d.name = "PLAYER 1";
+                        d.name_ink = kHudGrey;
+                    }
+                }
+            }
+            if (d.show_team) {
+                memo.show_team = true;
+                for (unsigned i = 0; i < 3; ++i) {
+                    memo.team[i] = d.team[i];
+                    memo.team_ko[i] = d.team_ko[i];
+                }
+                memo.leader = d.leader;
+                memo.on_screen = d.on_screen;
+            } else if (settings.team_names && memo.show_team && !fight_known) {
+                d.show_team = true;
+                for (unsigned i = 0; i < 3; ++i) {
+                    d.team[i] = memo.team[i];
+                    d.team_ko[i] = memo.team_ko[i];
+                }
+                d.leader = memo.leader;
+                d.on_screen = memo.on_screen;
+            }
+            // Seccion INPUT HISTORY: repeticion o partida en vivo, o la pelea propia sin red. 0.9.17: tambien el
+            // lado de la CPU (lo que hace ese mando, en reposo si nadie lo usa), para que los dos paneles se vean igual.
             bool history_on = false;
             if (settings.input_history) {
                 if (rs.playing) {
                     d.history = rs.history[side];
                     history_on = true;
-                } else if (live_hist && !li.cpu[side]) {
+                } else if (live_hist) {
                     d.history = li.history[side];
                     history_on = true;
                 }
