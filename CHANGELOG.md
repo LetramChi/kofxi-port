@@ -4,7 +4,7 @@ What changed in each version of the KOF XI Atomiswave PC port. Downloads are on 
 
 Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. Version 0.9.13 follows 9.12.1.
 
-## 0.9.17 — in progress
+## 0.9.17 — 2026-12-16
 
 Safer and steadier netplay.
 
