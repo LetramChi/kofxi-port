@@ -656,8 +656,9 @@ dream::render::SystemSettings load_settings(const std::string& path) {
             if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
             s.net_address = v.substr(0, 21);
         } else if (key == "net_delay") {
-            s.net_delay = value == "auto" ? dream::render::kNetDelayAuto
-                                          : static_cast<unsigned>(std::min(6ul, std::strtoul(value.c_str(), nullptr, 10)));
+            s.net_delay = value == "auto"       ? dream::render::kNetDelayAuto
+                          : value == "auto_low" ? dream::render::kNetDelayAutoLow
+                                                : static_cast<unsigned>(std::min(6ul, std::strtoul(value.c_str(), nullptr, 10)));
         } else if (key == "net_recent") {
             std::string v = value;
             if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
@@ -788,6 +789,7 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
     out << "net_mode=" << (s.net_host ? "host" : s.net_watch ? "watch" : "join") << '\n';
     if (!s.net_address.empty()) out << "net_address=" << s.net_address << '\n';
     if (s.net_delay == dream::render::kNetDelayAuto) out << "net_delay=auto\n";
+    else if (s.net_delay == dream::render::kNetDelayAutoLow) out << "net_delay=auto_low\n";
     else out << "net_delay=" << s.net_delay << '\n';
     if (!s.net_recent.empty()) {
         out << "net_recent=";
@@ -2617,18 +2619,20 @@ struct Live {
             return;
         }
         std::string net;
+        // 0.9.17: cada lado lleva su eleccion (AUTO, AUTO LOW o fijo); el invitado tambien.
+        const std::string delay = s.net_delay == dream::render::kNetDelayAuto      ? std::string("auto")
+                                  : s.net_delay == dream::render::kNetDelayAutoLow ? std::string("auto_low")
+                                                                                   : std::to_string(s.net_delay);
         if (s.net_host) {
-            const std::string delay =
-                s.net_delay == dream::render::kNetDelayAuto ? std::string("auto") : std::to_string(s.net_delay);
             net = "host,port=7000,delay=" + delay + ",window=" + std::to_string(s.net_window);
         } else {
             // El retraso lo elige el anfitrion (viaja en el GO); este es solo el valor de partida.
             std::string addr = s.net_address;
             if (const std::string code = match_code_of(addr); !code.empty()) {
-                net = "join=code:" + code + ",port=7000,delay=2";  // por internet (fase 10.2)
+                net = "join=code:" + code + ",port=7000,delay=" + delay;  // por internet (fase 10.2)
             } else {
                 if (addr.find(':') == std::string::npos) addr += ":7000";
-                net = "join=" + addr + ",port=7000,delay=2";
+                net = "join=" + addr + ",port=7000,delay=" + delay;
             }
         }
         // Nombre del jugador (fase 9.4): viaja en el saludo de la sala; no toca la sincronia.
@@ -2674,6 +2678,7 @@ struct Live {
                            them + " (" + shown_peer(ns.peer) + ")";
             }
             st.delay = static_cast<int>(ns.delay);
+            st.delay_auto = ns.delay_auto;
             st.line2 = "PING " + std::to_string(ns.ping) + " MS  DELAY YOU " + std::to_string(ns.delay) + " / RIVAL " +
                        std::to_string(ns.rival_delay) + "  ROLLBACK " + std::to_string(ns.window);
             st.line3 = ns.desync              ? "DESYNC DETECTED"
@@ -2895,12 +2900,13 @@ struct Live {
     // Aviso grande en el centro (fase 9.1): conexion inestable con cuenta regresiva, conexion
     // recuperada, o el rival ya no esta (con la forma de volver a jugar solo).
     void draw_net_banner(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const KofxiNetStatus& ns) {
-        std::string title, detail, hint;
+        std::string title, detail, hint, report;
         std::uint32_t band = dream::render::kUiOrange;
         if (ns.remote_gone) {
             title = net_gone_text(ns.remote_reason, ns.peer_name);
             detail = "THE NETPLAY SESSION HAS ENDED";
             hint = "ENTER OR A: PLAY OFFLINE    F1: MENU";
+            report = kofxi_net_gaps_text(ns);  // 0.9.17: esperas y huecos de la conexion, si los hubo
         } else if (ns.unstable) {
             title = "CONNECTION UNSTABLE";
             detail = "RECONNECTING... " + std::to_string(ns.unstable_left);
@@ -2919,7 +2925,7 @@ struct Live {
         }
         const unsigned s = std::max(2u, 2u * (w / kGuestWidth));
         const int line = static_cast<int>(dream::render::text_height(s)) + static_cast<int>(2 * s);
-        const int rows = 1 + (detail.empty() ? 0 : 1) + (hint.empty() ? 0 : 1);
+        const int rows = 1 + (detail.empty() ? 0 : 1) + (report.empty() ? 0 : 1) + (hint.empty() ? 0 : 1);
         // Titulo grande; si no cabe (nombre largo: "SDX | LETRAM CHI MARTEL CLOSED THE GAME") va al tamano
         // del resto del aviso, que con 24 caracteres de nombre cabe entero.
         unsigned ts = s + s / 2;
@@ -2927,6 +2933,7 @@ struct Live {
         unsigned tw = dream::render::text_width(title, ts);
         tw = std::max(tw, dream::render::text_width(detail, s));
         tw = std::max(tw, dream::render::text_width(hint, s));
+        tw = std::max(tw, dream::render::text_width(report, s));
         const int bw = static_cast<int>(tw) + static_cast<int>(16 * s);
         const int bh = line * (rows + 1) + static_cast<int>(dream::render::text_height(s / 2 + 1));
         const int bx = (static_cast<int>(w) - bw) / 2, by = (static_cast<int>(h) - bh) / 2;
@@ -2943,6 +2950,7 @@ struct Live {
         };
         centered(title, ts, band);
         if (!detail.empty()) centered(detail, s, dream::render::kUiWhite);
+        if (!report.empty()) centered(report, s, 0xFF2DC8EEu);  // amarillo
         if (!hint.empty()) centered(hint, s, dream::render::kUiGrey);
     }
 

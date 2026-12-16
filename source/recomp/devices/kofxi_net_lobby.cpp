@@ -597,6 +597,7 @@ struct Config {
     unsigned short port = 7000;
     unsigned delay = 2, window = 6, timeout = 300;
     bool delay_auto = false;  // el anfitrion elige el retraso segun el ping
+    unsigned adapt_max = 0;   // 0.9.17: con AUTO cada lado ajusta el suyo durante la partida (hasta 6, o 2 con AUTO LOW)
     std::string name;         // nombre del jugador (F2 -> NETPLAY -> NAME); vacio: el del PC
 };
 
@@ -642,7 +643,10 @@ void parse(const char* e, Config& c) {
         if (k == "host") c.host = true;
         else if (k == "join") c.join = v;
         else if (k == "port") c.port = static_cast<unsigned short>(std::atoi(v.c_str()));
-        else if (k == "delay" && v == "auto") c.delay_auto = true;
+        else if (k == "delay" && (v == "auto" || v == "auto_low")) {
+            c.delay_auto = true;
+            c.adapt_max = v == "auto" ? 6 : 2;
+        }
         else if (k == "delay") c.delay = static_cast<unsigned>(std::clamp(std::atoi(v.c_str()), 0, 10));
         else if (k == "window") c.window = static_cast<unsigned>(std::clamp(std::atoi(v.c_str()), 1, 12));
         else if (k == "timeout") c.timeout = static_cast<unsigned>(std::max(5, std::atoi(v.c_str())));
@@ -1323,7 +1327,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                 say("", use_state ? "los dos PCs tienen el mismo estado de arranque: se salta el arranque"
                               : "estado de arranque distinto o ausente en un PC: arranque normal");
                 const double rtt = median(rtts);
-                chosen_delay = c.delay_auto ? kofxi_net_suggest_delay(rtt) : c.delay;
+                chosen_delay = c.delay_auto ? std::min(kofxi_net_suggest_delay(rtt), c.adapt_max) : c.delay;
                 say(fmt_ui("SAVE DATA SENT. PING %.0f MS, DELAY %u. STARTING...", rtt, chosen_delay),
                     "partidas guardadas entregadas en %.1f s; ping %.0f ms, retraso %u%s; empezando",
                     secs_since(phase_t), rtt, chosen_delay, c.delay_auto ? " (automatico)" : "");
@@ -1568,16 +1572,19 @@ error_ui("THE SAVE DATA ARRIVED DAMAGED");
                 last_data = Clock::now();
             } else if (type == kGo && welcomed && (done || got == chunks)) {
                 // El anfitrion decide el retraso de los dos lados (fijo o segun el ping).
-                const auto d = r.get<std::uint8_t>();
+                const auto d = r.get<std::uint8_t>();  // retraso que eligio el anfitrion
                 const auto st = r.get<std::uint8_t>();
                 if (!keyed || !r.ok || r.at + 16 > r.n || !kofxi_crypt_tag_ok(session_key, "kofxi host", buf + r.at)) {
                     error = std::string("el anfitrion no coincide: ") + reject_text(kBadKey);
                     error_ui(std::string("THE HOST DOES NOT MATCH: ") + reject_text_en(kBadKey));
                     return false;
                 }
-                if (d <= 10) c.delay = d;
+                // 0.9.17: el invitado con AUTO parte con el del anfitrion (mismo ping) y despues ajusta el suyo;
+                // con un numero fijo usa el suyo.
+                if (c.delay_auto && d <= 10) c.delay = std::min<unsigned>(d, c.adapt_max);
                 use_state = st != 0 && my_state != 0;
-                say(fmt_ui("HOST CHOSE DELAY %u. STARTING...", c.delay), "el anfitrion eligio retraso %u%s", c.delay, use_state ? "; se usa el estado de arranque" : "");
+                say(fmt_ui("INPUT DELAY %u. STARTING...", c.delay), "retraso propio %u (el anfitrion eligio %u)%s", c.delay, d,
+                    use_state ? "; se usa el estado de arranque" : "");
                 // Responder a los GO repetidos un momento, por si se pierde el primer GOACK.
                 const auto end = Clock::now() + std::chrono::milliseconds(400);
                 sock.send(msg(kGoAck));
@@ -1606,6 +1613,7 @@ error_ui("THE SAVE DATA ARRIVED DAMAGED");
                       ",player=" + (c.host ? "0" : "1") + ",delay=" + std::to_string(c.delay) +
                       ",window=" + std::to_string(window) + ",prefix" + (test ? ",test" : "") +
                       ",me=" + my_name + ",them=" + peer_name;
+    if (c.delay_auto) net += ",adapt=" + std::to_string(c.adapt_max);
     {
         // Huella de ejecutable y datos (9.9.2): el anfitrion la compara con la de cada espectador.
         char t[48];

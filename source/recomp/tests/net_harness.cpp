@@ -88,6 +88,13 @@ int main(int argc, char** argv) {
     dream::sh4::Ctx c{};
     auto next = std::chrono::steady_clock::now();
     if (!kofxi_net_on()) return 2;
+    // 0.9.17: con retrasos distintos (automatico) un lado termina antes y el otro queda congelado esperando:
+    // al irse el rival se pasa directo a la comprobacion.
+    struct Gone {};
+    kofxi_net_set_host_wait([] {
+        KofxiNetStatus st;
+        if (kofxi_net_status(st) && st.remote_gone) throw Gone{};
+    });
     for (;;) {
         try {
             for (;;) {
@@ -119,6 +126,8 @@ int main(int argc, char** argv) {
                 }
             }
         } catch (const Resume&) {
+        } catch (const Gone&) {
+            goto done;
         }
     }
 done:
@@ -149,5 +158,12 @@ done:
                 g_player, (unsigned long long)checked, (unsigned long long)bad, (long long)first_bad,
                 (unsigned long long)loads);
     std::fflush(stdout);
+    // Con retraso automatico (adapt=) la referencia de retraso fijo no aplica: se comparan los archivos de los dos lados.
+    const char* e = std::getenv("KOFXI_NET");
+    if (e && std::strstr(e, "adapt=")) {
+        std::printf("jugador %d: retraso automatico: comparar %s con el del rival\n", g_player, argv[3]);
+        std::fflush(stdout);
+        std::_Exit(0);
+    }
     std::_Exit(bad ? 1 : 0);
 }

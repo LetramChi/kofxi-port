@@ -2,6 +2,7 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <string>
 
 namespace dream { class System; }
 namespace dream::sh4 { struct Ctx; }
@@ -45,6 +46,11 @@ struct KofxiNetStatus {
     int player = 0;            // 1 o 2
     unsigned delay = 0, window = 0, ping = 0, last_rollback = 0;
     unsigned rival_delay = 0;  // retraso del control del rival (fase 10.3: cada uno puede cambiar el suyo)
+    bool delay_auto = false;   // 0.9.17: el retraso propio lo ajusta el ping al empezar cada pelea y en cada KO
+    // 0.9.17: cortes de la conexion durante las peleas: esperas de 0,1 s o mas a las entradas del rival y
+    // huecos de 3 cuadros o mas entre sus paquetes (lo que deja una conexion mala o un "lag switch").
+    unsigned long long long_waits = 0, input_gaps = 0;
+    unsigned longest_wait_ms = 0, longest_gap_frames = 0;
     unsigned long long rollbacks = 0, desync_frame = 0;
     char peer[64] = {};
     char name[32] = {}, peer_name[32] = {};  // nombres de los jugadores (fase 9.4, hasta 24); vacio si no hay
@@ -64,6 +70,8 @@ bool kofxi_net_status(KofxiNetStatus& out);
 // Cambia el retraso del control propio durante la partida (fase 10.3), 0-6. Se aplica en el cuadro
 // siguiente y se avisa al rival; puede llamarse desde cualquier hilo.
 void kofxi_net_set_local_delay(unsigned delay);
+// Texto corto del informe de cortes para el final de la partida (en ingles): vacio si no hubo nada que contar.
+std::string kofxi_net_gaps_text(const KofxiNetStatus& s);
 
 // Aviso de despedida al rival (fase 9.1): 1 salio de la partida (LEAVE), 2 cerro el juego.
 // Se manda una sola vez; kofxi_net_finish lo manda con 2 si nadie lo mando antes.

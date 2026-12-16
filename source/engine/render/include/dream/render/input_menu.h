@@ -29,8 +29,12 @@ namespace dream::render {
 // y lineas. Tema "clasico oscuro" (despues de la 9.11): el naranja de siempre sobre una tarjeta carbon al
 // 85% que deja ver el juego, con letras claras.
 inline std::uint32_t kUiOrange = 0xFF2D8BEEu;  // RGBA, red in the low byte
-// SystemSettings::net_delay: el anfitrion elige el retraso de los dos lados segun el ping.
+// SystemSettings::net_delay: el retraso sale del ping. Al empezar lo elige el anfitrion; desde la 0.9.17
+// cada lado lo vuelve a calcular para su control al empezar cada pelea y en cada KO (AUTO hasta 6
+// cuadros, AUTO LOW hasta 2: menos retraso, mas correcciones).
 constexpr unsigned kNetDelayAuto = 7;
+constexpr unsigned kNetDelayAutoLow = 8;
+constexpr bool net_delay_is_auto(unsigned d) { return d == kNetDelayAuto || d == kNetDelayAutoLow; }
 inline std::uint32_t kUiWhite = 0xFFFFFFFFu;
 inline std::uint32_t kUiCard = 0xD91E1818u;   // carbon (24, 24, 30) al 85%
 inline std::uint32_t kUiInk = 0xFFECECECu;
@@ -248,6 +252,7 @@ struct NetMenuStatus {
     int state = 0;           // 0 sin red, 1 conectando, 2 en partida
     bool watching = false;   // con state 1: mirando como espectador (9.9.2)
     int delay = -1;          // en partida: retraso del control propio (fase 10.3), se cambia desde el menu
+    bool delay_auto = false; // 0.9.17: ese retraso lo ajusta el ping (hasta que se cambia a mano)
     std::string line1, line2, line3;
     std::vector<NetFoundHost> found;  // hasta 4
 };

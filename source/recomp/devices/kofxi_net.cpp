@@ -158,6 +158,20 @@ struct Net {
     KofxiChannel chan;
     std::vector<std::uint8_t> seal_buf, open_buf;
     std::uint64_t rejected_logged = 0;
+    // 0.9.17: retraso automatico. adapt_max 0: fijo. Ping del rival cada 250 ms durante los ultimos 16 s;
+    // al empezar cada pelea y en cada KO se recalcula el retraso del control propio.
+    unsigned adapt_max = 0;
+    bool adapt_on = false;
+    std::deque<std::pair<double, double>> pings;  // (cuando, ping)
+    unsigned lower_votes = 0;
+    unsigned kos_seen = 0xFFFFFFFFu;
+    std::uint64_t adapt_next_test = 600;  // banco de prueba: cada 600 cuadros
+    // 0.9.17: cortes durante las peleas (con los personajes en escena).
+    bool live_fight = false;
+    double stall_run_t0 = 0;
+    std::uint64_t long_waits = 0, input_gaps = 0;
+    double longest_wait_us = 0, longest_gap_us = 0;
+    double last_poll_us = 0, prev_peer_rx_us = 0;
     // Red simulada.
     bool sim = false;
     unsigned lat_ms = 0, jitter_ms = 0;
@@ -381,6 +395,20 @@ GekkoNetResult** sim_receive(int* length) {
     }
     if (r && *length > 0) N.last_rx_us = now_us();
     if (r) *length = kept;
+    // 0.9.17: hueco entre paquetes del rival. Solo cuenta si este PC estuvo escuchando todo ese rato (si un
+    // cuadro largo de este PC lo tuvo ocupado, el silencio no es del rival) y en plena pelea.
+    const double now = now_us();
+    if (r && kept > 0) {
+        if (N.started && !N.remote_gone && N.live_fight && N.prev_peer_rx_us > 0 && now - N.last_poll_us < 25000.0) {
+            const double gap = now - N.prev_peer_rx_us;
+            if (gap >= 3 * 16667.0) {
+                ++N.input_gaps;
+                N.longest_gap_us = std::max(N.longest_gap_us, gap);
+            }
+        }
+        N.prev_peer_rx_us = now;
+    }
+    N.last_poll_us = now;
     return r;
 }
 
@@ -400,6 +428,10 @@ void update_link() {
         gekko_network_stats(N.sess, 1 - N.player, &N.last_ns);
         N.have_ns = true;
         N.last_ns_us = now;
+        if (N.last_ns.last_ping > 0) {
+            N.pings.emplace_back(now, static_cast<double>(N.last_ns.last_ping));
+            while (!N.pings.empty() && now - N.pings.front().first > 16e6) N.pings.pop_front();
+        }
     }
     // Si ESTE PC estuvo ocupado (un cuadro largo al cargar la seleccion o una pelea), no estuvo
     // escuchando: ese rato no cuenta como silencio del rival. Antes salia "inestable/recuperada"
@@ -493,7 +525,9 @@ void init() {
         else if (k == "mcode") N.match_code = v;
         else if (k == "mtok") N.match_token = v;
         else if (k == "key") key_hex = v;
+        else if (k == "adapt") N.adapt_max = static_cast<unsigned>(std::clamp(std::atoi(v.c_str()), 0, 6));
     });
+    N.adapt_on = N.adapt_max > 0;
     if (!key_hex.empty()) {
         std::uint8_t key[32];
         if (kofxi_crypt_unhex(key_hex, key, sizeof key)) N.chan.set(key, N.player == 0);
@@ -661,6 +695,8 @@ void session_events() {
                 N.started = true;
                 N.started_at_us = now_us();
                 N.last_rx_us = N.started_at_us;
+                // 0.9.17: cada lado puede partir con otro retraso (fijo propio o automatico): se avisa al rival.
+                send_control('D', static_cast<unsigned char>(N.delay));
                 netlog("kofxi red: sesion iniciada tras %.1f s de espera\n",
                              (N.started_at_us - N.wait_t0) / 1e6);
                 break;
@@ -688,6 +724,7 @@ void stall() {
     update_link();
     ++N.stalls;
     N.last_stall_us = t0;
+    if (N.started && N.stall_run_t0 <= 0) N.stall_run_t0 = t0;
     N.pending_flags |= 1u;  // espero a la red antes de este cuadro
     if (!N.started && t0 - N.wait_t0 > N.timeout_s * 1e6) fatal("el rival no se conecto a tiempo");
     // La ventana sigue viva: se presenta unas 60 veces por segundo mientras se espera.
@@ -795,6 +832,51 @@ void replay_finish(int from, int to) {
 
 }  // namespace
 
+// 0.9.17: retraso del control propio segun el ping de los ultimos 16 s: la mitad del ping del medio mas lo que
+// suele apartarse de el (desviacion mediana) y 4 ms de margen, en cuadros, entre 1 y el tope (6 con AUTO, 2 con
+// AUTO LOW). Sube de inmediato; baja solo si dos ajustes seguidos lo piden (cada cambio repite o descarta
+// algunas entradas propias, por eso solo se hace al empezar la pelea y en los KO).
+static unsigned adapt_want() {
+    std::vector<double> v;
+    for (const auto& p : N.pings) v.push_back(p.second);
+    if (v.size() < 8) return N.delay;
+    std::sort(v.begin(), v.end());
+    const double med = v[v.size() / 2];
+    std::vector<double> dev;
+    for (double x : v) dev.push_back(std::fabs(x - med));
+    std::sort(dev.begin(), dev.end());
+    const double spread = dev[dev.size() / 2];
+    const double ms = (med + spread) / 2.0 + 4.0;
+    const int frames = static_cast<int>(std::ceil(ms / (1000.0 / 60.0)));
+    return static_cast<unsigned>(std::clamp(frames, 1, static_cast<int>(N.adapt_max)));
+}
+
+static void adapt_check(const char* why, int frame) {
+    if (!N.adapt_on || !N.started || N.remote_gone) return;
+    const unsigned want = adapt_want();
+    if (want > N.delay || (want < N.delay && N.lower_votes >= 1)) {
+        netlog("kofxi red: cuadro %d (%s): retraso automatico %u -> %u (ping de los ultimos 16 s, %zu medidas)\n",
+               frame, why, N.delay, want, N.pings.size());
+        g_pending_delay = static_cast<int>(want);
+        N.lower_votes = 0;
+    } else if (want < N.delay) {
+        ++N.lower_votes;
+    } else {
+        N.lower_votes = 0;
+    }
+}
+
+// Miembros derrotados de los dos equipos (vida 0xFFFF): cambia en cada KO.
+static unsigned kos_now(const unsigned char* ram) {
+    unsigned n = 0;
+    for (unsigned side = 0; side < 2; ++side)
+        for (unsigned i = 0; i < 3; ++i) {
+            const std::uint32_t at = 0x27CB54u + side * 0x1F8u + 0x154u + i * 0x20u;
+            if ((ram[at] | ram[at + 1] << 8) == 0xFFFF) ++n;
+        }
+    return n;
+}
+
 bool kofxi_net_status(KofxiNetStatus& out) {
     out = KofxiNetStatus{};
     if (!N.init || !N.on || N.solo) return false;
@@ -815,6 +897,11 @@ bool kofxi_net_status(KofxiNetStatus& out) {
     out.player = N.player + 1;
     out.delay = N.delay;
     out.rival_delay = N.rival_delay;
+    out.delay_auto = N.adapt_on;
+    out.long_waits = N.long_waits;
+    out.input_gaps = N.input_gaps;
+    out.longest_wait_ms = static_cast<unsigned>(N.longest_wait_us / 1000.0);
+    out.longest_gap_frames = static_cast<unsigned>(N.longest_gap_us / 16667.0);
     out.window = N.window;
     out.last_rollback = N.last_rollback;
     out.rollbacks = N.episodes;
@@ -1227,6 +1314,38 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
                     }
                     kofxi_replay_net_key(sys, a.frame, t_before);
                 }
+                // 0.9.17: esperas largas al rival, pelea en curso (para los cortes) y momentos del retraso automatico.
+                if (!a.rolling_back && !N.solo) {
+                    if (N.stall_run_t0 > 0) {
+                        const double waited = now_us() - N.stall_run_t0;
+                        if (waited >= 100000.0 && N.live_fight) {
+                            ++N.long_waits;
+                            N.longest_wait_us = std::max(N.longest_wait_us, waited);
+                        }
+                        N.stall_run_t0 = 0;
+                    }
+                    if (no_game) {
+                        N.live_fight = N.started;
+                        if (static_cast<std::uint64_t>(a.frame) >= N.adapt_next_test) {
+                            adapt_check("prueba", a.frame);
+                            N.adapt_next_test += 600;
+                        }
+                    } else {
+                        const unsigned char* ram = sys.memory.ram();
+                        const bool fight = (N.match_sig & 0xFFFFu) == 0x0303u && kofxi_replay_fighters_present(ram);
+                        if (fight) {
+                            const unsigned k = kos_now(ram);
+                            if (!N.live_fight) {
+                                N.kos_seen = k;
+                                adapt_check("empieza la pelea", a.frame);
+                            } else if (k != N.kos_seen) {
+                                N.kos_seen = k;
+                                adapt_check("KO", a.frame);
+                            }
+                        }
+                        N.live_fight = fight;
+                    }
+                }
                 if (a.frame >= 0) {
                     const auto fi = static_cast<std::size_t>(a.frame);
                     if (N.rec.size() <= fi) {
@@ -1401,6 +1520,7 @@ void kofxi_net_linger(int ms) {
 unsigned kofxi_net_unconfirmed_tail() { return (N.on && !N.solo) ? N.window + N.delay + 2 : 0; }
 
 void kofxi_net_set_local_delay(unsigned delay) {
+    N.adapt_on = false;  // 0.9.17: elegido a mano: el automatico no lo vuelve a cambiar en esta partida
     g_pending_delay = static_cast<int>(std::min(delay, 6u));
 }
 
@@ -1480,6 +1600,15 @@ void kofxi_net_report() {
                                          : N.state_want  ? "normal (no se pudo cargar el estado acordado)"
                                                          : "normal");
     netlog("kofxi red: marcador final (solo peleas versus): P1 %u - %u P2\n", N.wins[0], N.wins[1]);
+    netlog("kofxi red: cortes en las peleas: %llu esperas de 0,1 s o mas (la mayor %.2f s), %llu huecos de 3 cuadros o "
+           "mas entre paquetes del rival (el mayor %.0f cuadros)\n",
+           (unsigned long long)N.long_waits, N.longest_wait_us / 1e6, (unsigned long long)N.input_gaps,
+           N.longest_gap_us / 16667.0);
+    if (N.chan.on())
+        netlog("kofxi red: cifrado: %llu paquetes descartados de la direccion del rival (%llu sin la clave o danados, "
+               "%llu repetidos)\n",
+               (unsigned long long)(N.chan.rejected() + N.chan.replayed()), (unsigned long long)N.chan.rejected(),
+               (unsigned long long)N.chan.replayed());
     kofxi_spect_host_report();
     netlog("kofxi red: comprobacion de sincronia: %llu resumenes, %s\n",
                  (unsigned long long)N.checksums,
@@ -1487,4 +1616,21 @@ void kofxi_net_report() {
     if (N.sim)
         netlog("kofxi red: red simulada: %llu paquetes, %llu perdidos a proposito\n",
                      (unsigned long long)N.sim_sent, (unsigned long long)N.sim_dropped);
+}
+
+std::string kofxi_net_gaps_text(const KofxiNetStatus& s) {
+    // Como cvs2: una red normal deja algunos huecos por partida; se muestran desde 10.
+    std::string t;
+    if (s.long_waits) {
+        char b[64];
+        std::snprintf(b, sizeof b, "%llu WAIT%s OVER 0.1 S (LONGEST %.1f S)", s.long_waits, s.long_waits == 1 ? "" : "S",
+                      s.longest_wait_ms / 1000.0);
+        t = b;
+    }
+    if (s.input_gaps >= 10) {
+        char b[64];
+        std::snprintf(b, sizeof b, "%llu INPUT GAPS (LONGEST %u FRAMES)", s.input_gaps, s.longest_gap_frames);
+        t += (t.empty() ? "" : ", ") + std::string(b);
+    }
+    return t.empty() ? std::string() : "CONNECTION: " + t;
 }

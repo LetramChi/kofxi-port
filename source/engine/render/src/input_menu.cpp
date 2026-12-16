@@ -559,8 +559,13 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
             break;
         }
         case kNetDelayRow:
-            if (net_.state == 2) val("YOUR INPUT DELAY", net_.delay < 0 ? std::string("-") : std::to_string(net_.delay));
-            else val("INPUT DELAY", settings_.net_delay == kNetDelayAuto ? std::string("AUTO (PING)") : std::to_string(settings_.net_delay));
+            if (net_.state == 2)
+                val("YOUR INPUT DELAY", net_.delay < 0 ? std::string("-")
+                                                        : std::to_string(net_.delay) + (net_.delay_auto ? " (AUTO)" : ""));
+            else
+                val("INPUT DELAY", settings_.net_delay == kNetDelayAuto      ? std::string("AUTO")
+                                   : settings_.net_delay == kNetDelayAutoLow ? std::string("AUTO LOW")
+                                                                             : std::to_string(settings_.net_delay));
             break;
         case kNetWindowRow: val("MAX ROLLBACK", std::to_string(settings_.net_window)); break;
         case kNetOverlayRow: act("NETPLAY INFO", ">"); break;
@@ -968,10 +973,12 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
                 net_.delay = d;
                 return Action::NetDelay;
             }
-            // AUTO, 0, 1, ... 6
-            const int idx = settings_.net_delay == kNetDelayAuto ? 0 : static_cast<int>(settings_.net_delay) + 1;
-            const int next = std::clamp(idx + step, 0, 7);
-            settings_.net_delay = next == 0 ? kNetDelayAuto : static_cast<unsigned>(next - 1);
+            // AUTO, AUTO LOW, 0, 1, ... 6
+            const int idx = settings_.net_delay == kNetDelayAuto      ? 0
+                            : settings_.net_delay == kNetDelayAutoLow ? 1
+                                                                      : static_cast<int>(settings_.net_delay) + 2;
+            const int next = std::clamp(idx + step, 0, 8);
+            settings_.net_delay = next == 0 ? kNetDelayAuto : next == 1 ? kNetDelayAutoLow : static_cast<unsigned>(next - 2);
             break;
         }
         case kNetRecentRow:
