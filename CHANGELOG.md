@@ -14,7 +14,7 @@ Safer and steadier netplay.
 - Side panels as in the PS2 port: the character on screen has a gold **>** in front of its name, the names are in capitals and lower case, and the input history has its own **INPUTS** title. Names, teams and inputs stay visible on both panels outside the fight too (character select, the winner screen, between fights), with the last fight's team until the next one starts.
 - The **Guide** button opens the menu, as in the PS2 port. **Controls → Menu Button** chooses an extra chord: **GUIDE** only (default), **SELECT + RB** (the old one) or **SELECT + START**.
 - Netplay only connects with another 0.9.17.
-- **Steam Deck and Linux:** `KOFXI_0.9.17_Linux_x86_64.AppImage`, tested on a Steam Deck (Desktop and Game Mode).
+- **Steam Deck and Linux:** `KOFXI_0.9.17_Linux_x86_64.AppImage`, tested on a Steam Deck.
 
 ## 0.9.16 — 2026-12-16
 
