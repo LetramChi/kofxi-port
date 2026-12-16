@@ -645,5 +645,5 @@ lobby-test: net-harness-test
 	  recomp/devices/kofxi_crypt.cpp build/net-harness/monocypher.o -lcurl -lpthread -o build/net-harness/lobby
 	cd build/net-harness && rm -rf saves-* session-* && (./lobby host 7311 > lh.out 2>&1 &) && sleep 0.5 && \
 	  ./lobby join 127.0.0.1:7311 7312 > lg.out 2>&1; sleep 1; cat lh.out lg.out | grep -E "OK|ERROR"; \
-	  test "$$(sed -n 's/.*key=//p' lh.out)" = "$$(sed -n 's/.*key=//p' lg.out)" && grep -q "key=" lh.out && echo "sala: misma clave en los dos lados"
+	  test "$$(sed -n 's/^host: OK key=//p' lh.out)" = "$$(sed -n 's/^guest: OK key=//p' lg.out)" && grep -q "OK key=" lh.out && echo "sala: misma clave en los dos lados"
 .PHONY: lobby-test
