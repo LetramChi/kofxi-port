@@ -3865,6 +3865,12 @@ struct Live {
             const int bw = 7 * si, bh = 9 * si, mx = m + bw + 2 * si, nx = mx + 6 * si;
             const std::size_t ncpl = cpl > 4 ? cpl - 3 : cpl;
             const std::uint32_t kMarker = 0xFF6EC8F0u;  // dorado (240, 200, 110), el de las flechas del port PS2
+            // 0.9.17: sin equipo todavia, las tres filas quedan reservadas con --- en gris oscuro (INPUTS no se mueve).
+            if (d.team_pending)
+                for (int i = 0; i < 3; ++i) {
+                    text(nx, y, "---", 0xFF645A5Au, s);
+                    y += lh;
+                }
             for (int i = 0; i < 3 && !d.team_pending; ++i) {
                 const std::string& member = d.team[i];
                 const bool leader = i == d.leader && !member.empty();
