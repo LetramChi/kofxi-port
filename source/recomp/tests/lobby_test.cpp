@@ -15,10 +15,10 @@ int main(int argc, char** argv) {
                            : "join=" + std::string(argv[2]) + ",port=" + std::string(argv[3]) + ",delay=2,timeout=20";
 #ifdef _WIN32
     _putenv_s("KOFXI_NET", net.c_str());
-    _putenv_s("KOFXI_MATCH_SERVER", "off");
+    if (!std::getenv("KOFXI_MATCH_SERVER")) _putenv_s("KOFXI_MATCH_SERVER", "off");
 #else
     setenv("KOFXI_NET", net.c_str(), 1);
-    setenv("KOFXI_MATCH_SERVER", "off", 1);
+    setenv("KOFXI_MATCH_SERVER", "off", 0);  // con KOFXI_MATCH_SERVER definido: por codigo (join code:XXXXXX)
 #endif
     const std::string side = host ? "host" : "guest";
     std::filesystem::create_directories("saves-" + side);
