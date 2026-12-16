@@ -1108,7 +1108,10 @@ void do_seek(dream::System& sys) {
         if (!P.seeking) P.paused = P.pause_after_seek;
         return;
     }
-    auto it = P.marks.upper_bound(target);
+    // Un estado de ANTES del cuadro pedido (no el mismo): al cargar un estado la imagen todavia no existe (queda
+    // en negro hasta que corre un cuadro), asi que siempre se avanza al menos uno. El cuadro 0 no tiene anterior:
+    // por eso reiniciar empieza andando.
+    auto it = target > 0 ? P.marks.lower_bound(target) : P.marks.upper_bound(0);
     while (it != P.marks.begin()) {
         --it;
         std::vector<std::uint8_t> packed = it->second.get();
@@ -1662,7 +1665,7 @@ void kofxi_replay_seek(int frames) {
 
 void kofxi_replay_restart() {
     if (P.st != St::Playing || P.live || V.active) return;
-    if (P.seek_to == kNoSeek && !P.seeking) P.pause_after_seek = P.paused;
+    P.pause_after_seek = false;  // 0.9.16: reiniciar siempre empieza a andar (en pausa quedaba la imagen en negro)
     P.paused = false;
     P.steps = 0;
     P.seek_to = 0;
