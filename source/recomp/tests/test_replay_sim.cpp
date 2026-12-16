@@ -48,7 +48,13 @@ static bool variant_now() {
 }
 dream::System S;
 std::uint64_t vblank = 1000;
-void set_scene(unsigned v) { S.memory.r[0x27CB64] = v & 0xFF; S.memory.r[0x27CB65] = v >> 8; }
+void set_scene(unsigned v) {
+    S.memory.r[0x27CB64] = v & 0xFF; S.memory.r[0x27CB65] = v >> 8;
+    // 0.9.16: la grabacion empieza cuando hay un luchador en la tabla de objetos (aqui, con la pelea).
+    const std::uint32_t obj = v == 0x0303 ? 0x8C400000u : 0u;
+    std::memcpy(&S.memory.r[0x217FD0], &obj, 4);
+    S.memory.r[0x4000DD] = 0x01;
+}
 // un cuadro: punto de cuadro (puede "reanudar"), vblank con botones, logica que depende de los botones
 int frame(std::uint16_t p1, std::uint16_t p2) {
     for (;;) { try { kofxi_replay_frame_point(S); break; } catch (Resume&) { continue; } }

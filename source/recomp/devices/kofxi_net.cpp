@@ -143,6 +143,7 @@ struct Packet {
 };
 
 struct Net {
+    bool replay_wait = false;  // 0.9.16: la pelea empezo y la repeticion espera a que aparezcan los personajes
     bool init = false, on = false, solo = false;
     int player = 0;
     unsigned delay = 2, window = 6, ring = 0, timeout_s = 60;
@@ -1149,12 +1150,9 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
                                 if (kofxi_replay_net_pending(rf, rt)) replay_finish(rf, rt);
                                 // GekkoNet guarda el cuadro F despues de avanzarlo: el estado de ahora
                                 // (inicio de a.frame) es el rastro de a.frame - 1.
-                                const auto fi = static_cast<std::size_t>(a.frame > 0 ? a.frame - 1 : 0);
-                                const std::uint32_t t0 =
-                                    a.frame > 0 && fi < N.trace_set.size() && N.trace_set[fi] ? N.trace[fi] : 0u;
-                                const std::string& n1 = N.player == 0 ? N.my_name : N.peer_name;
-                                const std::string& n2 = N.player == 0 ? N.peer_name : N.my_name;
-                                kofxi_replay_net_begin(sys, a.frame, t0, static_cast<unsigned>(N.player), n1, n2);
+                                // 0.9.16: la grabacion empieza cuando aparecen los personajes (ver abajo), no
+                                // con la presentacion del escenario.
+                                N.replay_wait = true;
                             }
                         }
                     }
@@ -1162,7 +1160,17 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
                 // 0.9.16: fotos de la memoria para la repeticion (cada 5 s, solo en el primer paso por el cuadro).
                 if (!no_game && !a.rolling_back && !N.solo && a.frame > 0) {
                     const auto fb = static_cast<std::size_t>(a.frame - 1);
-                    kofxi_replay_net_key(sys, a.frame, fb < N.trace_set.size() && N.trace_set[fb] ? N.trace[fb] : 0u);
+                    const std::uint32_t t_before = fb < N.trace_set.size() && N.trace_set[fb] ? N.trace[fb] : 0u;
+                    // 0.9.16: la repeticion empieza en el primer cuadro con los personajes en la escena: el estado de
+                    // ahora (inicio de a.frame) es el rastro de a.frame - 1.
+                    if (N.replay_wait && (N.match_sig & 0xFFFFu) != 0x0303u) N.replay_wait = false;
+                    if (N.replay_wait && kofxi_replay_fighters_present(sys.memory.ram())) {
+                        N.replay_wait = false;
+                        const std::string& n1 = N.player == 0 ? N.my_name : N.peer_name;
+                        const std::string& n2 = N.player == 0 ? N.peer_name : N.my_name;
+                        kofxi_replay_net_begin(sys, a.frame, t_before, static_cast<unsigned>(N.player), n1, n2);
+                    }
+                    kofxi_replay_net_key(sys, a.frame, t_before);
                 }
                 if (a.frame >= 0) {
                     const auto fi = static_cast<std::size_t>(a.frame);

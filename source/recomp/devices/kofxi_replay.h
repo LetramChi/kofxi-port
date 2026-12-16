@@ -82,6 +82,8 @@ void kofxi_replay_net_end(int frame);
 bool kofxi_replay_net_pending(int& from, int& to);
 // Entradas confirmadas (p1 | p2 << 16) y huellas desde `from` hasta `to`.
 // start_trace: rastro confirmado del cuadro anterior al inicio (= el estado guardado al empezar).
+// 0.9.16: los personajes ya aparecieron en la pelea (la grabacion empieza ahi, no con la intro del escenario).
+bool kofxi_replay_fighters_present(const unsigned char* ram);
 // 0.9.16: en cada cuadro de la pelea en red que avanza por primera vez (no en un rollback): guarda una foto de la
 // memoria cada kofxi_replay_key_every cuadros. `trace_before` es el rastro del cuadro anterior en ese momento; al
 // cerrar la grabacion la foto se queda solo si coincide con el rastro confirmado (si no, un rollback la corrigio).

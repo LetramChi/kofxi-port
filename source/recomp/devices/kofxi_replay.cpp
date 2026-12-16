@@ -113,6 +113,22 @@ void say(const std::string& text) {
 
 // 0.9.16: el ganador de la pelea para la lista: el lado al que no le derrotaron a los tres (vida 0xFFFF en
 // equipo + 0x154 + n * 0x20). 0 mientras no se sabe (o si cayeron los dos).
+}  // namespace
+
+// 0.9.16: los personajes ya estan en la escena (algun objeto de la tabla 0x217FD0 es un luchador: descriptor +0xDC
+// con 0x100 o 0x200). En la presentacion del escenario todavia no hay ninguno.
+bool kofxi_replay_fighters_present(const unsigned char* ram) {
+    for (unsigned i = 0; i < 12; ++i) {
+        const std::uint32_t p = static_cast<std::uint32_t>(ram[0x217FD0u + 4 * i]) | (ram[0x217FD1u + 4 * i] << 8) |
+                                (ram[0x217FD2u + 4 * i] << 16) | (static_cast<std::uint32_t>(ram[0x217FD3u + 4 * i]) << 24);
+        if ((p >> 24) != 0x8Cu || (p & 0xFFFFFFu) + 0xE0u > kRamSize) continue;
+        const std::uint32_t off = p & 0xFFFFFFu;
+        if (ram[off + 0xDD] & 0x03u) return true;  // bits 0x100/0x200 del descriptor
+    }
+    return false;
+}
+
+namespace {
 int winner_now(const unsigned char* ram) {
     bool out[2];
     for (unsigned side = 0; side < 2; ++side) {
@@ -562,6 +578,7 @@ struct LocalRec {
     int winner = 0;
     kofxi::CheatOptions cheats_at_start;
     std::uint32_t prev_scene = 0;
+    bool wait_fighters = false;  // 0.9.16: empezo la pelea; se graba desde que aparecen los personajes
     bool vbase_set = false;
 } R;
 
@@ -642,7 +659,13 @@ void local_record(dream::System& sys) {
         return;
     }
     if (!R.on) {
-        if (scene == kSceneFight && R.prev_scene != kSceneFight && R.prev_scene != 0) local_begin(sys, sig);
+        // 0.9.16: la grabacion empieza cuando aparecen los personajes, no con la presentacion del escenario.
+        if (scene == kSceneFight && R.prev_scene != kSceneFight && R.prev_scene != 0) R.wait_fighters = true;
+        if (scene != kSceneFight) R.wait_fighters = false;
+        if (R.wait_fighters && kofxi_replay_fighters_present(ram)) {
+            R.wait_fighters = false;
+            local_begin(sys, sig);
+        }
     } else if (!(kofxi::cheats() == R.cheats_at_start)) {
         local_abort("cambiaron los trucos durante la pelea");
     } else if (scene != kSceneFight) {
