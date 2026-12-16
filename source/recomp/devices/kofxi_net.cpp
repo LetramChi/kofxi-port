@@ -18,6 +18,7 @@
 // La pantalla de conexion previa (kofxi_net_lobby.cpp) escribe esta variable antes del arranque.
 // Red simulada (solo para pruebas), KOFXI_NET_SIM: lat=50,jitter=10,loss=2  (ms, ms, %)
 #include "kofxi_net.h"
+#include "kofxi_crypt.h"
 #include "kofxi_replay.h"
 #include "kofxi_net_lobby.h"
 #include "kofxi_udp.h"
@@ -153,6 +154,10 @@ struct Net {
     std::string my_name, peer_name;  // nombres de los jugadores (fase 9.4), los pone la sala
     std::string match_code, match_token;  // codigo de internet (9.9.2): espectadores por codigo
     std::string fingerprint;         // huella de ejecutable y datos (9.9.2, "fp="): la comparan los espectadores
+    // 0.9.17: lo que va entre los dos jugadores viaja cifrado con la clave que acordo la sala ("key=").
+    KofxiChannel chan;
+    std::vector<std::uint8_t> seal_buf, open_buf;
+    std::uint64_t rejected_logged = 0;
     // Red simulada.
     bool sim = false;
     unsigned lat_ms = 0, jitter_ms = 0;
@@ -270,7 +275,28 @@ void sim_flush() {
     }
 }
 
+bool is_peer(const void* addr, unsigned size) {
+    return size == N.peer.size() && std::memcmp(addr, N.peer.data(), size) == 0;
+}
+
+// Envio directo al rival, cifrado si la sesion tiene clave (avisos propios y el arranque).
+void base_send_peer(const char* data, int length) {
+    GekkoNetAddress a{N.peer.data(), static_cast<unsigned>(N.peer.size())};
+    if (!N.chan.on()) {
+        N.base->send_data(&a, data, length);
+        return;
+    }
+    std::vector<std::uint8_t> out;  // puede llamarse desde otro hilo (la despedida): buffer propio
+    N.chan.seal(data, static_cast<std::size_t>(length), out);
+    N.base->send_data(&a, reinterpret_cast<const char*>(out.data()), static_cast<int>(out.size()));
+}
+
 void sim_send(GekkoNetAddress* addr, const char* data, int length) {
+    if (N.chan.on() && is_peer(addr->data, addr->size)) {
+        N.chan.seal(data, static_cast<std::size_t>(length), N.seal_buf);
+        data = reinterpret_cast<const char*>(N.seal_buf.data());
+        length = static_cast<int>(N.seal_buf.size());
+    }
     N.bytes_sent += static_cast<std::uint64_t>(length);
     if (!N.sim) {
         N.base->send_data(addr, data, length);
@@ -322,6 +348,26 @@ GekkoNetResult** sim_receive(int* length) {
     for (int i = 0; r && i < *length; ++i) {
         GekkoNetResult* res = r[i];
         const auto* d = static_cast<const unsigned char*>(res->data);
+        if (N.chan.on() && is_peer(res->addr.data, res->addr.size)) {
+            // Del rival solo vale lo cifrado con la clave de la sesion: lo demas se descarta.
+            const unsigned raw_len = res->data_len;
+            if (N.chan.open(d, raw_len, N.open_buf)) {
+                std::memcpy(res->data, N.open_buf.data(), N.open_buf.size());
+                res->data_len = static_cast<unsigned>(N.open_buf.size());
+                N.bytes_received += raw_len - res->data_len;  // el resto se cuenta abajo
+            } else {
+                const std::uint64_t bad = N.chan.rejected() + N.chan.replayed();
+                if (bad == 1 || bad == 100 || bad == 10000)
+                    netlog("kofxi red: %llu paquetes de la direccion del rival descartados (no son de la sesion: "
+                           "%llu sin la clave o danados, %llu repetidos)\n",
+                           (unsigned long long)bad, (unsigned long long)N.chan.rejected(),
+                           (unsigned long long)N.chan.replayed());
+                N.base->free_data(res->addr.data);
+                N.base->free_data(res->data);
+                N.base->free_data(res);
+                continue;
+            }
+        }
         const bool spectator = kofxi_spect_host_packet(res->addr.data, res->addr.size, d, res->data_len);
         if (spectator || (res->data_len >= 6 && std::memcmp(d, kControlMagic, 4) == 0)) {
             if (!spectator) handle_control(d, res->data_len);
@@ -342,8 +388,7 @@ void send_control(char type, unsigned char value) {
     if (!N.base || N.solo) return;
     const char pkt[6] = {kControlMagic[0], kControlMagic[1], kControlMagic[2], kControlMagic[3], type,
                          static_cast<char>(value)};
-    GekkoNetAddress a{N.peer.data(), static_cast<unsigned>(N.peer.size())};
-    for (int i = 0; i < 3; ++i) N.base->send_data(&a, pkt, sizeof pkt);  // UDP: tres veces por si se pierde uno
+    for (int i = 0; i < 3; ++i) base_send_peer(pkt, sizeof pkt);  // UDP: tres veces por si se pierde uno
 }
 
 // Cuadros sin datos del rival: aviso a los 0,75 s, cuenta regresiva hasta la desconexion automatica
@@ -394,8 +439,7 @@ void keepalive_tick() {
     if (now - last_us < 500000.0) return;
     last_us = now;
     const char pkt[6] = {kControlMagic[0], kControlMagic[1], kControlMagic[2], kControlMagic[3], 'K', 0};
-    GekkoNetAddress a{N.peer.data(), static_cast<unsigned>(N.peer.size())};
-    N.base->send_data(&a, pkt, sizeof pkt);
+    base_send_peer(pkt, sizeof pkt);
     int n = 0;
     GekkoNetResult** r = N.base->receive_data(&n);
     for (int i = 0; r && i < n; ++i) {
@@ -425,7 +469,8 @@ void init() {
     if (!e || !*e) return;
     N.on = true;
     g_kofxi_net_inputs_on = true;
-    parse_kv(e, [](const std::string& k, const std::string& v) {
+    std::string key_hex;
+    parse_kv(e, [&key_hex](const std::string& k, const std::string& v) {
         if (k == "solo") N.solo = true;
         else if (k == "prefix") N.prefix = v.empty() || v != "0";
         else if (k == "test") N.test = true;
@@ -447,7 +492,14 @@ void init() {
         else if (k == "fp") N.fingerprint = v;
         else if (k == "mcode") N.match_code = v;
         else if (k == "mtok") N.match_token = v;
+        else if (k == "key") key_hex = v;
     });
+    if (!key_hex.empty()) {
+        std::uint8_t key[32];
+        if (kofxi_crypt_unhex(key_hex, key, sizeof key)) N.chan.set(key, N.player == 0);
+        kofxi_crypt_wipe(key, sizeof key);
+        kofxi_crypt_wipe(key_hex.data(), key_hex.size());
+    }
     N.prefix_active = N.prefix;
     g_stamp = stamp_now();
     if (!N.solo) {
@@ -478,14 +530,17 @@ void init() {
                      N.delay, N.prefix ? ", arranque hasta la seleccion" : "", N.test ? ", entradas de prueba" : "");
     else
     {
-        // La clave del servidor de partidas (mtok) no va al registro.
+        // La clave del servidor de partidas (mtok) y la de la partida (key) no van al registro.
         std::string shown = e;
-        const std::size_t at = shown.find(",mtok=");
-        if (at != std::string::npos) {
+        for (const char* hide : {",mtok=", ",key="}) {
+            const std::size_t at = shown.find(hide);
+            if (at == std::string::npos) continue;
             const std::size_t end = shown.find(',', at + 1);
             shown.erase(at, end == std::string::npos ? std::string::npos : end - at);
         }
         netlog("kofxi red: configuracion: %s\n", shown.c_str());
+        netlog("kofxi red: %s\n", N.chan.on() ? "partida cifrada (X25519 + XChaCha20-Poly1305, clave nueva en cada sesion)"
+                                            : "partida SIN cifrar (no hay clave: prueba sin sala)");
     }
     {
         const char* fl = std::getenv("KOFXI_NET_FLASH");

@@ -600,12 +600,14 @@ spectate-test:
 spectate-code-test:
 	mkdir -p build/spectate-test build/spectate-code
 	cc -O2 -w -Irecomp/third_party/miniz_kofxi -Irecomp/devices -c recomp/devices/kofxi_deflate.c -o build/spectate-test/deflate.o
-	c++ -std=c++20 -O1 -DSPECT_REAL_LOBBY -Irecomp/devices -Ithird_party/GekkoNet/GekkoLib/include -Iengine/runtime/include \
+	cc -O2 -w -c third_party/monocypher/monocypher.c -o build/spectate-test/monocypher.o
+	c++ -std=c++20 -O1 -DSPECT_REAL_LOBBY -Ithird_party/monocypher -Irecomp/devices -Ithird_party/GekkoNet/GekkoLib/include -Iengine/runtime/include \
 	  recomp/tests/test_spectate.cpp recomp/devices/kofxi_spectate.cpp recomp/devices/kofxi_udp.cpp \
-	  recomp/devices/kofxi_net_lobby.cpp recomp/devices/kofxi_http.cpp build/spectate-test/deflate.o \
+	  recomp/devices/kofxi_net_lobby.cpp recomp/devices/kofxi_http.cpp recomp/devices/kofxi_crypt.cpp \
+	  build/spectate-test/deflate.o build/spectate-test/monocypher.o \
 	  -o build/spectate-code/test -lpthread
 	cd build/spectate-code && S=$${KOFXI_MATCH_SERVER:-http://127.0.0.1:8787} && FP=$$(./test fp 0) && \
-	  H=$$(curl -s -X POST $$S/v1/host --data-urlencode name=ANFI --data-urlencode "ver=k7-$${FP%????????????????}-$${FP#????????????????}" --data-urlencode lan=127.0.0.1:7212) && \
+	  H=$$(curl -s -X POST $$S/v1/host --data-urlencode name=ANFI --data-urlencode "ver=k8-$${FP%????????????????}-$${FP#????????????????}" --data-urlencode lan=127.0.0.1:7212) && \
 	  C=$$(echo "$$H" | sed -n 's/^code=//p') && T=$$(echo "$$H" | sed -n 's/^token=//p') && \
 	  (KOFXI_MATCH_SERVER=$$S ./test host 7212 3 $$C $$T > host.log 2>&1 &) && sleep 4 && \
 	  KOFXI_MATCH_SERVER=$$S ./test watch 0 $$C | tail -1

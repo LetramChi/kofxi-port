@@ -11,6 +11,7 @@
 #include "kofxi_compat_id.h"
 #include "kofxi_net_lobby.h"
 #include "kofxi_http.h"
+#include "kofxi_crypt.h"
 
 #include <algorithm>
 #include <atomic>
@@ -58,10 +59,11 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr std::uint32_t kMagic = 0x314E584Bu;  // "KXN1"
-constexpr std::uint16_t kProto = 7;  // 3: red local, ping y retraso automatico; 4: estado de arranque;
+constexpr std::uint16_t kProto = 8;  // 3: red local, ping y retraso automatico; 4: estado de arranque;
                                      // 5: nombre de cada jugador en el saludo (fase 9.4);
                                      // 6: internet con codigo, perforacion de NAT e IPv6 (fase 10.2);
                                      // 7: personajes desbloqueados por tiempo en los dos lados (9.9)
+                                     // 8: claves X25519 en HELLO/WELCOME y partida cifrada (0.9.17)
 // Paquetes chicos (cabe en cualquier red, aun con MTU reducida) y enviados de a pocos: la ronda 9.2
 // mandaba 256 paquetes de 1 KB de golpe y en la red de la casa no llego ninguno.
 constexpr unsigned kChunk = 480;
@@ -71,7 +73,7 @@ constexpr unsigned kNumFiles = 2;
 
 enum Type : std::uint8_t { kHello = 1, kWelcome, kReject, kData, kNeed, kDone, kGo, kGoAck,
                            kProbe, kAnnounce, kPing, kPong, kPunch };
-enum Reject : std::uint8_t { kBadProto = 1, kBadExe, kBadData };
+enum Reject : std::uint8_t { kBadProto = 1, kBadExe, kBadData, kBadKey };
 
 using Clock = std::chrono::steady_clock;
 double secs_since(Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); }
@@ -714,6 +716,7 @@ const char* reject_text_en(unsigned r) {
         case kBadProto: return "DIFFERENT NETPLAY VERSION";
         case kBadExe: return "DIFFERENT GAME VERSION (THIS PC: " KOFXI_COMPAT_ID ")";
         case kBadData: return "THE GAME DATA IS NOT THE SAME ON BOTH PCS";
+        case kBadKey: return "THE SECURE CONNECTION COULD NOT BE CHECKED (WRONG CODE?)";
         default: return "REJECTED";
     }
 }
@@ -722,6 +725,7 @@ const char* reject_text(unsigned r) {
         case kBadProto: return "version de red distinta";
         case kBadExe: return "version del juego distinta (este equipo: " KOFXI_COMPAT_ID ")";
         case kBadData: return "los datos del juego (carpeta data o el payload) no son iguales";
+        case kBadKey: return "no coincide la clave de la conexion cifrada (codigo equivocado o alguien en medio)";
         default: return "rechazado";
     }
 }
@@ -1065,6 +1069,20 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
         return false;
     }
     stun_probe(sock.s);
+    // 0.9.17: claves de esta sesion (nuevas cada vez). La clave de la partida sale de las dos publicas.
+    KofxiKeyPair kp;
+    if (!kofxi_crypt_keypair(kp)) {
+        error = "el sistema no entrego numeros al azar para la clave de la partida";
+        error_ui("THIS PC COULD NOT CREATE THE MATCH KEY");
+        return false;
+    }
+    std::uint8_t session_key[32] = {};
+    bool keyed = false;
+    struct Wipe {
+        KofxiKeyPair& k;
+        std::uint8_t* s;
+        ~Wipe() { kofxi_crypt_wipe(&k, sizeof k); kofxi_crypt_wipe(s, 32); }
+    } wipe{kp, session_key};
     unsigned char buf[2048];
     Addr from;
     const std::string server = match_server();
@@ -1144,15 +1162,21 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
             for (auto s : sizes) w.put(s);
             w.put(static_cast<std::uint32_t>(blob.size())).put(chunks);
             put_name(w, my_name);
+            w.bytes(kp.pub, 32);
             sock.send(w);
         };
         enum { kWait, kSending, kGoing } phase = kWait;
+        unsigned chosen_delay = c.delay;
+        auto send_go = [&] {
+            std::uint8_t tag[16];
+            kofxi_crypt_tag(session_key, "kofxi host", tag);
+            sock.send(msg(kGo).put(static_cast<std::uint8_t>(chosen_delay)).put(static_cast<std::uint8_t>(use_state)).bytes(tag, 16));
+        };
         // Ping durante la preparacion: el anfitrion mide la ida y vuelta y, con "delay=auto", elige el
         // retraso de los dos lados (viaja en el GO).
         std::vector<double> rtts;
         auto ping_t = Clock::now();
         std::uint32_t ping_seq = 0;
-        unsigned chosen_delay = c.delay;
         auto heard = Clock::now();  // ultima vez que llego algo del invitado
         auto phase_t = Clock::now();
         auto go_t = Clock::now();
@@ -1182,7 +1206,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                 sock.send(msg(kPing).put(++ping_seq).put(t));
             }
             if (phase == kGoing && secs_since(go_t) > 0.1) {
-                sock.send(msg(kGo).put(static_cast<std::uint8_t>(chosen_delay)).put(static_cast<std::uint8_t>(use_state)));
+                send_go();
                 go_t = Clock::now();
                 if (secs_since(phase_t) > 3) break;  // el invitado ya recibio GO casi seguro
             }
@@ -1233,6 +1257,10 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                 const auto da = r.get<std::uint64_t>();
                 r.get<std::uint8_t>();  // retraso del invitado (lo decide el anfitrion)
                 const std::string hello_name = get_name(r);
+                const auto via_code = r.get<std::uint8_t>();
+                std::uint8_t guest_pub[32] = {};
+                const bool have_pub = r.ok && r.at + 32 <= r.n;
+                if (have_pub) std::memcpy(guest_pub, buf + r.at, 32);
                 sock.peer = from;
                 sock.have_peer = true;
                 if (phase == kWait) {
@@ -1248,6 +1276,19 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                 if (proto != kProto) why = kBadProto;
                 else if (ex != exe_h) why = kBadExe;
                 else if (da != data_h) why = kBadData;
+                if (!why) {
+                    // El invitado que entro con el codigo lo mezcla en la clave: sin el codigo no coincide.
+                    std::string psk;
+                    if (via_code && reg) {
+                        std::lock_guard<std::mutex> lock(reg->m);
+                        psk = reg->code;
+                    }
+                    if (!have_pub || (via_code && psk.empty()) ||
+                        !kofxi_crypt_session_key(kp.secret, guest_pub, kp.pub, guest_pub, psk, session_key))
+                        why = kBadKey;
+                    else
+                        keyed = true;
+                }
                 if (why) {
                     sock.send(msg(kReject).put(why));
                     error = std::string("el invitado no coincide: ") + reject_text(why);
@@ -1272,6 +1313,12 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                 // Hacen falta unas cuantas medidas de ping (el invitado repite DONE cada 150 ms).
                 if (rtts.size() < 5 && secs_since(phase_t) < 5) continue;
                 const std::uint64_t guest_state = r.get<std::uint64_t>();
+                if (!keyed || !r.ok || r.at + 16 > r.n || !kofxi_crypt_tag_ok(session_key, "kofxi guest", buf + r.at)) {
+                    sock.send(msg(kReject).put(static_cast<std::uint8_t>(kBadKey)));
+                    error = std::string("el invitado no coincide: ") + reject_text(kBadKey);
+                    error_ui(std::string("PLAYER 2 DOES NOT MATCH: ") + reject_text_en(kBadKey));
+                    return false;
+                }
                 use_state = r.ok && my_state && guest_state == my_state;
                 say("", use_state ? "los dos PCs tienen el mismo estado de arranque: se salta el arranque"
                               : "estado de arranque distinto o ausente en un PC: arranque normal");
@@ -1282,7 +1329,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                     secs_since(phase_t), rtt, chosen_delay, c.delay_auto ? " (automatico)" : "");
                 phase = kGoing;
                 phase_t = Clock::now();
-                sock.send(msg(kGo).put(static_cast<std::uint8_t>(chosen_delay)).put(static_cast<std::uint8_t>(use_state)));
+                send_go();
                 go_t = Clock::now();
             } else if (type == kGoAck && phase == kGoing) {
                 break;
@@ -1309,8 +1356,10 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
         // direcciones del anfitrion a la vez; la primera que responde queda como la del rival.
         std::vector<Addr> cands;
         const bool by_code = c.join.rfind("code:", 0) == 0;
+        std::string psk;  // el codigo entra en la clave de la partida
         if (by_code) {
             const std::string code = clean_code(c.join.substr(5));
+            psk = code;
             if (code.empty()) {
                 error = "el codigo de partida tiene 6 letras y numeros (sin 0, O, 1 ni I)";
                 error_ui("THE MATCH CODE HAS 6 LETTERS AND NUMBERS (NO 0, O, 1 OR I)");
@@ -1411,6 +1460,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                 Writer hello = msg(kHello);
                 hello.put(kProto).put(exe_h).put(data_h).put(static_cast<std::uint8_t>(c.delay));
                 put_name(hello, my_name);
+                hello.put(static_cast<std::uint8_t>(by_code ? 1 : 0)).bytes(kp.pub, 32);
                 if (sock.have_peer) sock.send(hello);
                 else
                     for (const auto& a : cands) sock.send_to(hello, a);  // perforacion: a todas a la vez
@@ -1429,7 +1479,9 @@ error_ui("THE SAVE DATA ARRIVED DAMAGED");
                         }
                         check_state(raw, sizes);
                     }
-                    sock.send(msg(kDone).put(my_state));
+                    std::uint8_t tag[16];
+                    kofxi_crypt_tag(session_key, "kofxi guest", tag);
+                    sock.send(msg(kDone).put(my_state).bytes(tag, 16));
                     done = true;
                 } else {
                     Writer w = msg(kNeed);
@@ -1485,7 +1537,14 @@ error_ui("THE SAVE DATA ARRIVED DAMAGED");
                 const auto packed = r.get<std::uint32_t>();
                 chunks = r.get<std::uint32_t>();
                 peer_name = get_name(r);
-                if (!r.ok || nf != kNumFiles || chunks != (packed + kChunk - 1) / kChunk) {
+                const bool have_pub = r.ok && r.at + 32 <= r.n;
+                if (have_pub && !kofxi_crypt_session_key(kp.secret, buf + r.at, buf + r.at, kp.pub, psk, session_key)) {
+                    error = std::string("el anfitrion no coincide: ") + reject_text(kBadKey);
+                    error_ui(std::string("THE HOST DOES NOT MATCH: ") + reject_text_en(kBadKey));
+                    return false;
+                }
+                keyed = have_pub;
+                if (!r.ok || !have_pub || nf != kNumFiles || chunks != (packed + kChunk - 1) / kChunk) {
                     error = "mensaje del anfitrion no valido";
                     error_ui("INVALID MESSAGE FROM THE HOST");
                     return false;
@@ -1510,8 +1569,14 @@ error_ui("THE SAVE DATA ARRIVED DAMAGED");
             } else if (type == kGo && welcomed && (done || got == chunks)) {
                 // El anfitrion decide el retraso de los dos lados (fijo o segun el ping).
                 const auto d = r.get<std::uint8_t>();
-                if (r.ok && d <= 10) c.delay = d;
-                use_state = r.get<std::uint8_t>() != 0 && r.ok && my_state != 0;
+                const auto st = r.get<std::uint8_t>();
+                if (!keyed || !r.ok || r.at + 16 > r.n || !kofxi_crypt_tag_ok(session_key, "kofxi host", buf + r.at)) {
+                    error = std::string("el anfitrion no coincide: ") + reject_text(kBadKey);
+                    error_ui(std::string("THE HOST DOES NOT MATCH: ") + reject_text_en(kBadKey));
+                    return false;
+                }
+                if (d <= 10) c.delay = d;
+                use_state = st != 0 && my_state != 0;
                 say(fmt_ui("HOST CHOSE DELAY %u. STARTING...", c.delay), "el anfitrion eligio retraso %u%s", c.delay, use_state ? "; se usa el estado de arranque" : "");
                 // Responder a los GO repetidos un momento, por si se pierde el primer GOACK.
                 const auto end = Clock::now() + std::chrono::milliseconds(400);
@@ -1560,6 +1625,8 @@ error_ui("THE SAVE DATA ARRIVED DAMAGED");
     // El codigo queda en el registro; la clave del servidor (mtok) no se escribe en ningun log.
     const std::string shown = net + (match_code.empty() ? "" : ",mcode=" + match_code);
     if (!match_code.empty()) net += ",mcode=" + match_code + ",mtok=" + match_token;
+    // La clave de la partida (0.9.17) tampoco va a ningun registro.
+    net += ",key=" + kofxi_crypt_hex(session_key, 32);
     set_env("KOFXI_NET", net);
     say("READY. STARTING THE MATCH...", "listo en %.1f s: %s", secs_since(t0), shown.c_str());
     return true;

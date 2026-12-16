@@ -1,0 +1,34 @@
+// Prueba de la sala (0.9.17): dos procesos se saludan por UDP local y acuerdan la clave de la partida.
+//   lobby_test host <puerto> | lobby_test join <IP:PUERTO> <puerto>     (KOFXI_NET_BAD_PSK=1: invitado con otro codigo)
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <string>
+
+#include "kofxi_net_lobby.h"
+
+int main(int argc, char** argv) {
+    if (argc < 3) return 2;
+    const bool host = std::strcmp(argv[1], "host") == 0;
+    std::string net = host ? "host,port=" + std::string(argv[2]) + ",delay=2,timeout=20"
+                           : "join=" + std::string(argv[2]) + ",port=" + std::string(argv[3]) + ",delay=2,timeout=20";
+#ifdef _WIN32
+    _putenv_s("KOFXI_NET", net.c_str());
+    _putenv_s("KOFXI_MATCH_SERVER", "off");
+#else
+    setenv("KOFXI_NET", net.c_str(), 1);
+    setenv("KOFXI_MATCH_SERVER", "off", 1);
+#endif
+    const std::string side = host ? "host" : "guest";
+    std::filesystem::create_directories("saves-" + side);
+    std::string error;
+    if (!kofxi_net_lobby("saves-" + side, "session-" + side, error)) {
+        std::printf("%s: ERROR %s | %s\n", side.c_str(), error.c_str(), kofxi_net_lobby_error_ui().c_str());
+        return 1;
+    }
+    const std::string out = std::getenv("KOFXI_NET");
+    const auto at = out.find(",key=");
+    std::printf("%s: OK %s\n", side.c_str(), at == std::string::npos ? "(sin clave)" : out.substr(at + 1, 4 + 64).c_str());
+    return 0;
+}
