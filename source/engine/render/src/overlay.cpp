@@ -74,6 +74,46 @@ constexpr Glyph kFont[] = {
     {'|', {"..#..", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."}},
 };
 
+// 0.9.17: minusculas (las del port PS2, kofxi-ps2-port engine/host/quickmenu.cpp): siete filas como las
+// mayusculas y una octava para las colas, que cae en el espacio de la celda (kCellHeight = 8).
+struct LowerGlyph {
+    char ch;
+    const char* rows[kCellHeight];
+};
+constexpr LowerGlyph kLower[] = {
+    {'a', {".....", ".....", ".###.", "....#", ".####", "#...#", ".####", "....."}},
+    {'b', {"#....", "#....", "#.##.", "##..#", "#...#", "#...#", "####.", "....."}},
+    {'c', {".....", ".....", ".###.", "#....", "#....", "#...#", ".###.", "....."}},
+    {'d', {"....#", "....#", ".##.#", "#..##", "#...#", "#...#", ".####", "....."}},
+    {'e', {".....", ".....", ".###.", "#...#", "#####", "#....", ".###.", "....."}},
+    {'f', {"..##.", ".#..#", ".#...", "###..", ".#...", ".#...", ".#...", "....."}},
+    {'g', {".....", ".....", ".####", "#...#", "#...#", ".####", "....#", ".###."}},
+    {'h', {"#....", "#....", "#.##.", "##..#", "#...#", "#...#", "#...#", "....."}},
+    {'i', {"..#..", ".....", ".##..", "..#..", "..#..", "..#..", ".###.", "....."}},
+    {'j', {"...#.", ".....", "..##.", "...#.", "...#.", "...#.", "#..#.", ".##.."}},
+    {'k', {"#....", "#....", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "....."}},
+    {'l', {".##..", "..#..", "..#..", "..#..", "..#..", "..#..", ".###.", "....."}},
+    {'m', {".....", ".....", "##.#.", "#.#.#", "#.#.#", "#.#.#", "#.#.#", "....."}},
+    {'n', {".....", ".....", "#.##.", "##..#", "#...#", "#...#", "#...#", "....."}},
+    {'o', {".....", ".....", ".###.", "#...#", "#...#", "#...#", ".###.", "....."}},
+    {'p', {".....", ".....", "####.", "#...#", "#...#", "####.", "#....", "#...."}},
+    {'q', {".....", ".....", ".####", "#...#", "#...#", ".####", "....#", "....#"}},
+    {'r', {".....", ".....", "#.##.", "##..#", "#....", "#....", "#....", "....."}},
+    {'s', {".....", ".....", ".###.", "#....", ".###.", "....#", "####.", "....."}},
+    {'t', {".#...", ".#...", "###..", ".#...", ".#...", ".#..#", "..##.", "....."}},
+    {'u', {".....", ".....", "#...#", "#...#", "#...#", "#..##", ".##.#", "....."}},
+    {'v', {".....", ".....", "#...#", "#...#", "#...#", ".#.#.", "..#..", "....."}},
+    {'w', {".....", ".....", "#...#", "#...#", "#.#.#", "#.#.#", ".#.#.", "....."}},
+    {'x', {".....", ".....", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "....."}},
+    {'y', {".....", ".....", "#...#", "#...#", "#...#", ".####", "....#", ".###."}},
+    {'z', {".....", ".....", "#####", "...#.", "..#..", ".#...", "#####", "....."}},
+};
+
+const LowerGlyph* find_lower(char c, bool mixed_case) {
+    if (!mixed_case || c < 'a' || c > 'z') return nullptr;
+    return &kLower[c - 'a'];
+}
+
 const Glyph* find_glyph(char c) {
     const char up = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     for (const Glyph& g : kFont)
@@ -225,7 +265,7 @@ void draw_text(u32* rgba, unsigned pitch, unsigned width, unsigned height, int x
         mix(2);
         mix(static_cast<std::uint32_t>(x) | (static_cast<std::uint64_t>(static_cast<std::uint32_t>(y)) << 32));
         mix(style.fg | (static_cast<std::uint64_t>(style.bg) << 32));
-        mix(style.scale);
+        mix(style.scale | (style.mixed_case ? 0x100u : 0u));
         for (char c : text) mix(static_cast<unsigned char>(c));
         if (!g_layer.buf) return;
         const int s = static_cast<int>(style.scale);
@@ -239,7 +279,14 @@ void draw_text(u32* rgba, unsigned pitch, unsigned width, unsigned height, int x
         const int unit = std::max(1, static_cast<int>(std::lround(static_cast<float>(s) * g_layer.fy)));
         int pen = x;
         for (const char c : text) {
-            if (const Glyph* g = find_glyph(c)) {
+            if (const LowerGlyph* lg = find_lower(c, style.mixed_case)) {
+                const int gx = to_x(pen), gy = to_y(y);
+                for (unsigned row = 0; row < kCellHeight; ++row)
+                    for (unsigned col = 0; col < kGlyphWidth; ++col)
+                        if (lg->rows[row][col] == '#')
+                            layer_rect(gx + static_cast<int>(col) * unit, gy + static_cast<int>(row) * unit, unit,
+                                       unit, style.fg);
+            } else if (const Glyph* g = find_glyph(c)) {
                 const int gx = to_x(pen), gy = to_y(y);
                 for (unsigned row = 0; row < kGlyphHeight; ++row)
                     for (unsigned col = 0; col < kGlyphWidth; ++col)
@@ -262,6 +309,15 @@ void draw_text(u32* rgba, unsigned pitch, unsigned width, unsigned height, int x
     }
     int pen = x;
     for (const char c : text) {
+        if (const LowerGlyph* lg = find_lower(c, style.mixed_case)) {
+            for (unsigned row = 0; row < kCellHeight; ++row)
+                for (unsigned col = 0; col < kGlyphWidth; ++col)
+                    if (lg->rows[row][col] == '#')
+                        fill_rect(rgba, pitch, width, height, pen + static_cast<int>(col) * s,
+                                  y + static_cast<int>(row) * s, s, s, style.fg);
+            pen += static_cast<int>(kCellWidth) * s;
+            continue;
+        }
         const Glyph* g = find_glyph(c);
         if (g) {
             for (unsigned row = 0; row < kGlyphHeight; ++row)

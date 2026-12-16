@@ -23,6 +23,9 @@ struct TextStyle {
     std::uint32_t bg = 0xC0000000u;  // drawn behind the text so it reads over any picture
     unsigned scale = 2;              // whole-pixel scaling; the counter is unreadable at 1 on a
                                      // 1280x960 window and silly at 4 on a 640x480 one
+    // 0.9.17: minusculas propias (las del port PS2: 5x7 con una octava fila para las colas de g, j, p, q, y,
+    // dentro del espacio de la celda). Sin esto, como siempre, todo en mayusculas.
+    bool mixed_case = false;
 };
 
 // Pixels a string occupies, including the cell gap after the last glyph.
@@ -35,7 +38,7 @@ void fill_rect(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned hei
 
 // Draws `text` with its top-left corner at (x, y), clipped to the buffer. Characters the font does
 // not carry are drawn as a blank cell rather than dropped, so a string's width never depends on
-// what is in it. Lower case is folded to upper.
+// what is in it. Lower case is folded to upper unless the style asks for mixed case.
 void draw_text(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height, int x, int y,
                std::string_view text, const TextStyle& style = {});
 

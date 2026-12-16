@@ -19,6 +19,7 @@ static unsigned rd(const unsigned char* r, unsigned a, unsigned n) { unsigned v=
 std::uint32_t kofxi_match_signature(const unsigned char* ram) { return rd(ram, 0x27CB64, 2) | 1u << 16 | 2u << 20; }
 void kofxi_team_ids(const unsigned char*, unsigned side, unsigned out[3]) { out[0]=side; out[1]=30; out[2]=31; }
 const char* kofxi_char_name(unsigned id) { static const char* n[] = {"ASH","OSWALD"}; return id < 2 ? n[id] : id==30 ? "KYO" : "IORI"; }
+const char* kofxi_char_display_name(unsigned id) { static const char* n[] = {"Ash","Oswald"}; return id < 2 ? n[id] : id==30 ? "Kyo" : "Iori"; }
 static int g_stub_leader[2] = {0, 2};  // P1: primer miembro, P2: el tercero (como Tizoc en el ejemplo)
 int kofxi_team_leader(const unsigned char*, unsigned side) { return g_stub_leader[side]; }
 void kofxi_team_state(const unsigned char*, unsigned, bool ko[3], unsigned place[3], int& on_screen) {

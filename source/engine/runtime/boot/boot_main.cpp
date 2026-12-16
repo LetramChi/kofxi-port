@@ -3828,8 +3828,8 @@ struct Live {
         const int lh = static_cast<int>(text_height(s)) + 2 * si;
         const std::uint32_t kBack = 0x600A0A12u;  // negro azulado translucido: deja ver el arte
         const std::uint32_t kLine = 0xFF6E6450u;
-        auto text = [&](int x, int y, const std::string& t, std::uint32_t ink, unsigned sc) {
-            draw_text(px, pw, pw, ph, x, y, t, TextStyle{ink, 0, sc});
+        auto text = [&](int x, int y, const std::string& t, std::uint32_t ink, unsigned sc, bool mixed = false) {
+            draw_text(px, pw, pw, ph, x, y, t, TextStyle{ink, 0, sc, mixed});
         };
         auto rule = [&](int y) { fill_rect(px, pw, pw, ph, m, y, inner, si, kLine); };
         fill_rect(px, pw, pw, ph, 0, 0, static_cast<int>(pw), static_cast<int>(ph), kBack);
@@ -3855,9 +3855,11 @@ struct Live {
             y += m;
             text(m, y, "TEAM", kHudGrey, s);
             y += lh;
-            // Columna de la insignia: los tres nombres empiezan a la misma altura, haya lider o no.
-            const int bw = 7 * si, bh = 9 * si, nx = m + bw + 2 * si;
-            const std::size_t ncpl = cpl > 3 ? cpl - 2 : cpl;
+            // Columnas de la insignia y de la marca (0.9.17, como el port PS2): los tres nombres empiezan a la misma
+            // altura, haya lider o no, y el que esta en pantalla lleva un > dorado delante.
+            const int bw = 7 * si, bh = 9 * si, mx = m + bw + 2 * si, nx = mx + 6 * si;
+            const std::size_t ncpl = cpl > 4 ? cpl - 3 : cpl;
+            const std::uint32_t kMarker = 0xFF6EC8F0u;  // dorado (240, 200, 110), el de las flechas del port PS2
             for (int i = 0; i < 3; ++i) {
                 const std::string& member = d.team[i];
                 const bool leader = i == d.leader && !member.empty();
@@ -3870,7 +3872,9 @@ struct Live {
                 const std::uint32_t ink = d.team_ko[i] ? kHudKo
                                         : leader ? kHudLeader
                                         : d.on_screen < 0 || d.on_screen == i ? kHudWhite : kHudGrey;
-                text(nx, y, member.empty() ? "-" : member.substr(0, ncpl), ink, s);
+                if (i == d.on_screen && !d.team_ko[i]) text(mx, y, ">", kMarker, s);
+                // 0.9.17: nombres en mayusculas y minusculas, como en el port PS2.
+                text(nx, y, member.empty() ? "-" : member.substr(0, ncpl), ink, s, true);
                 y += lh;
             }
             y += si;
@@ -3889,6 +3893,9 @@ struct Live {
         if (!d.history.empty()) {
             rule(y);
             y += m;
+            // 0.9.17: titulo como el de TEAM (en el port de SF EX2 Plus, INPUTS).
+            text(m, y, "INPUTS", kHudGrey, s);
+            y += lh;
             const int row_h = 10 * si;
             for (const auto& [held, n] : d.history) {
                 if (y + row_h > foot_top) break;

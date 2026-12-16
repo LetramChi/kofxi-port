@@ -1271,6 +1271,18 @@ void kofxi_team_state(const unsigned char* ram, unsigned side, bool ko[3], unsig
         on_screen = static_cast<int>(point);
     }
 }
+// 0.9.17: los nombres del panel TEAM en mayusculas y minusculas, los mismos del port PS2 (la lista de
+// odabugs, formas cortas). kofxi_char_name sigue en mayusculas para los registros.
+const char* kofxi_char_display_name(unsigned id) {
+    static const char* const kNames[] = {
+        "Ash", "Oswald", "Shen Woo", "Elisabeth", "Duo Lon", "Benimaru", "Terry", "Kim",
+        "Duck King", "Ryo", "Yuri", "King", "B. Jenet", "Gato", "Tizoc", "Ralf",
+        "Clark", "Whip", "Athena", "Kensou", "Momoko", "Vanessa", "Mary", "Ramon",
+        "Malin", "Kasumi", "Eiji", "K'", "Kula", "Maxima", "Kyo", "Iori",
+        "Shingo", "Gai", "Hayate", "Adelheid", "Silber", "Jyazu", "Shion", "Magaki"};
+    return id < sizeof kNames / sizeof kNames[0] ? kNames[id] : nullptr;
+}
+
 const char* kofxi_char_name(unsigned id) {
     static const char* const kNames[] = {
         "ASH", "OSWALD", "SHEN WOO", "ELISABETH", "DUO LON", "BENIMARU", "TERRY", "KIM",

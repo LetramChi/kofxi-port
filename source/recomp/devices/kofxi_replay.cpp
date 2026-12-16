@@ -38,6 +38,7 @@ void kofxi_team_ids(const unsigned char* ram, unsigned side, unsigned out[3]);
 int kofxi_team_leader(const unsigned char* ram, unsigned side);
 void kofxi_team_state(const unsigned char* ram, unsigned side, bool ko[3], unsigned place[3], int& on_screen);
 const char* kofxi_char_name(unsigned id);
+const char* kofxi_char_display_name(unsigned id);
 bool kofxi_versus_active();
 
 namespace {
@@ -418,7 +419,7 @@ KofxiFightView kofxi_fight_view(const unsigned char* ram) {
             else if (!g_alive_memo.seen[side][i]) ko[i] = false;  // resto del partido anterior
         }
         for (unsigned i = 0; i < 3; ++i) {  // i = miembro (orden de eleccion); place[i] = su lugar en la pelea
-            const char* n = kofxi_char_name(ids[i]);
+            const char* n = kofxi_char_display_name(ids[i]);  // 0.9.17: como en el port PS2
             if (n) v.team[side][place[i]] = n;
             v.ko[side][place[i]] = ko[i];
         }
