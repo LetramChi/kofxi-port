@@ -684,6 +684,10 @@ bool Window::poll() {
                 continue;
             }
         }
+        // 0.9.17: el boton Guide (Xbox, PS, Home) abre y cierra el menu, como en el port PS2.
+        if (!capturing_ && !captured_this_poll && ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
+            ev.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE)
+            open_system = true;
         if (!capturing_ && !captured_this_poll &&
             (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || ev.type == SDL_EVENT_GAMEPAD_BUTTON_UP)) {
             const unsigned code = ev.gbutton.button;
@@ -693,7 +697,7 @@ bool Window::poll() {
                     if (SDL_GetGamepadID(pads_[p]) != ev.gbutton.which) continue;
                     auto key = code == SDL_GAMEPAD_BUTTON_BACK ? Pad::Button::Back :
                                code == SDL_GAMEPAD_BUTTON_START ? Pad::Button::Start : Pad::Button::Shoulder;
-                    const auto action = arcade_buttons_[p].change(key, ev.gbutton.down, escape_quits_);
+                    const auto action = arcade_buttons_[p].change(key, ev.gbutton.down, escape_quits_, menu_chord_);
                     open_system |= action == Pad::Action::System;
                     break;
                 }

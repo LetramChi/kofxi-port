@@ -59,7 +59,7 @@ On other Linux PCs, and on Macs the ZIP does not cover, the game is built from t
 
 ## The menu (F1)
 
-**F1** (or **Select + RB** on a gamepad) opens the menu and pauses the game. It is laid out like the menu of the KOF XI PS2 port: on the left the actions and the categories, on the right the options of the highlighted category with their values, and at the bottom what the highlighted line does and the keys to use. The version appears at the top right (for example **V0.9.16**). The game checks GitHub once at startup; when a newer version is published, the left column shows **UPDATE GAME** (see [Updating](#updating)). Set `KOFXI_UPDATE_CHECK=0` to skip the check.
+**F1** (or the **Guide** button on a gamepad: Xbox, PS or Home) opens the menu and pauses the game. **F1 → Controls → Menu Button** adds a chord for controllers without Guide or where Windows takes it: **SELECT + RB** (the default before 0.9.17) or **SELECT + START** (as in the PS2 port); Guide always works. On Windows the Xbox Game Bar may open with Guide instead: turn it off in **Settings → Gaming → Xbox Game Bar**, or use a chord. It is laid out like the menu of the KOF XI PS2 port: on the left the actions and the categories, on the right the options of the highlighted category with their values, and at the bottom what the highlighted line does and the keys to use. The version appears at the top right (for example **V0.9.16**). The game checks GitHub once at startup; when a newer version is published, the left column shows **UPDATE GAME** (see [Updating](#updating)). Set `KOFXI_UPDATE_CHECK=0` to skip the check.
 
 | Left column | What is on the right |
 |---|---|
@@ -89,7 +89,7 @@ All function keys, F1 to F12. Since 9.13 they are the same as in the KOF XI PS2 
 
 | Key | Function |
 |---|---|
-| F1 | The menu (**Select + RB** on a gamepad). In netplay the game keeps running while the menu is open. |
+| F1 | The menu (**Guide** on a gamepad, or the chord chosen in **Controls → Menu Button**). In netplay the game keeps running while the menu is open. |
 | F2 | **Picture Look**: SHARP, SHARP+, SMOOTH and CRT in turn. |
 | F3 | **Input History** on or off. |
 | F4 | **Training Rec/Play** (gamepad: right stick click). Bindable in **Controls → Change Keys**. |

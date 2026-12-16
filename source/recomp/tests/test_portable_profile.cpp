@@ -39,6 +39,18 @@ int main(int argc,char** argv) {
             if (!pad.coin(true)) return fail("select alone did not insert a credit");
         }
     }
+    {   // 0.9.17: con el menu solo en Guide (0), Select + RB no abre nada y Select sigue siendo una moneda; con 2,
+        // Select + Start abre el menu.
+        Pad pad;
+        if (pad.change(Pad::Button::Back,true,true,0) != Pad::Action::None ||
+            pad.change(Pad::Button::Shoulder,true,true,0) != Pad::Action::None) return fail("guide only chord");
+        pad.change(Pad::Button::Shoulder,false,true,0);
+        pad.change(Pad::Button::Back,false,true,0);
+        if (!pad.coin(true)) return fail("guide only: select did not insert a credit");
+        Pad start;
+        start.change(Pad::Button::Back,true,true,2);
+        if (start.change(Pad::Button::Start,true,true,2) != Pad::Action::System) return fail("select + start");
+    }
     const auto display = kofxi::desktop::read_display(config);
     if (!display.show_console || !display.fullscreen || display.overlay_enabled ||
         display.png != root/"overlays/mi marco #2.png") return fail("display");

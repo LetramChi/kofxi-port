@@ -20,7 +20,7 @@ Download the latest version from the [Releases](https://github.com/LetramChi/kof
 - **Mac:** unzip `KOFXI_<version>_macOS_arm64.zip`, copy kofxi.zip into **roms** and double-click **KOF_XI.command**. The first time, allow it in **System Settings → Privacy & Security**.
 - **Steam Deck / Linux:** put `KOFXI_<version>_Linux_x86_64.AppImage` in a folder of its own, copy kofxi.zip into a **roms** folder next to it, make the AppImage executable and open it. **Add to Steam** to play in Game Mode.
 
-**F1** (or **Select + RB** on a gamepad) opens the menu. Step-by-step instructions for each system are in the [Manual](docs/MANUAL.md#getting-started).
+**F1** (or the **Guide** button on a gamepad) opens the menu. Step-by-step instructions for each system are in the [Manual](docs/MANUAL.md#getting-started).
 
 ## Features
 

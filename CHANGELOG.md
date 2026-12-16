@@ -12,6 +12,7 @@ Safer and steadier netplay.
 - **Input delay that follows the connection.** With **AUTO**, each player's delay is recalculated when each fight starts and at every KO from the last 16 seconds of ping. New **AUTO LOW** (1 or 2 frames). Each player now keeps their own choice, also the guest.
 - **Connection report.** When the session ends, the notice shows the waits of 0.1 s or more and the gaps of 3 frames or more in the other player's inputs during the fights.
 - Side panels as in the PS2 port: the character on screen has a gold **>** in front of its name, the names are in capitals and lower case, and the input history has its own **INPUTS** title. Names, teams and inputs stay visible on both panels outside the fight too (character select, the winner screen, between fights), with the last fight's team until the next one starts.
+- The **Guide** button opens the menu, as in the PS2 port. **Controls → Menu Button** chooses an extra chord: **GUIDE** only (default), **SELECT + RB** (the old one) or **SELECT + START**.
 - Netplay only connects with another 0.9.17.
 
 ## 0.9.16 — 2026-12-16

@@ -147,6 +147,8 @@ public:
     // Escape closes the window by default. The binding screen turns that off while it is up, so
     // that backing out of a capture is not also the end of the run; Control::Back still reports
     // the press either way.
+    // 0.9.17: atajo del mando para el menu ademas de Guide (SystemSettings::menu_button).
+    void set_menu_chord(unsigned chord) noexcept { menu_chord_ = chord; }
     void set_escape_quits(bool yes) noexcept {
         escape_quits_ = yes;
         if (!yes) quit_armed_ms_ = 0;  // un Esc del menu no cuenta como el primero de los dos
@@ -291,6 +293,7 @@ private:
     bool fullscreen_target_ = false;
     bool sync_window_ = false;
     bool escape_quits_ = true;
+    unsigned menu_chord_ = 0;
     std::uint64_t quit_armed_ms_ = 0;
 #ifdef KOFXI_WINDOWS_UI
     bool initial_fullscreen_ = false, block_return_ = false;

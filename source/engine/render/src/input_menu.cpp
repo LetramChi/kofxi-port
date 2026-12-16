@@ -201,7 +201,7 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
             kScaleRow, kFilterRow, kTspFilterRow};
         return rows;
     }
-    if (page == kControlsPage) return {kCtlKeysRow, kCtlTestRow};
+    if (page == kControlsPage) return {kCtlKeysRow, kCtlTestRow, kCtlMenuButtonRow};
     if (page == kReplaysPage) {
         std::vector<int> rows{kReplaySaveRow, kOvlReplayInfoRow, kGapRow};
         const int first = replay_page_ * kReplaysPerPage;
@@ -496,6 +496,11 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
         // --- CONTROLS ---
         case kCtlKeysRow: act("CHANGE KEYS"); break;
         case kCtlTestRow: act("TEST CONTROLLER"); break;
+        case kCtlMenuButtonRow: {
+            static const char* const kMenuButton[] = {"GUIDE", "SELECT + RB", "SELECT + START"};
+            val("MENU BUTTON", kMenuButton[std::min(settings_.menu_button, 2u)]);
+            break;
+        }
         // --- SYSTEM ---
         case kLatencyRow: val("INPUT LAG", settings_.low_latency ? "LOW" : "CLASSIC"); break;
         case kRunAheadRow: val("RUN-AHEAD", settings_.run_ahead ? "1 FRAME" : "OFF"); break;
@@ -673,6 +678,7 @@ std::string SystemMenu::help_of(int id) const {
         case kCheatJudge: return "WHO WINS WHEN THE TIME RUNS OUT.";
         case kCtlKeysRow: return "GIVE EACH OF THE GAME'S BUTTONS THE KEYS AND CONTROLLER BUTTONS YOU WANT.";
         case kCtlTestRow: case kNetPadTestRow: return "WHAT REACHES THE GAME FROM YOUR CONTROLLER. HOLD ESC TO LEAVE.";
+        case kCtlMenuButtonRow: return "HOW A CONTROLLER OPENS THIS MENU. GUIDE ALWAYS WORKS; SELECT + RB OR SELECT + START ADD A CHORD.";
         case kLatencyRow: return "LOW: THE CONTROLLERS ARE READ RIGHT BEFORE EACH FRAME.";
         case kRunAheadRow: return "1 FRAME: ONE FRAME LESS OF DELAY OFFLINE, AT THE COST OF MORE CPU.";
         case kPresentRow: return "VSYNC: NO TEARING. IMMEDIATE AND MAILBOX: LESS DELAY.";
@@ -1080,6 +1086,9 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
         case kCheatJudge:
             settings_.cheat_judge = cycle(settings_.cheat_judge, 4);
             break;
+        case kCtlMenuButtonRow:
+            settings_.menu_button = cycle(std::min(settings_.menu_button, 2u), 3);
+            break;
         case kCheatRoundTime: {
             static const unsigned kTimes[] = {0, 10, 20, 30, 60};
             unsigned idx = 0;
@@ -1288,6 +1297,7 @@ SystemMenu::Action SystemMenu::activate() {
         case kCheatP2Tag: settings_.cheat_tag[1] = !settings_.cheat_tag[1]; break;
         case kCheatCpuStop: settings_.cheat_cpu_stop = !settings_.cheat_cpu_stop; break;
         case kCheatJudge: settings_.cheat_judge = (settings_.cheat_judge + 1) % 4; break;
+        case kCtlMenuButtonRow: settings_.menu_button = (std::min(settings_.menu_button, 2u) + 1) % 3; break;
         case kCheatRoundTime: {
             static const unsigned kTimes[] = {0, 10, 20, 30, 60};
             unsigned idx = 0;

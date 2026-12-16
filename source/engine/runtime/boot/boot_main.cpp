@@ -623,6 +623,8 @@ dream::render::SystemSettings load_settings(const std::string& path) {
             s.cheat_tag[1] = value == "on";
         else if (key == "cheat_p2_ko")
             s.cheat_p2_ko = value == "on";
+        else if (key == "menu_button")
+            s.menu_button = value == "select_rb" ? 1u : value == "select_start" ? 2u : 0u;
         else if (key == "cheat_judge")
             s.cheat_judge = static_cast<unsigned>(std::min(3ul, std::strtoul(value.c_str(), nullptr, 10)));
         else if (key == "cheat_judge_p1")  // clave antigua: equivale a P1 WIN
@@ -776,6 +778,7 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
     out << "cheat_p2_tag=" << (s.cheat_tag[1] ? "on" : "off") << '\n';
     out << "cheat_p2_ko=" << (s.cheat_p2_ko ? "on" : "off") << '\n';
     out << "cheat_judge=" << s.cheat_judge << '\n';
+    out << "menu_button=" << (s.menu_button == 1 ? "select_rb" : s.menu_button == 2 ? "select_start" : "guide") << '\n';
     out << "cheat_round_time=" << s.cheat_round_time << '\n';
     out << "cheat_p1_ko=" << (s.cheat_p1_ko ? "on" : "off") << '\n';
     out << "unlock_bosses=" << (s.unlock_bosses ? "on" : "off") << '\n';
@@ -2521,6 +2524,7 @@ struct Live {
             if (display.overlay_enabled && !artwork_ready) artwork_tried = false;
         }
         window.set_windowed_wide(settings.window_wide);  // 9.9.3
+        window.set_menu_chord(settings.menu_button);      // 0.9.17
 #endif
         renderer.textures().set_force_point_sampling(!settings.bilinear);
         show_fps = settings.show_fps;

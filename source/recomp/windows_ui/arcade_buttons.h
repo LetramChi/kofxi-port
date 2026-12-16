@@ -10,7 +10,9 @@ struct ArcadeButtons {
     bool used = false, block_shoulder = false, block_start = false, allow_tap = false;
     unsigned queued = 0, pulse = 0, gap = 0;
 
-    Action change(Button key, bool down, bool playing) {
+    // menu (0.9.17): 0 solo Guide (Select + RB no abre nada: RB sigue siendo del juego y Select una moneda), 1 Select +
+    // RB, 2 Select + Start. Select + Start sin abrir el menu queda para el frontend (salir), sin moneda.
+    Action change(Button key, bool down, bool playing, unsigned menu = 1) {
         bool& held = key == Button::Back ? back : key == Button::Shoulder ? shoulder : start;
         if (held == down) return Action::None;
         held = down;
@@ -28,12 +30,15 @@ struct ArcadeButtons {
             allow_tap = playing;
         }
         if (!back || used || (!shoulder && !start)) return Action::None;
+        const bool shoulder_chord = shoulder && !start && menu == 1;
+        if (!shoulder_chord && !start) return Action::None;  // Select + RB sin ese atajo: nada especial
         used = true;
-        block_shoulder = shoulder;
+        block_shoulder = shoulder_chord;
         block_start = start;
-        // Leave Back+Start to the frontend. Consume the coin tap so releasing the
+        // Back+Start is left to the frontend unless it is the menu chord. Consume the coin tap so releasing the
         // exit chord cannot add a credit when the frontend leaves the game running.
-        return shoulder && !start ? Action::System : Action::None;
+        if (shoulder_chord) return Action::System;
+        return start && !shoulder && menu == 2 ? Action::System : Action::None;
     }
 
     bool coin(bool playing) {

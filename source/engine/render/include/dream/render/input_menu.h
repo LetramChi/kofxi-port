@@ -163,6 +163,9 @@ struct SystemSettings {
     bool cheat_tag[2] = {false, false};
     bool cheat_p2_ko = false;
     bool cheat_p1_ko = false;  // con cheat_p2_ko forma ONE HIT KILL: OFF / P1 / P2 / BOTH
+    // 0.9.17: con que se abre el menu desde el mando, ademas de Guide (que siempre lo abre): 0 solo GUIDE, 1 SELECT
+    // + RB (el de antes), 2 SELECT + START (como el port PS2).
+    unsigned menu_button = 0;
     unsigned cheat_judge = 0;        // judgement fijo: 0 off, 1 gana P1 (+90), 2 empate (0), 3 gana P2 (-90)
     unsigned cheat_round_time = 0;   // tope del reloj de ronda en segundos; 0 = sin tope
     bool cheat_time_stop = false;    // reloj de ronda congelado (flag de debug Time Stop)
@@ -490,7 +493,8 @@ private:
         kTrainPauseRow,     // TRAINING > PAUSE (F10)
         kTrainStepRow,      // TRAINING > ONE FRAME ON (F12)
         kPracticeRow,       // PRACTICE en el inicio
-        kTrainBoxSyncRow    // 0.9.15: TRAINING > BOXES WITH PICTURE
+        kTrainBoxSyncRow,   // 0.9.15: TRAINING > BOXES WITH PICTURE
+        kCtlMenuButtonRow   // 0.9.17: CONTROLS > MENU BUTTON
     };
     std::vector<ReplayRow> replays_;
     int replay_page_ = 0;
