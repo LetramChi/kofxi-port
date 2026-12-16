@@ -266,6 +266,28 @@ int main() {
                     kf.keys.size(), kf.keys.empty() ? " -" : " ", kf.keys.empty() ? 0u : kf.keys[0].k, sep, back, end_same);
         r_key = kf.keys.size() == 1 && kf.keys[0].k == 300 && sep && back && end_same ? 0 : 1;
     }
+    // 0.9.16: ir atras. En el cuadro 450 se pide volver 250 cuadros: carga el estado del 0 (se guarda uno cada 300)
+    // y avanza rapido hasta el 200, que debe ser igual al de la primera pasada; despues reiniciar vuelve al 0.
+    int r_seek = 1;
+    {
+        kofxi_replay_play(list[0].path, err);
+        unsigned x200 = 0, x_back = 0, x0 = 0, x_restart = 0; bool asked = false, back_ok = false, restarted = false, restart_ok = false;
+        n = 0;
+        while (kofxi_replay_playing() && n < 3000) {
+            const auto st = kofxi_replay_status();
+            const unsigned x = rd(S.memory.r.data(), 0x100000, 4);
+            if (st.playing && st.frame == 1 && !asked) x0 = x;
+            if (st.playing && st.frame == 201 && !asked) x200 = x;  // el cuadro 200 ya jugado
+            if (st.playing && st.frame == 450 && !asked) { kofxi_replay_seek(-250); asked = true; }
+            else if (asked && !back_ok && !st.seeking && st.frame == 201) { x_back = x; back_ok = true; kofxi_replay_restart(); restarted = true; }
+            else if (restarted && !restart_ok && !st.seeking && st.frame == 1) { x_restart = x; restart_ok = true; }
+            if (restart_ok && st.frame > 10) { kofxi_replay_stop(); }
+            frame(0x1234, 0x4321); ++n;
+        }
+        std::printf("ir atras: al 200 igual=%d (%08x %08x), reiniciar al 0 igual=%d\n", back_ok && x_back == x200, x200, x_back,
+                    restart_ok && x_restart == x0);
+        r_seek = back_ok && x_back == x200 && restart_ok && x_restart == x0 ? 0 : 1;
+    }
     // para la verificacion (9.9b): una buena y la alterada en otra carpeta
     std::filesystem::remove_all("verif");
     std::filesystem::create_directories("verif");
@@ -328,8 +350,8 @@ int main() {
     const int r4 = code == 1 && good_ok && bad_ok ? 0 : 1;
     // controles
     kofxi_replay_change_speed(1); kofxi_replay_change_speed(1); kofxi_replay_change_speed(1);
-    std::printf("resultado: sin red %s, en red %s, inicio corregido descartado %s, verificacion %s, take over %s, fotos %s\n",
+    std::printf("resultado: sin red %s, en red %s, inicio corregido descartado %s, verificacion %s, take over %s, fotos %s, ir atras %s\n",
                 r1 ? "FALLA" : "ok", r2 ? "FALLA" : "ok", r3 ? "FALLA" : "ok", r4 ? "FALLA" : "ok", r5 ? "FALLA" : "ok",
-                r_key ? "FALLA" : "ok");
-    return r1 | r2 | r3 | r4 | r5 | r_key;
+                r_key ? "FALLA" : "ok", r_seek ? "FALLA" : "ok");
+    return r1 | r2 | r3 | r4 | r5 | r_key | r_seek;
 }

@@ -46,6 +46,8 @@ constexpr std::uint32_t kFramePointEntry = 0x8C023128u;
 constexpr std::uint32_t kMagic = 0x5052584Bu;  // "KXRP"
 constexpr std::uint32_t kFormat = 2;  // 0.9.16: + fotos de la memoria (se leen tambien las de formato 1)
 constexpr std::size_t kRamSize = 16u << 20;
+constexpr std::uint32_t kMarkEvery = 300;      // 0.9.16: un estado en memoria cada 5 s para ir atras
+constexpr std::uint32_t kNoSeek = 0xFFFFFFFFu;
 constexpr std::size_t kKeep = 50;                      // repeticiones que se conservan (9.9.1: 100 -> 50, ~4-8 MB cada una)
 constexpr std::uint32_t kMaxFrames = 60u * 60u * 20u;  // una pelea de mas de 20 minutos no se graba
 constexpr std::uint32_t kSceneFight = 0x0303u;
@@ -728,6 +730,14 @@ struct Player {
     std::vector<std::uint8_t> flash_backup;
     bool flash_suspended = false;
     std::uint32_t k = 0;
+    // 0.9.16: retroceder y reiniciar. Mientras se mira, cada kMarkEvery cuadros se guarda el estado completo en
+    // memoria (comprimido en otro hilo, no va al archivo); ir atras carga el anterior y avanza rapido hasta el
+    // cuadro pedido. seek_to: pedido pendiente (kNoSeek si no hay); seeking: avanzando rapido hasta seek_target.
+    std::map<std::uint32_t, std::shared_future<std::vector<std::uint8_t>>> marks;
+    std::uint32_t seek_to = 0xFFFFFFFFu, seek_target = 0;
+    bool seeking = false, pause_after_seek = false;
+    unsigned kos_at_skip = 0;
+    std::vector<std::uint8_t> base0;  // memoria del estado inicial, para rehacer la cadena de fotos tras ir atras
     std::vector<std::uint8_t> chain;  // 0.9.16: memoria de la ultima foto aplicada a la cadena (al inicio, la inicial)
     std::size_t chain_keys = 0;       // fotos ya aplicadas a `chain`
     std::size_t next_key = 0;
@@ -914,6 +924,10 @@ void restore_after(dream::System& sys) {
     give_buffer(std::move(P.ret));
     P.f = KofxiReplayFile{};
     std::vector<std::uint8_t>().swap(P.chain);
+    std::vector<std::uint8_t>().swap(P.base0);
+    P.marks.clear();
+    P.seek_to = kNoSeek;
+    P.seeking = false;
     (void)sys;
 }
 
@@ -958,7 +972,13 @@ void start_playback(dream::System& sys) {
         g_kofxi_net_inputs_on = true;
     }
     std::vector<std::uint8_t>().swap(P.f.state);
-    if (!P.f.keys.empty()) P.chain.assign(sys.memory.ram(), sys.memory.ram() + kRamSize);
+    if (!P.f.keys.empty()) {
+        P.chain.assign(sys.memory.ram(), sys.memory.ram() + kRamSize);
+        P.base0 = P.chain;
+    }
+    P.marks.clear();
+    P.seek_to = kNoSeek;
+    P.seeking = false;
     P.chain_keys = 0;
     P.next_key = 0;
     P.resyncs = 0;
@@ -1039,7 +1059,95 @@ void apply_key(dream::System& sys) {
     if (P.resyncs == 1) say("REPLAY BACK IN SYNC");
 }
 
+// Cuantos personajes cayeron en total (vida 0xFFFF), para NEXT KO.
+unsigned kos_now(const unsigned char* ram) {
+    unsigned n = 0;
+    for (unsigned side = 0; side < 2; ++side)
+        for (unsigned i = 0; i < 3; ++i) {
+            const std::uint32_t a = 0x27CB54u + side * 0x1F8u + 0x154u + i * 0x20u;
+            if ((ram[a] | (ram[a + 1] << 8)) == 0xFFFF) ++n;
+        }
+    return n;
+}
+
+// 0.9.16: guarda el estado de este cuadro para poder volver (en memoria, comprimido en otro hilo).
+void keep_mark(dream::System& sys) {
+    if (V.active || P.live || P.k % kMarkEvery != 0 || P.marks.count(P.k) || sys.nesting != 0) return;
+    std::vector<std::uint8_t> state = take_buffer();
+    if (!kofxi_state_save_portable(sys, state)) {
+        give_buffer(std::move(state));
+        return;
+    }
+    auto raw = std::make_shared<std::vector<std::uint8_t>>(std::move(state));
+    P.marks[P.k] = std::async(std::launch::async, [raw] {
+        std::vector<std::uint8_t> packed(4 + kofxi_deflate_bound(raw->size()));
+        const std::size_t n = raw->size();
+        for (int i = 0; i < 4; ++i) packed[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(n >> (8 * i));
+        const std::size_t m = kofxi_deflate(raw->data(), raw->size(), packed.data() + 4, packed.size() - 4);
+        packed.resize(m ? 4 + m : 0);
+        give_buffer(std::move(*raw));
+        return packed;
+    }).share();
+}
+
+// 0.9.16: atiende un pedido de ir a otro cuadro. Hacia adelante solo avanza rapido; hacia atras carga el estado
+// guardado mas cercano antes del cuadro pedido y avanza rapido desde ahi. No vuelve si cargo un estado.
+void do_seek(dream::System& sys) {
+    const std::uint32_t target = std::min(P.seek_to, total_frames() > 0 ? total_frames() - 1 : 0u);
+    P.seek_to = kNoSeek;
+    if (target >= P.k) {
+        P.seek_target = target;
+        P.seeking = target > P.k;
+        if (!P.seeking) P.paused = P.pause_after_seek;
+        return;
+    }
+    auto it = P.marks.upper_bound(target);
+    while (it != P.marks.begin()) {
+        --it;
+        std::vector<std::uint8_t> packed = it->second.get();
+        if (packed.size() < 4) continue;
+        std::size_t raw = 0;
+        for (int i = 0; i < 4; ++i) raw |= static_cast<std::size_t>(packed[static_cast<std::size_t>(i)]) << (8 * i);
+        std::vector<std::uint8_t> state = take_buffer();
+        state.resize(raw);
+        if (kofxi_inflate(packed.data() + 4, packed.size() - 4, state.data(), raw) != raw) {
+            give_buffer(std::move(state));
+            continue;
+        }
+        bool ok = true;
+        try {
+            kofxi_state_load_portable(sys, state);
+        } catch (...) {
+            ok = false;
+        }
+        give_buffer(std::move(state));
+        if (!ok) continue;
+        P.k = it->first;
+        P.desync = false;
+        if (!P.base0.empty()) {  // la cadena de fotos vuelve a empezar
+            P.chain = P.base0;
+            P.chain_keys = 0;
+            P.next_key = 0;
+        }
+        P.hist[0].clear();
+        P.hist[1].clear();
+        P.last_clock = read16(sys.memory.ram(), kRoundClock);
+        P.seek_target = target;
+        P.seeking = target > P.k;
+        if (!P.seeking) P.paused = P.pause_after_seek;
+        std::fprintf(stderr, "repeticion: vuelve al cuadro %u (estado del %u)\n", target, P.k);
+        if (g_load_hook) g_load_hook();
+        kofxi_state_resume(sys, kFramePointEntry);
+    }
+}
+
 void play_frame(dream::System& sys) {
+    if (P.seek_to != kNoSeek) do_seek(sys);  // si cargo un estado, no vuelve
+    keep_mark(sys);
+    if (P.seeking && P.k >= P.seek_target) {
+        P.seeking = false;
+        P.paused = P.pause_after_seek;
+    }
     if (!V.active) apply_key(sys);  // la verificacion quiere saber si se separa, no corregirla
     const unsigned char* ram = sys.memory.ram();
     const std::uint32_t k = P.k;
@@ -1052,7 +1160,10 @@ void play_frame(dream::System& sys) {
         note_input(1, g_kofxi_net_inputs[1]);
     }
     const std::uint16_t clock = read16(ram, kRoundClock);
-    if (P.skipping && ((kofxi_match_signature(ram) & 0xFFFFu) != kSceneFight || clock > P.last_clock)) P.skipping = false;
+    // 0.9.16: NEXT KO (KOF XI no tiene rounds): avanza rapido hasta que cae el siguiente personaje.
+    if (P.skipping && P.kos_at_skip == 0xFFFFFFFFu) P.kos_at_skip = kos_now(ram);
+    if (P.skipping && ((kofxi_match_signature(ram) & 0xFFFFu) != kSceneFight || kos_now(ram) > P.kos_at_skip))
+        P.skipping = false;
     P.last_clock = clock;
     ++P.k;
     if (P.live) {
@@ -1526,6 +1637,26 @@ void kofxi_replay_skip_round() {
     if (P.st != St::Playing || P.live) return;
     P.skipping = true;
     P.paused = false;
+    P.kos_at_skip = 0xFFFFFFFFu;  // se mide en el proximo cuadro
+}
+
+void kofxi_replay_seek(int frames) {
+    if (P.st != St::Playing || P.live || V.active) return;
+    const long long target = static_cast<long long>(P.seeking ? P.seek_target : P.k) + frames;
+    if (P.seek_to == kNoSeek && !P.seeking) P.pause_after_seek = P.paused;
+    P.paused = false;  // para que avance mientras busca; se vuelve a pausar al llegar si estaba en pausa
+    P.steps = 0;
+    P.seek_to = static_cast<std::uint32_t>(std::max(0LL, target));
+    P.skipping = false;
+}
+
+void kofxi_replay_restart() {
+    if (P.st != St::Playing || P.live || V.active) return;
+    if (P.seek_to == kNoSeek && !P.seeking) P.pause_after_seek = P.paused;
+    P.paused = false;
+    P.steps = 0;
+    P.seek_to = 0;
+    P.skipping = false;
 }
 
 bool kofxi_replay_playing() { return P.st != St::Off; }
@@ -1547,19 +1678,19 @@ unsigned kofxi_replay_speed_now() {
     if (V.active) return 0;  // verificacion: a toda velocidad, tambien entre una y otra
     if (P.st != St::Playing) return 1;
     if (P.live) return live_speed();
-    return P.skipping ? 0u : P.speed;
+    return P.skipping || P.seeking ? 0u : P.speed;
 }
 
 bool kofxi_replay_should_present(std::uint64_t vblank) {
     if (V.active) return vblank % 30 == 0;
     if (P.st != St::Playing) return true;
     if (P.live) return live_speed() <= 1 || vblank % live_speed() == 0;
-    if (P.skipping) return false;
+    if (P.skipping || P.seeking) return false;
     return P.speed <= 1 || vblank % P.speed == 0;
 }
 
 bool kofxi_replay_quiet() {
-    return V.active || (P.st == St::Playing && (P.live ? live_speed() > 1 : (P.skipping || P.speed > 1)));
+    return V.active || (P.st == St::Playing && (P.live ? live_speed() > 1 : (P.skipping || P.seeking || P.speed > 1)));
 }
 
 std::vector<std::uint8_t> kofxi_replay_state_buffer() { return take_buffer(); }
@@ -1641,6 +1772,7 @@ KofxiReplayStatus kofxi_replay_status() {
     if (!s.playing) return s;
     s.paused = P.paused;
     s.skipping = P.skipping;
+    s.seeking = P.seeking || P.seek_to != kNoSeek;
     s.speed = P.speed;
     s.frame = P.k;
     s.frames = total_frames();

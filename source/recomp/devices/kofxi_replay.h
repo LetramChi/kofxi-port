@@ -31,6 +31,7 @@ struct KofxiReplayStatus {
     bool playing = false;  // tambien mientras espera empezar o volver
     bool paused = false;
     bool skipping = false;
+    bool seeking = false;  // 0.9.16: yendo a otro cuadro (atras, adelante o al inicio)
     bool desync = false;
     unsigned speed = 1;
     std::uint32_t frame = 0, frames = 0;  // cuadros del juego (60 por segundo)
@@ -101,7 +102,12 @@ void kofxi_replay_stop();
 void kofxi_replay_toggle_pause();
 void kofxi_replay_step();
 void kofxi_replay_change_speed(int delta);
+// 0.9.16: NEXT KO (antes NEXT ROUND; KOF XI no tiene rounds): avanza rapido hasta que cae el siguiente personaje.
 void kofxi_replay_skip_round();
+// 0.9.16: va `frames` cuadros adelante o atras (atras carga el estado guardado mas cercano y avanza rapido; la
+// pausa se mantiene). Reiniciar vuelve al primer cuadro.
+void kofxi_replay_seek(int frames);
+void kofxi_replay_restart();
 
 bool kofxi_replay_playing();
 

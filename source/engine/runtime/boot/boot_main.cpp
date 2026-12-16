@@ -2160,10 +2160,17 @@ struct Live {
                 if (kofxi_replay_verifying()) return;  // sin pausa ni velocidades mientras se verifica
                 if (kofxi_replay_in_takeover()) return;  // TAKE OVER: el mando juega; se sale por F2 o TRAINING POINT
                 if (window.pressed(Control::Start)) kofxi_replay_toggle_pause();
-                if (window.pressed(Control::Right) || window.pressed(Control::A)) kofxi_replay_step();
+                // 0.9.16: en pausa, derecha/izquierda un cuadro adelante/atras; andando, 5 s adelante/atras.
+                const bool rp = kofxi_replay_status().paused;
+                if (window.pressed(Control::Right) || window.pressed(Control::A)) {
+                    if (rp) kofxi_replay_step();
+                    else kofxi_replay_seek(5 * 60);
+                }
+                if (window.pressed(Control::Left) || window.pressed(Control::X)) kofxi_replay_seek(rp ? -1 : -5 * 60);
                 if (window.pressed(Control::Up)) kofxi_replay_change_speed(1);
                 if (window.pressed(Control::Down)) kofxi_replay_change_speed(-1);
                 if (window.pressed(Control::RightTrigger) || window.pressed(Control::Y)) kofxi_replay_skip_round();
+                if (window.pressed(Control::LeftTrigger)) kofxi_replay_restart();
                 return;
             }
         } else if (replay_was_playing) {
@@ -3728,7 +3735,8 @@ struct Live {
             {
             std::string line = mmss(st.frame) + " / " + mmss(st.frames);
             if (st.paused) line += "   PAUSED";
-            else if (st.skipping) line += "   >> NEXT ROUND";
+            else if (st.seeking) line += "   SEEKING...";
+            else if (st.skipping) line += "   >> NEXT KO";
             else if (st.speed > 1) line += "   X" + std::to_string(st.speed);
             if (info) boxed(cx, static_cast<int>(124u * h / 480u), line, s1, 0xFFFFFFFFu);
             if (st.verify_total) {
@@ -3740,8 +3748,8 @@ struct Live {
                 boxed(cx, static_cast<int>(140u * h / 480u), "OUT OF SYNC FROM " + mmss(st.desync_frame), s1, 0xFF3090FFu);
             if (info && !st.verify_total && (st.paused || st.frame < 240))
                 boxed(cx, static_cast<int>(404u * h / 480u),
-                      st.paused ? "RIGHT STEP   TRAINING POINT: TAKE OVER   ENTER PLAY   ESC EXIT"
-                                : "ENTER PAUSE   RIGHT STEP   UP/DOWN SPEED   W/RT NEXT ROUND   ESC EXIT",
+                      st.paused ? "LEFT/RIGHT ONE FRAME   Q/LT RESTART   TRAINING POINT: TAKE OVER   ENTER PLAY   ESC EXIT"
+                                : "LEFT/RIGHT 5 S   ENTER PAUSE   UP/DOWN SPEED   W/RT NEXT KO   Q/LT RESTART   ESC EXIT",
                       s1, 0xFFFFFFFFu);
             }
         replay_tail:;

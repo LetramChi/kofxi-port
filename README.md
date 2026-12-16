@@ -26,7 +26,7 @@ On Windows, open **KOFXI.exe** in the root of the game folder, next to **SDL3.dl
 | Controls | **Change Keys** opens the controllers screen: choose P1 or P2 and the device (each player's gamepad, or the keyboard), then **Test Controller**, **Quick Remap** (maps A–E, Start and Coin one by one), the buttons (Start, Coin, A–E, directions, Service, Test), dead zone and reset. **Test Controller** shows what reaches the game. |
 | System | **Input Lag** (low / classic), **Run-Ahead** (off / 1 frame, offline only), **Present** (vsync / immediate / mailbox), **Graphics Card** (auto / integrated / dedicated; at the next start), **Master Volume** (F9 mutes), and **Board Test** (the Atomiswave TEST menu; asks twice; leaving it restarts the game; offline only). |
 | Netplay | Play against another PC on the local network or over the internet, or watch a match as a spectator (beta). **Netplay Info** holds what only matters online. See **Netplay** below. |
-| Replays | Every fight you play is saved by itself (**Save Replays** turns it off). Pick one to watch it. See **Replays** below. |
+| Replays | With **Save Replays** on (off by default), every fight you play is saved by itself. Pick one to watch it. See **Replays** below. |
 | Update Game | Only when a newer version is published. Downloads and installs it, then restarts. See **Updating** below. |
 | Restart Game | Starts the game again from the boot. Asks once (**REALLY RESTART?**). |
 | Quit Game | Closes the game. Asks once (**REALLY QUIT?**). |
@@ -147,15 +147,19 @@ The watcher needs the same version and game data as the players. A notice tells 
 
 Every fight is saved by itself to the **replays** folder, offline (versus or against the CPU) and in netplay, on both PCs. A replay keeps the game as it was when the fight started and the buttons of both players, so it is small: about 4–8 MB each. The newest 50 are kept; older ones are deleted.
 
-**F1 → Replays** lists them, newest first, with the date, the type (**NET**, **VS** or **CPU**) and the two names; the teams of the selected one appear at the bottom. **Left/Right** change the page. **Enter** plays it. When the replay ends, or when you leave it, you are back on the list with the same replay selected, so you can pick another; the game you were playing waits behind the menu exactly where it was. The first row, **SAVE REPLAYS**, turns recording on or off (on by default; off saves nothing, offline or in netplay).
+**F1 → Replays** lists them, newest first, with the date, the type (**NET**, **VS** or **CPU**) and the two names; the teams of the selected one appear at the bottom. **Left/Right** change the page. **Enter** plays it. When the replay ends, or when you leave it, you are back on the list with the same replay selected, so you can pick another; the game you were playing waits behind the menu exactly where it was. The first row, **SAVE REPLAYS**, turns recording on or off (off by default; off saves nothing, offline or in netplay). When a fight starts being recorded, **REC: RECORDING THIS FIGHT** shows at the top for a moment. Recording starts when the fighters appear (the stage intro before them is left out) and ends with the fight; the bottom line of the list also shows who won (**WINNER: P1**, from 0.9.16 on).
 
 | While watching | Key or button |
 |---|---|
 | Pause / continue | **Enter** or **Start** |
-| One frame forward (paused) | **Right**, **Z** or **A** |
+| One frame forward / back (paused) | **Right**, **Z** or **A** / **Left** or the pad's **X** |
+| 5 seconds forward / back (playing) | the same keys |
+| Back to the start | **Q** or **LT** |
 | Speed x1, x2, x4 | **Up** / **Down** |
-| Next round | **W**, **S**, **RT** or **Y** |
+| Next KO (fast forward until the next fighter falls) | **W**, **S**, **RT** or **Y** |
 | Back to the list | **Esc**, **X** or **B** |
+
+Going back keeps a full snapshot of the game every 5 seconds in memory while you watch (none goes into the file), so going back takes under a second; you can go back only as far as you have already watched. Going forward 5 s plays fast to that point.
 
 The buttons of each side appear at the sides of the screen, below the combo counter: the direction as on a number pad (**5** neutral, **6** forward to the right, **2** down, **3** down-right...), then **A** to **E**, and in grey how many frames each change lasted. Your save memories are never written while a replay plays. The replay checks itself frame by frame; if it ever drifts from what was recorded (for example a replay made with an older version), **OUT OF SYNC** appears with the time. A fight is not saved if a cheat changes during it. **Replays and new versions (since 0.9.16):** each replay records which version of the fight simulation made it. A new version that only changes menus, the HUD, the picture or netplay keeps the same simulation, so older replays play exactly as before and no warning appears. Replays also keep a snapshot of the game's memory every 5 seconds: if a version that simulates differently drifts from the recording, the replay snaps back to it at the next snapshot (**REPLAY BACK IN SYNC**), so it can be watched to the end. Replays from 0.9.15 and earlier have no snapshots; those made with 0.9.14 or 0.9.15 use the same simulation as 0.9.16. Setting `KOFXI_NO_REPLAYS=1` also turns recording off.
 
