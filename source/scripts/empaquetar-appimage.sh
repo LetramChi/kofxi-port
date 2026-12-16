@@ -73,6 +73,8 @@ cp "$WORK/src/overlays/kofxi.png" "$APP/usr/share/kofxi/overlays/"
 cp "$WORK/src/licenses/"*.txt "$APP/usr/share/kofxi/licenses/"
 rm "$APP/usr/share/kofxi/licenses/LLVM-MinGW.txt"
 cp "$WORK/src/README.md" "$APP/usr/share/kofxi/"
+mkdir -p "$APP/usr/share/kofxi/docs"
+cp "$WORK/src/docs/MANUAL.md" "$APP/usr/share/kofxi/docs/"  # el README enlaza a docs/MANUAL.md
 python3 - "$WORK/src/source/recomp/windows_ui/kofxi.ico" "$APP/kofxi.png" <<'ICONO'
 import sys
 from PIL import Image
@@ -117,6 +119,7 @@ pick_rom() {
 [ -f overlays/kofxi.png ] || cp "$HERE/usr/share/kofxi/overlays/kofxi.png" overlays/
 [ -d licenses ] || cp -r "$HERE/usr/share/kofxi/licenses" .
 cp "$HERE/usr/share/kofxi/README.md" . 2>/dev/null
+mkdir -p docs && cp "$HERE/usr/share/kofxi/docs/MANUAL.md" docs/ 2>/dev/null
 case "${1:-}" in
     --preparar|--prepare) shift; rm -f data/prepared.flag ;;
 esac

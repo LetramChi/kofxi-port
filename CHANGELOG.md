@@ -1,0 +1,120 @@
+# Changelog
+
+What changed in each version of the KOF XI Atomiswave PC port. Downloads are on the [Releases](https://github.com/LetramChi/kofxi-port/releases) page. Netplay only connects two PCs with the same version (the same compatibility version).
+
+Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. Version 0.9.13 follows 9.12.1.
+
+## 0.9.16 — 2026-12-16
+
+Replays you can rewind, and that keep working with new versions. Compatibility version `0.9.16+9b2c59bf`.
+
+**Replays**
+- Each replay stores the version of the fight simulation that made it. A version that only changes menus, the HUD, the picture or netplay keeps the same simulation, so older replays play exactly as before. 0.9.16 simulates like 0.9.14 and 0.9.15.
+- A snapshot of the game's memory every 5 seconds: if a version that simulates differently drifts, the replay corrects itself at the next snapshot (**REPLAY BACK IN SYNC**).
+- New controls: back and forward 5 s, one frame back while paused, back to the start (**Q/LT**) and **NEXT KO**.
+- Recording starts when the fighters appear and ends with the fight. It is off by default; **REC: RECORDING THIS FIGHT** shows when it starts.
+- The list shows the length of each fight, and the details show the **WINNER**.
+
+**Fixes**
+- The frame meter and the hitboxes show only during the fight; they no longer stay frozen during the intro, the NEXT STAGE screen or after RESTART GAME.
+- Going back or forward in a replay no longer causes **OUT OF SYNC**; RESTART in a paused replay plays at once.
+- The replay controls help sits below the frame meter.
+- The Windows kit contains only **KOFXI.exe**: no `kofxi_boot.exe`, no `.cmd` files and no `tests` folder.
+
+**New platform:** an AppImage for the Steam Deck and Linux x86-64 (beta).
+
+## 0.9.15 — 2026-12-15
+
+Training like the PS2 port: projectiles, stun and a CRT look.
+
+- Hitboxes of projectiles, each with a cross at its origin, in the colours of odabugs' viewer.
+- **Boxes With Picture** (on by default): the boxes match the picture shown.
+- Frame meter: a projectile counts as its owner's attack, and the meter restarts at each round's intro.
+- Combo stun: under HIT COMBO, the damage (**45DMG**) and, in yellow, the stun dealt (**38STUN**, out of 112).
+- **CRT** as the fourth **Picture Look** (F2).
+- Fixes: the TEAM panel no longer shows the previous match's defeated characters at the start of a fight. `kofxi_boot.exe` now just opens `KOFXI.exe`; last version to include it.
+
+## 0.9.14 — 2026-12-15
+
+The same calculations on Windows, Mac and Linux.
+
+- Windows, Mac (Apple Silicon) and Linux now compute the game bit for bit the same (a square root on Windows and denormal results on ARM64 differed). This should fix the Mac–Windows desync after about 20 minutes.
+- Every change is now tested on all three systems with over a million calculations that must match.
+- **Controls → Controllers** and **Test Controller** use the new menu design.
+- Fixes: closing with the window's X no longer hangs on some AMD cards with Windows 11 (issue #5). Pending option changes are saved on exit.
+- Replays from earlier versions cannot be watched.
+
+## 0.9.13 — 2026-12-14
+
+New menu, practice tools and new numbering. Download it by hand if you come from 9.12.1 or older.
+
+- New two-column **F1** menu, like the KOF XI PS2 and zn-fighters ports, crisp at any resolution and usable with the mouse.
+- **Training** (as in the PS2 port): Frame Meter, Meter Position, Hitboxes, Speed (100/75/50/25 %), Pause and One Frame On, in any offline mode and in replays.
+- **Practice**: Join P2, Control, Dummy, Recording and fight helpers; **TAKE OVER** while watching a replay.
+- Function keys F1–F12 as in the PS2 port; each shows its new value for 2 seconds.
+- Side panels drawn by the port (with or without a PNG behind them), chosen in **Video → Overlay Image**.
+- The program is now **KOFXI.exe**, with the project's icon.
+- Fixes: replays and spectating between Mac and Windows no longer close the game. **UPDATE GAME** keeps the previous version in `backup`.
+
+## 9.12.1 — 2026-12-08
+
+- macOS and Linux: no longer crash when starting netplay from a saved boot state (thanks to Tortita, PR #3).
+- Ready-to-play Mac package (Apple Silicon) and instructions to unblock it (PR #2).
+
+## 9.12 — 2026-12-07
+
+Training mode.
+
+- Hitboxes of both characters.
+- Dummy: P1, P2 or both, with guard (never, always, after the first hit, random), guard type and stance.
+- Recording: 4 saved slots, a 3-2-1-GO countdown, Reversal recordings and once / repeat / random playback.
+- Dummy reversal after block, after hit or on wakeup, with **AIR RESET** / **HIT ON GROUND**.
+- Training point (hold to save, tap to go back) and **TAKE OVER** in replays.
+- **Join P2**, **Control → Swap**, two bindable training buttons, **Select Time**.
+
+## 9.11 — 2026-12-05
+
+Frame meter, new menu and input history in netplay.
+
+- **Frame Meter**: startup, active, recovery, hit and block stun per frame, with advantage on hit and on block.
+- Reorganized menu and a dark theme.
+- Factory buttons follow the arcade layout (A C E / B D).
+- Input history at all times, and in netplay with confirmed inputs only.
+- macOS and Linux build from the repository with the same compatibility version as Windows.
+
+## 9.10 — 2026-12-05
+
+16:9 window, side panels and spectators (beta).
+
+- 16:9 window by default with the game in the middle, and side panels for names, teams, input history and stats.
+- Names offline, input history offline.
+- Watching a netplay match as a spectator (up to 8, about 2 seconds behind).
+- Fixes: Reset Game with run-ahead no longer closes the game; crash dumps in `logs`.
+
+## 9.9.1 — 2026-12-01
+
+- Automatic update: **UPDATE GAME** downloads, checks and installs the new version.
+- Replay checking (`--verificar-replays`).
+- **Board Test** in the menu; TEST and SERVICE unbound by default.
+- **Esc** twice to quit.
+- The stutter when a fight starts dropped from about 50 ms to 2–4.5 ms.
+
+## 9.9 — 2026-11-30
+
+- Replays of every fight, with a list, pause, frame step and speed.
+- All characters available in netplay.
+- Names and score in netplay on every screen.
+
+## 9.8 — 2026-11-30
+
+- The EXE prepares the game from kofxi.zip by itself: no Python needed. It also imports Flycast saves.
+- Quick remap, combo damage, **SHARP+**, your own input delay during netplay, the match code copied to the clipboard, the version in the menu and a notice of new versions, a Vulkan pipeline cache.
+- Fixes: run-ahead 1 no longer freezes the picture; run-ahead 2 disabled for now.
+
+## 9.7 — 2026-11-30
+
+Play online: internet matches with a 6-character code, without a VPN or open ports, connecting directly between both PCs.
+
+## 9.6 — 2026-11-29
+
+Run-ahead offline (1 or 2 frames) and drawing without waiting for the GPU. From 9.5: the low-latency frame order (from about 17 ms to 5–7 ms), input delay 1 on a LAN and audio without dropouts in netplay.

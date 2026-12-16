@@ -61,6 +61,7 @@ cp "$ROOT/config/kofxi.toml" "$KIT/config/"
 cp "$ROOT/overlays/kofxi.png" "$KIT/overlays/"
 cp "$ROOT/licenses/"*.txt "$ROOT/README.md" "$KIT/licenses/"
 mv "$KIT/licenses/README.md" "$KIT/"
+mkdir -p "$KIT/docs" && cp "$ROOT/docs/MANUAL.md" "$KIT/docs/"  # el README enlaza a docs/MANUAL.md
 rm "$KIT/licenses/LLVM-MinGW.txt"  # solo aplica al kit de Windows
 cp "$LOADER/LICENSE.txt" "$KIT/licenses/Vulkan-Loader.txt"
 cp "$MVK/LICENSE" "$KIT/licenses/MoltenVK.txt"

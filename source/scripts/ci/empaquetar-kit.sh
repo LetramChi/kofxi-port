@@ -31,7 +31,7 @@ git ls-files -z source ':!source/docs' ':!source/server' | xargs -0 -I{} cp --pa
 mkdir -p "$KIT/config" "$KIT/overlays" "$KIT/diagnostics"
 cp config/kofxi.toml "$KIT/config/"
 cp overlays/kofxi.png "$KIT/overlays/"
-cp -r licenses README.md "$KIT/"
+cp -r licenses README.md docs "$KIT/"
 P=source/packaging
 cp $P/compilar/{Preparar.cmd,Preparar.ps1,LEEME.txt} $P/windows/jugar_red.ps1 "$KIT/"
 cp $P/windows/diagnostics/repetir_sesion.ps1 "$KIT/diagnostics/"
