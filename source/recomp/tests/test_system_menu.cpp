@@ -522,14 +522,14 @@ TEST_CASE("replays page lists entries by pages and returns the picked index") {
     CHECK(menu.current_label() == "REPLAYS");
     go(menu, "REPLAYS");
     pick(menu, "SAVE REPLAYS");
-    CHECK(menu.settings().save_replays);
+    CHECK_FALSE(menu.settings().save_replays);  // 0.9.16: apagado por defecto
     CHECK(menu.activate() == SystemMenu::Action::Changed);
-    CHECK_FALSE(menu.settings().save_replays);
-    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
     CHECK(menu.settings().save_replays);
+    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
+    CHECK_FALSE(menu.settings().save_replays);
     pick(menu, "REPLAY INFO");
     CHECK(menu.adjust(1) == SystemMenu::Action::Changed);  // izquierda/derecha cambian el ajuste, no la pagina
-    CHECK_FALSE(menu.settings().replay_info);
+    CHECK(menu.settings().replay_info);
     draw_ok(menu);
     // Al terminar una repeticion se vuelve a la lista con el cursor en ella.
     menu.open_replays(12);
@@ -624,7 +624,7 @@ TEST_CASE("NETPLAY > NETPLAY INFO: stats detail, spectator count and live info")
     CHECK_FALSE(net.settings().show_watchers);
     pick(net, "LIVE INFO");  // el mismo ajuste que REPLAY INFO
     CHECK(net.activate() == SystemMenu::Action::Changed);
-    CHECK_FALSE(net.settings().replay_info);
+    CHECK(net.settings().replay_info);
     CHECK(net.back() == SystemMenu::Action::None);  // vuelve a NETPLAY, en NETPLAY INFO
     CHECK(net.current_label() == "NETPLAY INFO");
     CHECK(net.dirty());
