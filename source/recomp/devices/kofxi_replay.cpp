@@ -734,6 +734,10 @@ struct Player {
     // memoria (comprimido en otro hilo, no va al archivo); ir atras carga el anterior y avanza rapido hasta el
     // cuadro pedido. seek_to: pedido pendiente (kNoSeek si no hay); seeking: avanzando rapido hasta seek_target.
     std::map<std::uint32_t, std::shared_future<std::vector<std::uint8_t>>> marks;
+    // Los botones que el programa tiene retenidos en ese cuadro (no van en el estado del juego): sin ellos, el
+    // primer cuadro despues de volver leia los del cuadro desde el que se volvio y la repeticion se separaba.
+    std::map<std::uint32_t, KofxiInputSnap> mark_snap;
+    KofxiInputSnap tk_snap{};
     std::uint32_t seek_to = 0xFFFFFFFFu, seek_target = 0;
     bool seeking = false, pause_after_seek = false;
     unsigned kos_at_skip = 0;
@@ -926,6 +930,7 @@ void restore_after(dream::System& sys) {
     std::vector<std::uint8_t>().swap(P.chain);
     std::vector<std::uint8_t>().swap(P.base0);
     P.marks.clear();
+    P.mark_snap.clear();
     P.seek_to = kNoSeek;
     P.seeking = false;
     (void)sys;
@@ -977,6 +982,7 @@ void start_playback(dream::System& sys) {
         P.base0 = P.chain;
     }
     P.marks.clear();
+    P.mark_snap.clear();
     P.seek_to = kNoSeek;
     P.seeking = false;
     P.chain_keys = 0;
@@ -1078,6 +1084,7 @@ void keep_mark(dream::System& sys) {
         give_buffer(std::move(state));
         return;
     }
+    P.mark_snap[P.k] = kofxi_input_capture();
     auto raw = std::make_shared<std::vector<std::uint8_t>>(std::move(state));
     P.marks[P.k] = std::async(std::launch::async, [raw] {
         std::vector<std::uint8_t> packed(4 + kofxi_deflate_bound(raw->size()));
@@ -1123,6 +1130,7 @@ void do_seek(dream::System& sys) {
         give_buffer(std::move(state));
         if (!ok) continue;
         P.k = it->first;
+        if (const auto snap = P.mark_snap.find(P.k); snap != P.mark_snap.end()) kofxi_input_apply(snap->second);
         P.desync = false;
         if (!P.base0.empty()) {  // la cadena de fotos vuelve a empezar
             P.chain = P.base0;
@@ -1186,6 +1194,7 @@ void takeover_begin(dream::System& sys) {
         return;
     }
     P.tk_k = P.k;
+    P.tk_snap = kofxi_input_capture();  // 0.9.16: los botones retenidos, para volver igual
     P.st = St::Takeover;
     P.paused = false;
     P.steps = 0;
@@ -1209,6 +1218,7 @@ void takeover_frame(dream::System& sys) {
             return;
         }
         P.k = P.tk_k;
+        if (resume) kofxi_input_apply(P.tk_snap);
         if (resume) {
             P.st = St::Playing;
             g_kofxi_net_inputs_on = P.f.kind == 1;
