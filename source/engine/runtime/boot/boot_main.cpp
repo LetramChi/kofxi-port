@@ -2435,7 +2435,10 @@ struct Live {
         for (const auto& e : replay_list) {
             dream::render::SystemMenu::ReplayRow r;
             r.label = e.when + " " + e.kind;
-            r.value = cut(e.p1, 9) + " VS " + cut(e.p2, 9);
+            // 0.9.16: con la duracion de la pelea al final ("P1 VS CPU   2:22").
+            char dur[16];
+            std::snprintf(dur, sizeof dur, "   %u:%02u", e.frames / 3600u, (e.frames / 60u) % 60u);
+            r.value = cut(e.p1, 9) + " VS " + cut(e.p2, 9) + dur;
             r.team1 = cut(e.team1, 36);
             r.team2 = cut(e.team2, 36);
             r.winner = e.winner;
