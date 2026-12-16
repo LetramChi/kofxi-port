@@ -3797,6 +3797,7 @@ struct Live {
         int leader = -1;  // miembro lider: insignia L y nombre en verde (como su barra en el juego)
         bool team_ko[3] = {false, false, false};  // 9.13: derrotados
         int on_screen = -1;  // 9.13: el que esta en pantalla (-1 no se sabe)
+        bool team_pending = false;  // 0.9.17: TEAM sin personajes todavia (solo el titulo)
         std::vector<std::pair<std::uint16_t, std::uint32_t>> history;
         std::vector<HudPiece> foot;  // lineas al pie, de abajo hacia arriba no: en el orden en que se leen
     };
@@ -3864,7 +3865,7 @@ struct Live {
             const int bw = 7 * si, bh = 9 * si, mx = m + bw + 2 * si, nx = mx + 6 * si;
             const std::size_t ncpl = cpl > 4 ? cpl - 3 : cpl;
             const std::uint32_t kMarker = 0xFF6EC8F0u;  // dorado (240, 200, 110), el de las flechas del port PS2
-            for (int i = 0; i < 3; ++i) {
+            for (int i = 0; i < 3 && !d.team_pending; ++i) {
                 const std::string& member = d.team[i];
                 const bool leader = i == d.leader && !member.empty();
                 if (leader) {  // insignia L en verde (el color de la barra del lider) y el nombre en verde
@@ -3999,6 +4000,10 @@ struct Live {
                 }
                 d.leader = memo.leader;
                 d.on_screen = memo.on_screen;
+            } else if (settings.team_names && !fight_known) {
+                // 0.9.17: antes de la primera pelea el titulo TEAM ya esta, sin personajes (aun no se eligen).
+                d.show_team = true;
+                d.team_pending = true;
             }
             // Seccion INPUT HISTORY: repeticion o partida en vivo, o la pelea propia sin red. 0.9.17: tambien el
             // lado de la CPU (lo que hace ese mando, en reposo si nadie lo usa), para que los dos paneles se vean igual.
