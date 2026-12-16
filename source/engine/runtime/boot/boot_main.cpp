@@ -3976,10 +3976,10 @@ struct Live {
             } else if (players > 0) {
                 d.name = memo.name;
                 d.name_ink = memo.name_ink;
-                if (d.name.empty() && side == 0 && !net) {  // antes de la primera pelea: el NAME de este PC
-                    d.name = kofxi_net_clean_name(settings.net_name);
+                if (d.name.empty() && !net) {  // antes de la primera pelea: NAME (P1) y P2 NAME, o PLAYER 1/2 en gris
+                    d.name = kofxi_net_clean_name(side == 0 ? settings.net_name : settings.p2_name);
                     if (d.name.empty()) {
-                        d.name = "PLAYER 1";
+                        d.name = side == 0 ? "PLAYER 1" : "PLAYER 2";
                         d.name_ink = kHudGrey;
                     }
                 }
