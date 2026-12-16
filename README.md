@@ -305,7 +305,14 @@ The **Training Rec/Play** button (F4, right stick click): a tap plays the slot (
 
 The **Training Point** button (left stick click): hold it for half a second to save the current moment of the fight, tap it to go back to that moment. On the keyboard, **F5** saves it and **F8** goes back. Practise the same situation as many times as you want.
 
-While watching a replay, **Practice → TAKE OVER** (or a tap of Training Point) lets you take control of P1 or P2 from that moment, like the replay takeover of SF6. **Other Side** chooses who plays the opponent: the replay itself, the dummy, or a second controller. Then **Retry** (tap Training Point) goes back to the takeover point, and **Back to Replay** (hold Training Point) continues the replay where it was.
+While watching a replay, **TAKE OVER** lets you take control of P1 or P2 from any moment, like the replay takeover of SF6: a real situation from a fight to practise again (getting out of pressure, punishing what you did not punish, trying another answer).
+
+1. Watch the replay up to the moment you want. Pause it there if you like, and go back 5 seconds or frame by frame to reach it.
+2. Open **F1 → Practice → TAKE OVER**, or tap **Training Point** (left stick click; **F8** on the keyboard).
+3. Choose the side you play and **Other Side**, who plays the opponent: **REPLAY** (exactly what was recorded), **DUMMY** (the Practice dummy, with its settings) or **2ND PAD** (someone with a second controller).
+4. You play from that frame. The top of the picture shows, for example, **TAKE OVER P1   OTHER: REPLAY**.
+
+While in TAKE OVER, **Retry** (tap Training Point) goes back to the exact moment you took control, as many times as you want, and **Back to Replay** (hold Training Point) hands control back to the replay, which goes on where it was. **Next KO** and going back are a quick way to get there: jump to a KO, go back 5 seconds and take over just before the combo. Offline only, like the rest of Practice.
 
 ## Window, overlay and info panels
 
