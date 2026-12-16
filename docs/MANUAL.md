@@ -41,7 +41,7 @@ To update, download the new ZIP and copy your **roms**, **data**, **config**, **
 
 On a Mac keyboard the function keys may need **Fn** (for example **Fn + F1**), and macOS uses F11 for the desktop: use **Option + Enter** for fullscreen.
 
-### Steam Deck and Linux (AppImage, beta)
+### Steam Deck and Linux (AppImage)
 
 For the Steam Deck and other Linux PCs (x86-64 with Vulkan; SteamOS 3.6 or later, or a distribution with glibc 2.38 or later), without building anything:
 

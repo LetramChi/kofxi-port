@@ -8,7 +8,7 @@ Native port of The King of Fighters XI (Atomiswave), recompiled with DreamRecomp
 |---|---|
 | Windows x64 | Available |
 | macOS (Apple Silicon, macOS 26 or later) | Available |
-| Steam Deck and Linux x86-64 (AppImage) | Beta |
+| Steam Deck and Linux x86-64 (AppImage) | Available |
 
 You need your own **kofxi.zip**, the Atomiswave set of the game (the same one Flycast and MAME use). The port does not include the game's data.
 
