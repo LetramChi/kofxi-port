@@ -1715,6 +1715,7 @@ struct Live {
                     if (combo_vis) draw_combo(px, w, h);
                     if (meter_vis) draw_frame_meter(px, w, h, meter_view);
                     if (dummy_vis) draw_dummy(px, w, h, dummy_view, point_note);
+                    replay_meter_top = meter_vis && settings.meter_top;  // 0.9.16: el cartel baja si el medidor va arriba
                     if (replay_vis) draw_replay(px, w, h, replay_st, replay_msg_on);
                     if (show_fps) draw_counter(px, w, h);
                     if (net_hud) draw_net_hud(px, w, h);
@@ -3677,6 +3678,8 @@ struct Live {
         }
     }
 
+    // 0.9.16: con el medidor de cuadros arriba (y 98..153 de 480) el cartel REPLAY y sus lineas bajan 64 de 480.
+    bool replay_meter_top = false;
     void draw_replay(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const KofxiReplayStatus& st, bool show_msg) {
         using dream::render::draw_text;
         using dream::render::fill_rect;
@@ -3692,6 +3695,7 @@ struct Live {
             draw_text(px, w, w, h, x, y, t, TextStyle{ink, 0, s});
         };
         const int cx = static_cast<int>(w / 2);
+        const unsigned ty = replay_meter_top ? 64u : 0u;
         const bool live = st.kind == "LIVE";  // espectador (9.9.2)
         if (st.playing && live) {
             // Una sola linea chica arriba, en la franja negra: no tapa el juego (prueba 1 de espectadores).
@@ -3720,7 +3724,7 @@ struct Live {
                 boxed(cx, static_cast<int>(3u * h / 480u), line, s1, st.desync ? 0xFF3090FFu : 0xFFFFFFFFu);
         } else if (st.playing) {
             const bool info = settings.replay_info;
-            if (info) boxed(cx, static_cast<int>(98u * h / 480u), "REPLAY  " + st.p1 + " VS " + st.p2, s2, 0xFFFFFFFFu);
+            if (info) boxed(cx, static_cast<int>((98u + ty) * h / 480u), "REPLAY  " + st.p1 + " VS " + st.p2, s2, 0xFFFFFFFFu);
             auto mmss = [](std::uint32_t frames) {
                 char b[16];
                 std::snprintf(b, sizeof b, "%u:%02u", frames / 3600u, (frames / 60u) % 60u);
@@ -3731,7 +3735,7 @@ struct Live {
                 boxed(cx, static_cast<int>(124u * h / 480u),
                       "TAKE OVER P" + std::to_string(st.takeover_side + 1) + "   OTHER: " + kOther[std::min(st.takeover_other, 2u)],
                       s1, 0xFF50DCFFu);
-                boxed(cx, static_cast<int>(404u * h / 480u), "TRAINING POINT: TAP RETRY   HOLD BACK TO REPLAY   F1 MENU",
+                boxed(cx, static_cast<int>(416u * h / 480u), "TRAINING POINT: TAP RETRY   HOLD BACK TO REPLAY   F1 MENU",
                       s1, 0xFFFFFFFFu);
                 goto replay_tail;
             }
@@ -3741,16 +3745,16 @@ struct Live {
             else if (st.seeking) line += "   SEEKING...";
             else if (st.skipping) line += "   >> NEXT KO";
             else if (st.speed > 1) line += "   X" + std::to_string(st.speed);
-            if (info) boxed(cx, static_cast<int>(124u * h / 480u), line, s1, 0xFFFFFFFFu);
+            if (info) boxed(cx, static_cast<int>((124u + ty) * h / 480u), line, s1, 0xFFFFFFFFu);
             if (st.verify_total) {
                 std::string v = "CHECKING " + std::to_string(st.verify_index) + "/" + std::to_string(st.verify_total);
                 if (st.verify_bad) v += "   " + std::to_string(st.verify_bad) + " WITH PROBLEMS";
-                boxed(cx, static_cast<int>(156u * h / 480u), v + "   ESC STOPS", s1, st.verify_bad ? 0xFF3090FFu : 0xFFFFFFFFu);
+                boxed(cx, static_cast<int>((156u + ty) * h / 480u), v + "   ESC STOPS", s1, st.verify_bad ? 0xFF3090FFu : 0xFFFFFFFFu);
             }
             if (st.desync)
-                boxed(cx, static_cast<int>(140u * h / 480u), "OUT OF SYNC FROM " + mmss(st.desync_frame), s1, 0xFF3090FFu);
+                boxed(cx, static_cast<int>((140u + ty) * h / 480u), "OUT OF SYNC FROM " + mmss(st.desync_frame), s1, 0xFF3090FFu);
             if (info && !st.verify_total && (st.paused || st.frame < 240))
-                boxed(cx, static_cast<int>(404u * h / 480u),
+                boxed(cx, static_cast<int>(416u * h / 480u),
                       st.paused ? "LEFT/RIGHT ONE FRAME   Q/LT RESTART   TRAINING POINT: TAKE OVER   ENTER PLAY   ESC EXIT"
                                 : "LEFT/RIGHT 5 S   ENTER PAUSE   UP/DOWN SPEED   W/RT NEXT KO   Q/LT RESTART   ESC EXIT",
                       s1, 0xFFFFFFFFu);
