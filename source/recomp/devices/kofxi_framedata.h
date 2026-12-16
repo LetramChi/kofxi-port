@@ -168,6 +168,8 @@ bool kofxi_framedata_enabled();
 // Medidor en pantalla: se enciende desde F2 (OVERLAY > FRAME METER). Corre en el mismo punto que el
 // registro (kofxi_framedata_frame) aunque el registro este apagado.
 void kofxi_framemeter_enable(bool on);
+// 0.9.16: el medidor y las cajas son del cuadro `now` (vblank) o de uno muy cercano; si no, estan congelados.
+bool kofxi_framedata_current(std::uint64_t now);
 bool kofxi_framedata_active();  // registro o medidor encendido: hay que llamar a kofxi_framedata_frame
 FdMeterView kofxi_framemeter_view();  // copia para dibujar (cualquier hilo)
 // held[lado]: botones apretados (activos en alto) de ese cuadro, o 0 si no se sabe.

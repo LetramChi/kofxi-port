@@ -1613,12 +1613,15 @@ struct Live {
                                    (kofxi_combo_damage(0) >= 0 || kofxi_combo_damage(1) >= 0);
             // Medidor de cuadros: solo sin red (en red el punto de cuadro no lo alimenta) y en repeticiones.
             kofxi_framemeter_enable(settings.frame_meter && !net_hud);
+            // 0.9.16: si el juego no paso por el punto de cuadro hace poco (cargando, reiniciando) lo publicado
+            // es de antes y no se dibuja.
+            const bool fd_current = kofxi_framedata_current(frame);
             const FdMeterView meter_view = kofxi_framemeter_view();
-            const bool meter_vis = ui_ok && settings.frame_meter && !net_hud && meter_view.visible && meter_view.count > 0;
+            const bool meter_vis = ui_ok && fd_current && settings.frame_meter && !net_hud && meter_view.visible && meter_view.count > 0;
             kofxi_hitbox_sync(settings.hitbox_sync);
             kofxi_hitbox_enable(settings.hitboxes && !net_hud);
             const FdBoxView box_view = kofxi_hitbox_view();
-            const bool boxes_vis = ui_ok && settings.hitboxes && !net_hud && box_view.visible;
+            const bool boxes_vis = ui_ok && fd_current && settings.hitboxes && !net_hud && box_view.visible;
             {
                 DummyConfig dc;
                 dc.sides = std::min(settings.dummy_side, 3u);

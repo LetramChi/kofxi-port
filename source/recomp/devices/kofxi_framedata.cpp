@@ -550,7 +550,29 @@ FdBoxView g_hitbox_before;   // las leidas en el cuadro anterior
 FdBoxView g_hitbox_view;
 FdMeter g_meter;
 FdMeterView g_meter_view;  // copia publicada para el dibujo
+// 0.9.16: vblank del ultimo punto de cuadro. Mientras el juego carga (pantalla NEXT STAGE, reinicio) no pasa por
+// el punto de cuadro y lo publicado quedaria congelado en pantalla; el dibujo lo oculta si no es reciente.
+std::uint64_t g_view_frame = 0;
+bool g_view_any = false;
+
+// Objetos de luchador en la tabla de objetos (como kofxi_replay_fighters_present): sin ellos (intro del
+// escenario, carga) no hay nada que medir.
+bool fighters_present(const unsigned char* ram) {
+    for (unsigned i = 0; i < 12; ++i) {
+        const std::uint32_t at = 0x217FD0u + 4 * i;
+        const std::uint32_t p = static_cast<std::uint32_t>(ram[at]) | (ram[at + 1] << 8) | (ram[at + 2] << 16) |
+                                (static_cast<std::uint32_t>(ram[at + 3]) << 24);
+        if ((p >> 24) != 0x8Cu || (p & 0xFFFFFFu) + 0xE0u > 0x1000000u) continue;
+        if (ram[(p & 0xFFFFFFu) + 0xDD] & 0x03u) return true;
+    }
+    return false;
+}
 }  // namespace
+
+bool kofxi_framedata_current(std::uint64_t now) {
+    std::lock_guard<std::mutex> lk(g_meter_m);
+    return g_view_any && now >= g_view_frame && now - g_view_frame <= 8;
+}
 
 void kofxi_framemeter_enable(bool on) {
     std::lock_guard<std::mutex> lk(g_meter_m);
@@ -599,7 +621,12 @@ void kofxi_framedata_frame(const unsigned char* ram, std::uint64_t frame, const 
         hitbox_on = g_hitbox_on;
     }
     if ((!L.enabled && !meter_on && !hitbox_on) || !ram) return;
-    const bool fight = (kofxi_match_signature(ram) & 0xFFFFu) == kSceneFight;
+    {
+        std::lock_guard<std::mutex> lk(g_meter_m);
+        g_view_frame = frame;
+        g_view_any = true;
+    }
+    const bool fight = (kofxi_match_signature(ram) & 0xFFFFu) == kSceneFight && fighters_present(ram);
     if (!fight) {
         if (L.in_fight && L.sum) {
             std::fputs("-- fin de la pelea --\n\n", L.sum);
