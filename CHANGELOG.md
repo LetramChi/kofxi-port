@@ -4,6 +4,15 @@ What changed in each version of the KOF XI Atomiswave PC port. Downloads are on 
 
 Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. Version 0.9.13 follows 9.12.1.
 
+## 0.9.17 — in progress
+
+Safer and steadier netplay.
+
+- **Encrypted matches.** New keys every session (X25519); everything between the two players is encrypted and authenticated (XChaCha20-Poly1305, Monocypher). Forged, damaged or repeated packets are dropped. The internet code is part of the key.
+- **Input delay that follows the connection.** With **AUTO**, each player's delay is recalculated when each fight starts and at every KO from the last 16 seconds of ping. New **AUTO LOW** (1 or 2 frames). Each player now keeps their own choice, also the guest.
+- **Connection report.** When the session ends, the notice shows the waits of 0.1 s or more and the gaps of 3 frames or more in the other player's inputs during the fights.
+- Netplay only connects with another 0.9.17.
+
 ## 0.9.16 — 2026-12-16
 
 Replays you can rewind, and that keep working with new versions. Compatibility version `0.9.16+9b2c59bf`.

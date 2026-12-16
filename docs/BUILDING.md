@@ -12,6 +12,7 @@ How to build the game from this repository, and how each release is packaged. To
 | `source/recomp/` | The game project: CMake, devices (netplay, state, replays, frame data, combo), the Windows interface and the tests. |
 | `source/recomp/games/kofxi/` | The translator's TOML (the `[functions]` list), entry points and `symbols.tsv`. |
 | `source/third_party/GekkoNet/` | Rollback netcode (BSD-2, with asio and zpp_bits). |
+| `source/third_party/monocypher/` | Encryption of the netplay session (Monocypher 4.0.2, BSD-2 or CC0). |
 | `source/server/kofxi-match/` | The match-code server (a Cloudflare Worker). |
 | `source/scripts/` | Build, packaging and CI scripts, plus the research tools. |
 | `unix/`, `jugar.sh`, `preparar.sh`, `compilar.sh` | The macOS and Linux scripts. |
@@ -55,7 +56,7 @@ Since 0.9.16 there is also a **simulation version** (`KOFXI_SIM_ID`), a fingerpr
 
 ## Tests
 
-`ctest` in a Linux or macOS build runs the engine and game tests, including the bit-exactness probe (`kofxi.determinism`), which must give exactly the same results on Windows, macOS and Linux. From `source/`, `make system-menu-test update-test replay-sim-test spectate-test framedata-test` runs the tests of the F1 menu, the updater, replays, spectators and the frame meter. GitHub Actions (`.github/workflows/compilar.yml`) runs all of them on Linux and macOS for every push, cross-compiles for Windows and runs the bit-exactness probe on a real Windows.
+`ctest` in a Linux or macOS build runs the engine and game tests, including the bit-exactness probe (`kofxi.determinism`), which must give exactly the same results on Windows, macOS and Linux. From `source/`, `make system-menu-test update-test replay-sim-test spectate-test framedata-test` runs the tests of the F1 menu, the updater, replays, spectators and the frame meter. `make net-harness-test` runs two netplay processes with a simulated game over a simulated bad line (encrypted, with automatic delay), and `make lobby-test` checks that host and guest agree on the session key. GitHub Actions (`.github/workflows/compilar.yml`) runs all of them on Linux and macOS for every push, cross-compiles for Windows and runs the bit-exactness probe on a real Windows.
 
 ## Packaging a release
 
