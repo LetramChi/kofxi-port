@@ -5,11 +5,11 @@ Native port of The King of Fighters XI (Atomiswave), recompiled with DreamRecomp
 | Platform | Status |
 |---|---|
 | Windows x64 | Available |
-| macOS (Apple Silicon, macOS 26 or later) | Beta |
+| macOS (Apple Silicon, macOS 26 or later) | Available |
 
 **Download:** the ready-to-play ZIP of each version is on the [Releases](https://github.com/LetramChi/kofxi-port/releases/latest) page. Unzip it, then follow **Preparation** below with your own `kofxi.zip`. To update an existing installation, use **UPDATE GAME** in the menu, or replace **KOFXI.exe** by hand. Those steps are for Windows; on a Mac see **macOS and Linux** below.
 
-On Windows, open **KOFXI.exe** in the root of the game folder, next to **SDL3.dll**, **libc++.dll**, and **libunwind.dll**. Since 9.13 the program is called **KOFXI.exe** and carries the same icon as the KOF XI PS2 port; **kofxi_boot.exe** is still included as an identical copy, so shortcuts and front ends (RetroFE, CoinOPS, Playnite) that open it keep working. The game uses Vulkan and boots into the original arcade flow. Player 2 can join by inserting a coin and pressing Start.
+On Windows, open **KOFXI.exe** in the root of the game folder, next to **SDL3.dll**, **libc++.dll**, and **libunwind.dll**. The program is called **KOFXI.exe** and carries the same icon as the KOF XI PS2 port. Since 0.9.16 the kit no longer includes **kofxi_boot.exe**: point shortcuts and front ends (RetroFE, CoinOPS, Playnite) to **KOFXI.exe**. Updating from an older version moves the old **kofxi_boot.exe** to the **backup** folder. The game uses Vulkan and boots into the original arcade flow. Player 2 can join by inserting a coin and pressing Start.
 
 ## Game Menu
 
@@ -214,7 +214,7 @@ Since 9.11 the game identifies itself with a **compatibility version**: the vers
 - macOS asks once whether the game may accept incoming connections: allow it, as with Windows Firewall.
 - A matching version does not prove the two machines simulate exactly the same: the memory comparison every 2 seconds still shows **DESYNC DETECTED** if they ever drift apart. Checking replays (`KOFXI.exe --verificar-replays` on Windows, `./kofxi_boot --verificar-replays` on macOS and Linux) with replays recorded on another system is the quickest way to confirm they match.
 
-Status: the macOS build (Apple M2 Pro, macOS 26) replayed a session recorded on Windows and matched it at every checkpoint. A Linux x86-64 build (Ubuntu 24.04, clang) compiles with these scripts and shows the same compatibility version as the Windows EXE, but has not been played yet. A live match Mac against Windows and the netplay menu on macOS are still being tested.
+Status: the macOS build is fully playable. On an Apple M2 Pro with macOS 26 it replayed a session recorded on Windows and matched it at every checkpoint. A Linux x86-64 build (Ubuntu 24.04, clang) compiles with these scripts and shows the same compatibility version as the Windows EXE, but has not been played yet.
 
 ### Windows kit that builds on your PC
 
