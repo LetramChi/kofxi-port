@@ -612,3 +612,38 @@ spectate-code-test:
 	  (KOFXI_MATCH_SERVER=$$S ./test host 7212 3 $$C $$T > host.log 2>&1 &) && sleep 4 && \
 	  KOFXI_MATCH_SERVER=$$S ./test watch 0 $$C | tail -1
 .PHONY: spectate-code-test
+
+# Red (0.9.17): kofxi_net.cpp, la sala y el cifrado con un juego simulado, sin el juego real. Dos procesos por
+# UDP local con red simulada (40 ms, variacion 30, perdida 2 %), partida cifrada y retraso automatico distinto
+# en cada lado: los dos tienen que terminar con la misma huella en cada cuadro confirmado.
+GEKKO := third_party/GekkoNet/GekkoLib
+net-harness-test:
+	mkdir -p build/net-harness/gekko build/net-harness/compat
+	python3 recomp/cmake_compat_id.py . build/net-harness/compat/kofxi_compat_id.h 0.0.0
+	cc -O2 -w -c third_party/monocypher/monocypher.c -o build/net-harness/monocypher.o
+	for f in $(GEKKO)/src/*.cpp; do c++ -std=gnu++20 -O1 -w -DGEKKONET_STATIC -I$(GEKKO)/include -I$(GEKKO)/include/private \
+	  -I$(GEKKO)/thirdparty -I$(GEKKO)/thirdparty/asio -c $$f -o build/net-harness/gekko/$$(basename $$f .cpp).o || exit 1; done
+	c++ -std=c++20 -O1 -DGEKKONET_STATIC -Irecomp/devices -Ithird_party/monocypher -I$(GEKKO)/include -Iengine/runtime/include \
+	  -Ibuild/net-harness/compat recomp/tests/net_harness.cpp recomp/tests/net_harness_stubs.cpp \
+	  recomp/devices/kofxi_net.cpp recomp/devices/kofxi_net_lobby.cpp recomp/devices/kofxi_http.cpp \
+	  recomp/devices/kofxi_udp.cpp recomp/devices/kofxi_crypt.cpp build/net-harness/monocypher.o \
+	  build/net-harness/gekko/*.o -lcurl -lpthread -o build/net-harness/harness
+	cd build/net-harness && rm -rf logs h0.txt h1.txt && K=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef && \
+	  export KOFXI_NET_SIM=lat=40,jitter=30,loss=2 KOFXI_NET_NO_CHECKSUM=1 && \
+	  (KOFXI_NET="port=7301,peer=127.0.0.1:7302,player=0,delay=1,window=8,adapt=6,key=$$K" ./harness 0 1900 h0.txt > p0.out 2>&1 &) && \
+	  KOFXI_NET="port=7302,peer=127.0.0.1:7301,player=1,delay=1,window=8,adapt=2,key=$$K" timeout 90 ./harness 1 1900 h1.txt > p1.out 2>&1; \
+	  sleep 4; python3 -c "import sys; a=dict(l.split() for l in open('h0.txt')); b=dict(l.split() for l in open('h1.txt')); \
+	  c=[f for f in a if f in b and int(f) < 1870]; bad=[f for f in c if a[f]!=b[f]]; \
+	  print('red: %d cuadros comparados, %d distintos' % (len(c), len(bad))); sys.exit(1 if bad or len(c) < 1800 else 0)" && \
+	  grep -h "partida cifrada" logs/red/*.log | head -1 && grep -h "retraso automatico" logs/red/*.log
+.PHONY: net-harness-test
+
+# Sala (0.9.17): dos procesos se saludan por UDP local y acuerdan la misma clave de partida (nueva cada vez).
+lobby-test: net-harness-test
+	c++ -std=c++20 -O1 -Irecomp/devices -Ithird_party/monocypher -Iengine/runtime/include -Ibuild/net-harness/compat \
+	  recomp/tests/lobby_test.cpp recomp/devices/kofxi_net_lobby.cpp recomp/devices/kofxi_http.cpp \
+	  recomp/devices/kofxi_crypt.cpp build/net-harness/monocypher.o -lcurl -lpthread -o build/net-harness/lobby
+	cd build/net-harness && rm -rf saves-* session-* && (./lobby host 7311 > lh.out 2>&1 &) && sleep 0.5 && \
+	  ./lobby join 127.0.0.1:7311 7312 > lg.out 2>&1; sleep 1; cat lh.out lg.out | grep -E "OK|ERROR"; \
+	  test "$$(sed -n 's/.*key=//p' lh.out)" = "$$(sed -n 's/.*key=//p' lg.out)" && grep -q "key=" lh.out && echo "sala: misma clave en los dos lados"
+.PHONY: lobby-test

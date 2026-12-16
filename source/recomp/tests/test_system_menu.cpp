@@ -383,7 +383,9 @@ TEST_CASE("netplay page: host waits, join needs an address, connecting can be ca
     menu.open(SystemSettings{});
     go(menu, "NETPLAY");
     pick(menu, "INPUT DELAY");
-    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);  // AUTO -> 0
+    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);  // AUTO -> AUTO LOW (0.9.17)
+    CHECK(menu.settings().net_delay == dream::render::kNetDelayAutoLow);
+    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);  // AUTO LOW -> 0
     CHECK(menu.settings().net_delay == 0);
     menu.adjust(1);
     menu.adjust(1);
