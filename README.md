@@ -6,6 +6,7 @@ Native port of The King of Fighters XI (Atomiswave), recompiled with DreamRecomp
 |---|---|
 | Windows x64 | Available |
 | macOS (Apple Silicon, macOS 26 or later) | Available |
+| Steam Deck and Linux x86-64 (AppImage) | Beta |
 
 **Download:** the ready-to-play ZIP of each version is on the [Releases](https://github.com/LetramChi/kofxi-port/releases/latest) page. Unzip it, then follow **Preparation** below with your own `kofxi.zip`. To update an existing installation, use **UPDATE GAME** in the menu, or replace **KOFXI.exe** by hand. Those steps are for Windows; on a Mac see **macOS and Linux** below.
 
@@ -185,6 +186,18 @@ The game is not signed with an Apple developer account, so the first time macOS 
 
 To update, download the new ZIP and copy your **roms**, **data**, **config**, **saves** and **replays** folders into it.
 
+### Steam Deck and Linux (AppImage)
+
+For the Steam Deck and other Linux PCs (x86-64 with Vulkan; SteamOS 3.6 or later, or a distribution with glibc 2.38 or later), without building anything:
+
+1. In **Desktop Mode**, make a folder for the game, for example **Home → Games → KOFXI**, and put `KOFXI_<version>_Linux_x86_64.AppImage` from the release in it.
+2. Make a **roms** folder inside and copy your **kofxi.zip** into it (or choose it when asked).
+3. Right-click the AppImage → **Properties → Permissions** → tick **Is executable**.
+4. Double-click it once in Desktop Mode: the first time it prepares the data from your ROM (a few seconds) and starts the game.
+5. To play in **Game Mode**: right-click the AppImage → **Add to Steam**. In Game Mode, open its controller settings and use the **Gamepad** layout.
+
+Everything the game writes (**data**, **config**, **saves**, **replays**, **logs**) stays in that folder, next to the AppImage, as on Windows. If the folder cannot be written, the game uses `~/.local/share/kofxi`. To update, replace the AppImage with the new one; your folders stay. `--preparar` prepares the data again (for example after changing the ROM). The AppImage brings its own SDL3; Vulkan, the audio and libcurl are the system's. Its netplay compatibility version is the same as the Windows EXE of the same release.
+
 ### Building from the source
 
 On Linux, and on Macs the ZIP does not cover, you build the game yourself from this repository: the build translates the program from your own ROM. The Windows files at the top of the repository are not used there.
@@ -206,6 +219,8 @@ On a Mac keyboard the function keys may need **Fn** (for example **Fn + F1**), a
 
 **Making the Mac ZIP (for releases).** On a Mac with Apple Silicon that has already prepared its data, check out the release tag and run `source/scripts/empaquetar-mac.sh`. It builds a clean copy of the current commit and leaves the ZIP and `SHA256_macOS.txt` in **dist**; attach both to the release. Keep the Windows `SHA256.txt` unchanged: the Windows updater reads its first hash. The ZIP has no ROM or game data, but `kofxi_boot` contains the translated game code, as any build does.
 
+**Making the AppImage (for releases).** On Linux x86-64 (Ubuntu 24.04; the packages are listed at the top of the script), with the release tag checked out and the data prepared, run `source/scripts/empaquetar-appimage.sh`. It builds SDL3 and a clean copy of the current commit and leaves the AppImage and `SHA256_Linux.txt` in **dist**; attach both to the release.
+
 ### Netplay between Windows, macOS and Linux
 
 Since 9.11 the game identifies itself with a **compatibility version**: the version number plus a fingerprint of the source code, for example `9.11+1a2b3c4d`, shown in the netplay log. The official Windows EXE and a Mac or Linux build made from the same release have the same one, so they can play together, as long as both prepared their data from the same ROM. If either differs, the connection is refused and the message shows this PC's version. Everything else works as described in **Netplay**: the menu, the internet code, input delay, rollback and spectators.
@@ -214,7 +229,7 @@ Since 9.11 the game identifies itself with a **compatibility version**: the vers
 - macOS asks once whether the game may accept incoming connections: allow it, as with Windows Firewall.
 - A matching version does not prove the two machines simulate exactly the same: the memory comparison every 2 seconds still shows **DESYNC DETECTED** if they ever drift apart. Checking replays (`KOFXI.exe --verificar-replays` on Windows, `./kofxi_boot --verificar-replays` on macOS and Linux) with replays recorded on another system is the quickest way to confirm they match.
 
-Status: the macOS build is fully playable. On an Apple M2 Pro with macOS 26 it replayed a session recorded on Windows and matched it at every checkpoint. A Linux x86-64 build (Ubuntu 24.04, clang) compiles with these scripts and shows the same compatibility version as the Windows EXE, but has not been played yet.
+Status: the macOS build is fully playable. The Linux AppImage (since 0.9.16) starts and draws with Vulkan, but has not been played on a Steam Deck yet. On an Apple M2 Pro with macOS 26 it replayed a session recorded on Windows and matched it at every checkpoint. A Linux x86-64 build (Ubuntu 24.04, clang) compiles with these scripts and shows the same compatibility version as the Windows EXE, but has not been played yet.
 
 ### Windows kit that builds on your PC
 
