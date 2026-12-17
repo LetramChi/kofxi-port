@@ -160,6 +160,32 @@ def main():
         for fn, addr in points.items():
             symbols.setdefault(addr, (fn, lib_sx, ""))
 
+    # src/lib/shinobi_aw: modulos de Shinobi que la placa agrega ("Matches KOF XI (0x8C......, N bytes)"). Sus
+    # funciones van por orden del fuente sobre las entradas traducidas, si son la misma cantidad.
+    aw_dir = os.path.join(a.sdk, "src", "lib", "shinobi_aw")
+    if os.path.isdir(aw_dir):
+        for fname in sorted(os.listdir(aw_dir)):
+            if not fname.endswith(".c"):
+                continue
+            src = open(os.path.join(aw_dir, fname), encoding="utf-8", errors="replace").read()
+            head = " ".join(src[: src.find("*/") + 2].replace("*", " ").split())
+            m = re.search(r"Matches KOF XI \(0x([0-9A-Fa-f]{8}), (\d+) bytes\)", head)
+            if not m:
+                continue
+            name, start, size = fname[:-2], int(m.group(1), 16), int(m.group(2))
+            lib_aw = "Shinobi for AtomisWave"
+            modules.append((start, size, lib_aw, name, 1))
+            body = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+            funcs = [f for f in re.findall(r"^(?:static\s+)?[A-Za-z_][\w\s\*]*?\b(\w+)\s*\([^;{)]*\)\s*\{?\s*$", body, re.M)
+                     if f not in ("if", "while", "for", "switch", "return")]
+            inside = [e for e in entries if start <= e < start + size] if entries is not None else []
+            if funcs and len(inside) == len(funcs):
+                for e, fn in zip(inside, funcs):
+                    symbols.setdefault(e, (fn, lib_aw, name))
+                report.append(f"{name}: {len(funcs)} names in source order")
+            else:
+                report.append(f"{name}: module only")
+
     for lo, hi, label, lib, code in REGIONS:
         modules.append((lo, hi - lo, lib, label, code))
     # Primero las zonas grandes y despues los modulos que caen dentro: la busqueda toma el ultimo que contiene.

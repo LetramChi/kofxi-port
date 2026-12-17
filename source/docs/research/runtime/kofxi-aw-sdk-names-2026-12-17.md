@@ -56,6 +56,12 @@ Cerrar el juego mientras la consulta de version a GitHub seguia en su hilo podia
 limpieza de OpenSSL al mismo tiempo que curl) y dejar un crash.txt falso. Ahora, en ese caso, se sale sin la limpieza
 de salida.
 
+Tercera corrida (SDK con datos de los modulos sx_ a sus direcciones y `src/lib/shinobi_aw`): 690 modulos y zonas,
+2793 nombres. `sx_Backup` paso a llamarse `sx_BackupBook` y aparece `sx_BookMenu`. Se agregan como modulos syStartKn
+(0x8C010268), syVideo (0x8C0224F4) y Shinobi (0x8C04EA64). Datos que quedan ubicados (de los literales de
+`sxCreditGetPtr` y `sxCreditGetSetting`): `sxCredit` en 0x8C38C538 (el bloque de creditos que ya leia versus.cpp) y
+`sxSetting` en 0x8C38C5B0 (`type` 1 = free play).
+
 ## Fase 3: cuando el juego lee los controles (sx_Input)
 
 Hallazgos (estaticos, con el codigo de sx_Input del SDK, el desensamblado del programa y el codigo traducido):
