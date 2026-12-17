@@ -2,6 +2,7 @@
 #include "dream/render/vk/window.h"
 
 #include <algorithm>
+#include <cstring>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -595,6 +596,11 @@ void Window::set_bindings(const Bindings& b) {
     resolve(bindings_.gamepad, gpad_, false);
     resolve(bindings_.keyboard2, key2_, true);
     resolve(bindings_.gamepad2, gpad2_, false);
+    chat_t_free_ = true;  // 0.9.24
+    for (unsigned i = 0; i < kPadControlCount; ++i)
+        if ((key_[i].source == BindSource::Key && key_[i].code == SDL_SCANCODE_T) ||
+            (key2_[i].source == BindSource::Key && key2_[i].code == SDL_SCANCODE_T))
+            chat_t_free_ = false;
     SDL_ClearError();
 }
 
@@ -635,9 +641,24 @@ bool Window::poll() {
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
         // '|' para "EQUIPO | NOMBRE": llega como texto, sea cual sea la tecla en ese teclado.
-        if (ev.type == SDL_EVENT_TEXT_INPUT && !capturing_ && ev.text.text)
+        if (ev.type == SDL_EVENT_TEXT_INPUT && !capturing_ && ev.text.text) {
             for (const char* c = ev.text.text; *c; ++c)
                 if (*c == '|' || *c == '?' || *c == '!' || *c == '\'') typed_ += *c;  // ? ! ' para el chat (0.9.20)
+            // 0.9.24: la letra con tilde o la ene (teclado en castellano) pasa como su letra sin tilde: la fuente
+            // del juego solo tiene mayusculas sin tilde. Las letras comunes ya llegan por la tecla, mas abajo.
+            static const struct { const char* utf8; char base; } kAccents[] = {
+                {"\xc3\xa1", 'A'}, {"\xc3\xa9", 'E'}, {"\xc3\xad", 'I'}, {"\xc3\xb3", 'O'}, {"\xc3\xba", 'U'},
+                {"\xc3\xbc", 'U'}, {"\xc3\xb1", 'N'}, {"\xc3\x81", 'A'}, {"\xc3\x89", 'E'}, {"\xc3\x8d", 'I'},
+                {"\xc3\x93", 'O'}, {"\xc3\x9a", 'U'}, {"\xc3\x9c", 'U'}, {"\xc3\x91", 'N'}, {"\xc3\xa0", 'A'},
+                {"\xc3\xa8", 'E'}, {"\xc3\xa7", 'C'}, {"\xc3\x87", 'C'}};
+            for (const auto& a : kAccents)
+                for (const char* f = std::strstr(ev.text.text, a.utf8); f; f = std::strstr(f + 2, a.utf8))
+                    typed_ += a.base;
+        }
+        if (text_mode_ && ev.type == SDL_EVENT_KEY_DOWN && !capturing_) {
+            if (ev.key.key == SDLK_RETURN || ev.key.key == SDLK_KP_ENTER) typed_ += '\r';
+            else if (ev.key.key == SDLK_ESCAPE) typed_ += '\x1b';
+        }
         if (ev.type == SDL_EVENT_KEY_DOWN && !capturing_) {
             const SDL_Keycode k = ev.key.key;
             if (k == SDLK_V && (ev.key.mod & SDL_KMOD_CTRL)) {
@@ -765,7 +786,7 @@ bool Window::poll() {
                             capture_cancelled_ = true;
                         }
                     }
-                } else if (ev.key.key == SDLK_ESCAPE && escape_quits_ && !ev.key.repeat) {
+                } else if (ev.key.key == SDLK_ESCAPE && escape_quits_ && !text_mode_ && !ev.key.repeat) {  // 0.9.24: Esc cierra el chat, no el juego
                     const std::uint64_t now = SDL_GetTicks();
                     if (quit_armed_ms_ && now - quit_armed_ms_ <= kQuitWindowMs) {
                         running_ = false;
@@ -818,19 +839,78 @@ bool Window::poll() {
     // Read the whole keyboard rather than tracking key events: a frame wants the state as it is
     // now, and a key pressed and released between two polls should not be missed or repeated.
     const bool* keys = SDL_GetKeyboardState(nullptr);
+    // 0.9.24: rueda de frases rapidas (ver set_quick_wheel). Antes que las monedas: el boton de la rueda no pone.
+    SDL_Gamepad* const wheel_pad = (wheel_button_ >= 0 && !pads_.empty()) ? pads_[0] : nullptr;
+    {
+        const bool down = wheel_pad && !capturing_ &&
+                          SDL_GetGamepadButton(wheel_pad, static_cast<SDL_GamepadButton>(wheel_button_));
+        bool other = false;  // otro boton apretado mientras se mantiene: es un atajo (Select + RB), no la rueda
+        if (wheel_pad)
+            for (int b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; ++b)
+                if (b != wheel_button_ && b != SDL_GAMEPAD_BUTTON_DPAD_UP && b != SDL_GAMEPAD_BUTTON_DPAD_DOWN &&
+                    b != SDL_GAMEPAD_BUTTON_DPAD_LEFT && b != SDL_GAMEPAD_BUTTON_DPAD_RIGHT &&
+                    SDL_GetGamepadButton(wheel_pad, static_cast<SDL_GamepadButton>(b)))
+                    other = true;
+        const std::uint64_t t = SDL_GetTicksNS();
+        if (down && !wheel_down_) {
+            wheel_down_ = true;
+            wheel_spoiled_ = other;
+            wheel_since_ns_ = t;
+        }
+        if (down && !wheel_open_ && other) wheel_spoiled_ = true;
+        if (down && !wheel_open_ && !wheel_spoiled_ && t - wheel_since_ns_ >= 300000000ull) wheel_open_ = true;
+        if (wheel_open_ && wheel_pad) {
+            float dx = 0, dy = 0;
+            if (SDL_GetGamepadButton(wheel_pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) dx -= 1;
+            if (SDL_GetGamepadButton(wheel_pad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) dx += 1;
+            if (SDL_GetGamepadButton(wheel_pad, SDL_GAMEPAD_BUTTON_DPAD_UP)) dy -= 1;
+            if (SDL_GetGamepadButton(wheel_pad, SDL_GAMEPAD_BUTTON_DPAD_DOWN)) dy += 1;
+            if (dx == 0 && dy == 0) {
+                dx = static_cast<float>(SDL_GetGamepadAxis(wheel_pad, SDL_GAMEPAD_AXIS_LEFTX)) / 32767.0f;
+                dy = static_cast<float>(SDL_GetGamepadAxis(wheel_pad, SDL_GAMEPAD_AXIS_LEFTY)) / 32767.0f;
+            }
+            if (dx * dx + dy * dy < 0.25f) {
+                wheel_dir_ = -1;
+            } else {
+                // 0 arriba y en sentido horario, de a 45 grados.
+                const float a = std::atan2(dx, -dy);  // 0 arriba, positivo hacia la derecha
+                int sector = static_cast<int>(std::lround(a / 0.78539816f));
+                wheel_dir_ = (sector + 8) % 8;
+            }
+        }
+        if (!down && wheel_down_) {
+            wheel_down_ = false;
+            if (wheel_open_) wheel_result_ = wheel_dir_;
+            wheel_open_ = false;
+            wheel_spoiled_ = false;
+            wheel_dir_ = -1;
+        }
+    }
 #ifdef KOFXI_WINDOWS_UI
     auto key_down = [this, keys](int c) { return desktop_key(keys, c); };
     auto button_down = [this](SDL_Gamepad* g, int c) { return desktop_button(g, c); };
     bool coin[2]{};
+    // 0.9.24: Select es la moneda; en una partida en red, con la rueda en Select, no pone monedas (los atajos con
+    // Select siguen andando: se resuelven en ArcadeButtons::change).
+    if (wheel_pad && wheel_button_ == SDL_GAMEPAD_BUTTON_BACK && !arcade_buttons_.empty()) {
+        arcade_buttons_[0].queued = 0;
+        arcade_buttons_[0].allow_tap = false;
+    }
     for (std::size_t p = 0; p < arcade_buttons_.size(); ++p)
         coin[p] = arcade_buttons_[p].coin(escape_quits_ && !capturing_ && !captured_this_poll);
 #else
     auto key_down = [keys](int c) { return keys && keys[c]; };
     auto button_down = [](SDL_Gamepad* g, int c) { return SDL_GetGamepadButton(g, static_cast<SDL_GamepadButton>(c)); };
 #endif
+    // 0.9.24: una tecla que seguia apretada al cerrar el chat no juega hasta soltarla.
+    for (int i = 0; i < 512; ++i)
+        if (key_wait_release_[i] && !key_down(i)) key_wait_release_[i] = false;
+    auto game_key = [&](int code) { return key_down(code) && !(code >= 0 && code < 512 && key_wait_release_[code]); };
     for (unsigned i = 0; i < static_cast<unsigned>(Control::Count); ++i) {
         const bool was = held_[i];
-        bool now = key_down(kScancodes[i]);
+        bool now = game_key(kScancodes[i]);
+        // 0.9.24: T tambien abre el chat (como en Fightcade), si no es un boton del juego.
+        if (i == static_cast<unsigned>(Control::Chat) && chat_t_free_ && key_down(SDL_SCANCODE_T)) now = true;
         // F2 is a media key on Macs unless Fn is held, so the same screen answers to P as well.
         // Fixed like the rest of the navigation keys: a player can rebind the game's buttons, not
         // the way out of the game.
@@ -840,10 +920,11 @@ bool Window::poll() {
 #endif
         if (kNavButtons[i] != SDL_GAMEPAD_BUTTON_INVALID)
             for (SDL_Gamepad* g : pads_)
-                if (g && button_down(g, kNavButtons[i]))
+                if (g && !(g == wheel_pad && kNavButtons[i] == wheel_button_) && button_down(g, kNavButtons[i]))
                     now = true;
+        if (text_mode_ && i != static_cast<unsigned>(Control::Chat)) now = false;  // 0.9.24: escribiendo en el chat
         held_[i] = now;
-        pressed_[i] = now && !was;
+        pressed_[i] = now && !was && !text_mode_;
 #ifdef KOFXI_WINDOWS_UI
         if (i == static_cast<unsigned>(Control::ToggleFullscreen)) pressed_[i] = toggle_fullscreen;
         if (i == static_cast<unsigned>(Control::Options)) pressed_[i] |= open_system;
@@ -871,11 +952,14 @@ bool Window::poll() {
         float analogue = 0.0f;
         // While capturing, the game gets nothing: a key held down to bind it must not also drive.
         if (!capturing_) {
-            if (key_[i].source == BindSource::Key && key_down(key_[i].code))
+            if (!text_mode_ && key_[i].source == BindSource::Key && game_key(key_[i].code))
                 digital_on = true;
             SDL_Gamepad* g = pads_.empty() ? nullptr : pads_[0];
+            if (g && wheel_open_) g = nullptr;  // 0.9.24: eligiendo en la rueda, el mando no juega
             if (g) {
-                if (gpad_[i].source == BindSource::Button) {
+                if (gpad_[i].source == BindSource::Button && g == wheel_pad && gpad_[i].code == wheel_button_) {
+                    // 0.9.24: el boton de la rueda no llega al juego (si era la moneda, no pone)
+                } else if (gpad_[i].source == BindSource::Button) {
                     if (button_down(g, gpad_[i].code))
                         digital_on = true;
                 } else if (gpad_[i].source == BindSource::Axis) {
@@ -919,7 +1003,7 @@ bool Window::poll() {
 #endif
         float analogue2 = 0.0f;
         if (!capturing_) {
-            if (key2_[i].source == BindSource::Key && key_down(key2_[i].code))
+            if (!text_mode_ && key2_[i].source == BindSource::Key && game_key(key2_[i].code))
                 digital2 = true;
             SDL_Gamepad* g2 = pads_.size() < 2 ? nullptr : pads_[1];
             if (g2) {
@@ -951,6 +1035,22 @@ bool Window::poll() {
         pad2_value_[i] = value2;
     }
     return running_;
+}
+
+void Window::set_quick_wheel(int button) noexcept {
+    if (button == wheel_button_) return;
+    wheel_button_ = button;
+    wheel_down_ = wheel_open_ = wheel_spoiled_ = false;
+    wheel_dir_ = wheel_result_ = -1;
+}
+
+void Window::set_text_mode(bool on) noexcept {
+    if (text_mode_ && !on) {
+        int n = 0;
+        const bool* keys = SDL_GetKeyboardState(&n);
+        for (int i = 0; keys && i < n && i < 512; ++i) key_wait_release_[i] = keys[i];
+    }
+    text_mode_ = on;
 }
 
 bool Window::pad_held(PadControl c, unsigned player) const noexcept {

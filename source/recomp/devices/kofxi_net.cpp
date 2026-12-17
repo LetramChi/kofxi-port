@@ -265,6 +265,9 @@ struct Net {
     double chat_sent_us = 0;
     unsigned chat_tries = 0;
     std::vector<KofxiChatLine> chat_new;
+    // 0.9.24: estado del chat de cada lado (bit 1 escribiendo, bit 2 chat apagado), paquete 'S'.
+    unsigned char chat_state = 0, peer_chat_state = 0;
+    double chat_state_sent_us = 0, peer_chat_state_us = 0;
     unsigned long long desync_frame = 0, desyncs = 0;
     unsigned last_rollback = 0, episode_frames = 0;
     std::uint64_t checksums = 0;
@@ -362,6 +365,30 @@ std::string chat_clean(const unsigned char* t, std::size_t n) {
     return out;
 }
 
+// 0.9.24: logs/red/chat_history.txt, como el de Fightcade: todas las lineas de todas las sesiones, con fecha. Pasado
+// 256 KB el archivo pasa a chat_history-anterior.txt y empieza otro.
+void chat_log(const std::string& name, const std::string& text) {
+    std::error_code ec;
+    std::filesystem::create_directories("logs/red", ec);
+    const char* path = "logs/red/chat_history.txt";
+    if (std::filesystem::exists(path, ec) && std::filesystem::file_size(path, ec) > 256 * 1024) {
+        std::filesystem::rename(path, "logs/red/chat_history-anterior.txt", ec);
+    }
+    if (std::FILE* f = std::fopen(path, "ab")) {
+        const std::time_t t = std::time(nullptr);
+        std::tm tm{};
+#ifdef _WIN32
+        localtime_s(&tm, &t);
+#else
+        localtime_r(&t, &tm);
+#endif
+        char when[32];
+        std::strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", &tm);
+        std::fprintf(f, "%s  %s: %s\n", when, name.c_str(), text.c_str());
+        std::fclose(f);
+    }
+}
+
 void handle_control(const unsigned char* d, unsigned len) {
     if (len < 6) return;
     if (d[4] == 'T') {  // 0.9.20: linea de chat: KXC1 'T' seq len texto
@@ -371,7 +398,16 @@ void handle_control(const unsigned char* d, unsigned len) {
         N.chat_seen_any = true;
         N.chat_seen = d[5];
         const std::string text = chat_clean(d + 7, d[6]);
-        if (!text.empty()) N.chat_new.push_back({1 - N.player, N.peer_name, text});
+        if (!text.empty()) {
+            N.chat_new.push_back({1 - N.player, N.peer_name, text});
+            chat_log(!N.peer_name.empty() ? N.peer_name : (N.player == 0 ? "P2" : "P1"), text);
+        }
+        N.peer_chat_state &= ~1u;  // el que manda ya no esta escribiendo
+        return;
+    }
+    if (d[4] == 'S') {  // 0.9.24: estado del chat del rival
+        N.peer_chat_state = d[5];
+        N.peer_chat_state_us = now_us();
         return;
     }
     if (d[4] == 'A') {
@@ -472,6 +508,8 @@ void chat_pump() {
     const double now = now_us();
     if (N.chat_sent_us > 0 && now - N.chat_sent_us < 200000.0) return;
     if (N.chat_tries >= 50) {
+        N.chat_new.push_back({-1, "", "NOT DELIVERED: " + N.chat_out.front()});  // 0.9.24
+        netlog("kofxi red: chat: no llego \"%s\" tras 50 intentos\n", N.chat_out.front().c_str());
         N.chat_out.pop_front();
         ++N.chat_seq;
         N.chat_tries = 0;
@@ -495,6 +533,14 @@ void chat_pump() {
 void update_link() {
     if (!N.started || N.remote_gone || N.last_rx_us <= 0) return;
     chat_pump();
+    {   // 0.9.24: estado del chat, al cambiar y cada segundo; el del rival vence a los 3 s sin noticias.
+        const double t = now_us();
+        if (N.chat_state_sent_us <= 0 || t - N.chat_state_sent_us > 1000000.0) {
+            send_control('S', N.chat_state);
+            N.chat_state_sent_us = t;
+        }
+        if (N.peer_chat_state_us > 0 && t - N.peer_chat_state_us > 3000000.0) N.peer_chat_state &= ~1u;
+    }
     const double now = now_us();
     if (now - N.last_ns_us > 250000.0) {
         gekko_network_stats(N.sess, 1 - N.player, &N.last_ns);
@@ -1014,6 +1060,8 @@ bool kofxi_net_status(KofxiNetStatus& out) {
     out.event_streak = N.event_streak;
     out.event_winner = N.event_winner;
     out.event_set_won = N.event_set_won;
+    out.peer_typing = (N.peer_chat_state & 1u) != 0;
+    out.peer_chat_off = (N.peer_chat_state & 2u) != 0;
     out.spectators = kofxi_spect_host_count();
     std::snprintf(out.watch_code, sizeof out.watch_code, "%s", kofxi_net_watch_code().c_str());
     {
@@ -1662,6 +1710,14 @@ void kofxi_net_chat_send(const std::string& text) {
     if (t.empty() || N.chat_out.size() >= 8) return;
     N.chat_out.push_back(t);
     N.chat_new.push_back({N.player, N.my_name, t});
+    chat_log(!N.my_name.empty() ? N.my_name : (N.player == 0 ? "P1" : "P2"), t);
+}
+
+void kofxi_net_chat_state(bool typing, bool chat_off) {
+    const unsigned char st = static_cast<unsigned char>((typing ? 1u : 0u) | (chat_off ? 2u : 0u));
+    if (st == N.chat_state) return;
+    N.chat_state = st;
+    N.chat_state_sent_us = 0;  // sale en el proximo cuadro
 }
 
 std::vector<KofxiChatLine> kofxi_net_chat_take() {

@@ -102,7 +102,7 @@ All function keys, F1 to F12. Since 9.13 they are the same as in the KOF XI PS2 
 | F11 | Fullscreen or windowed (also **Alt + Enter**). **Ctrl + F11** captures the presented frame. |
 | F12 | **One frame on**: pauses the game, then moves it one frame each time (held: one frame after another). |
 | Print Screen | Screenshot. |
-| Tab | In netplay: opens the chat line (**Netplay → Say**). Enter sends and goes back to the game, Esc cancels. |
+| T or Tab | In netplay: opens the chat line over the game, as in Fightcade. Enter sends, Esc closes. T does not open it if T is one of your game buttons. |
 
 Each F key that changes an option shows its name and new value at the top of the picture for 2 seconds (for example **FRAME METER: ON**). Pause, One frame on, the training point, the frame meter and the hitboxes do nothing in netplay. While watching a replay, F10 and F12 use the replay's own pause and frame step.
 
@@ -317,7 +317,8 @@ Two PCs can play a versus match with rollback netcode ([GekkoNet](https://github
 
 - **Sets.** The host chooses **F1 → Netplay → Set**: **CASUAL** (the score counts up with no end), **FT3**, **FT5** or **FT10** (first to that many versus wins). The guest gets the host's choice. When someone reaches the target, a notice shows who won the set and the result, the score goes back to 0 - 0 and a new set starts; the connection stays up. The side panel shows the set next to the score (for example **FT5 3**).
 - **Win streak.** From two versus wins in a row, **STREAK N** appears under the score of the player who is winning. It is not reset by a new set; it ends when the other player wins. After every versus fight a notice in the middle shows the winner, the streak and the score for 3 seconds.
-- **Chat.** Press **Tab** during a match, type and press **Enter** (Esc cancels); while the line is open your keys do not reach the game. With a gamepad, open the menu and use **Netplay → Quick Message** (GG, ONE MORE?, LAG?, BRB...). Messages show at the bottom left for 8 seconds, up to 48 characters, in capitals. They travel encrypted like the rest of the match and spectators do not get them. **Netplay → Netplay Info → Chat** set to OFF hides them.
+- **Chat.** Press **T** (or **Tab**) during a match, type and press **Enter**; **Esc** closes the line. The game keeps running and your gamepad keeps playing; only the keyboard is busy while you type, so a keyboard player stands still for that moment. While the line is open you see the last 8 messages of the session, and a note if the other player has chat off. Accented letters and ñ come out without the accent. Messages show at the bottom left for 8 seconds, up to 48 characters, in capitals; **<NAME> IS TYPING...** shows when the other player has the line open, and **NOT DELIVERED** if a message did not get through after 10 seconds. Every message is also kept in `logs/red/chat_history.txt` with the date. They travel encrypted like the rest of the match and spectators do not get them. **Netplay → Netplay Info → Chat** set to OFF hides them (the other player is told when they open the line).
+- **Quick chat with the gamepad (since 0.9.24).** Hold **SELECT** (Back, Share, View) for a moment during a match: eight messages appear around the middle of the screen. Point the stick or the D-pad at one and let go of SELECT to send it; let go with the stick centred to send nothing. During a netplay match SELECT does not insert a coin, and while you choose your gamepad does not play. **Netplay → Quick Chat Button** changes it to **R3**, **L3** or **OFF**. **Netplay → Quick Message** in the menu still works too.
 
 **Connecting from the menu.**
 

@@ -135,6 +135,27 @@ public:
     // Digitos, punto, dos puntos y retroceso ('\b') tecleados desde el poll() anterior, para los
     // campos de texto del menu (la IP de NETPLAY). No cambia lo que llega al juego.
     const std::string& typed() const noexcept { return typed_; }
+    // 0.9.24: linea de chat como en Fightcade. Encendido, el teclado escribe y no juega: las teclas del jugador
+    // y las del programa (F1, flechas, Enter...) no cuentan, y Enter y Esc llegan en typed() como '\r' y '\x1b'.
+    // El control sigue jugando. Las letras con tilde y la ene llegan como su letra sin tilde.
+    // Al apagarlo, las teclas que siguen apretadas (el Enter que mando la linea) no llegan al juego hasta soltarlas.
+    void set_text_mode(bool on) noexcept;
+    bool text_mode() const noexcept { return text_mode_; }
+    // T abre el chat salvo que T sea un boton del juego en el teclado de algun jugador (Tab siempre lo abre).
+    bool chat_key_t() const noexcept { return chat_t_free_; }
+    // 0.9.24: rueda de frases rapidas con el mando de este PC (el primero). `button`: boton de SDL que se mantiene
+    // (SDL_GamepadButton), o -1 fuera de una partida en red. Mantenido 0,3 s sin tocar otro boton abre la rueda; la
+    // palanca o la cruceta eligen (0 arriba, 1 arriba-derecha... en sentido horario; -1 al centro) y al soltar se
+    // toma la eleccion. Mientras esta habilitada ese boton no llega al juego ni pone monedas, y con la rueda
+    // abierta el mando no juega.
+    void set_quick_wheel(int button) noexcept;
+    bool quick_wheel_open() const noexcept { return wheel_open_; }
+    int quick_wheel_dir() const noexcept { return wheel_dir_; }
+    int take_quick_wheel() noexcept {
+        const int r = wheel_result_;
+        wheel_result_ = -1;
+        return r;
+    }
     // 9.13: el raton, para el menu (como el del port PS2). Posicion en pixeles de la ventana (los del
     // swapchain), y lo que paso desde el poll() anterior: si se movio, clics (1 izquierdo, 3 derecho) y rueda.
     int mouse_x() const noexcept { return mouse_x_; }
@@ -243,6 +264,13 @@ private:
     bool held_[static_cast<unsigned>(Control::Count)]{};
     bool pressed_[static_cast<unsigned>(Control::Count)]{};
     std::string typed_;
+    bool text_mode_ = false;    // 0.9.24: chat
+    bool key_wait_release_[512]{};  // teclas apretadas al salir del chat: esperan a soltarse
+    bool chat_t_free_ = true;   // T no es un boton del juego en el teclado
+    int wheel_button_ = -1;     // 0.9.24: rueda de frases rapidas
+    bool wheel_down_ = false, wheel_open_ = false, wheel_spoiled_ = false;
+    std::uint64_t wheel_since_ns_ = 0;
+    int wheel_dir_ = -1, wheel_result_ = -1;
     int mouse_x_ = -1, mouse_y_ = -1, mouse_wheel_ = 0;
     bool mouse_moved_ = false, mouse_click_[3] = {false, false, false};
     bool running_ = true;

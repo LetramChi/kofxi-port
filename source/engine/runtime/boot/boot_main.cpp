@@ -860,6 +860,8 @@ dream::render::SystemSettings load_settings(const std::string& path) {
             s.net_upnp = value != "off";
         else if (key == "net_chat")
             s.net_chat = value != "off";
+        else if (key == "net_wheel")  // 0.9.24
+            s.net_wheel = value == "r3" ? 1u : value == "l3" ? 2u : value == "off" ? 3u : 0u;
         else if (key == "net_window")
             s.net_window = static_cast<unsigned>(std::clamp(std::strtoul(value.c_str(), nullptr, 10), 4ul, 8ul));
         else if (key == "net_server") {
@@ -961,6 +963,10 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
     out << "net_set=" << s.net_set << '\n';
     out << "net_upnp=" << (s.net_upnp ? "on" : "off") << '\n';
     out << "net_chat=" << (s.net_chat ? "on" : "off") << '\n';
+    {
+        static const char* const kWheel[] = {"select", "r3", "l3", "off"};
+        out << "net_wheel=" << kWheel[s.net_wheel % 4] << '\n';
+    }
     if (!g_net_server.empty()) out << "net_server=" << g_net_server << '\n';
 #ifdef KOFXI_WINDOWS_UI
     if (std::filesystem::path(path).extension() == ".toml")
@@ -2144,6 +2150,53 @@ struct Live {
         std::chrono::steady_clock::time_point until;
     };
     std::deque<ChatShown> chat_lines;
+    // 0.9.24: linea de chat como en Fightcade (T o Tab, escribir, Enter). El juego sigue y el control juega; el
+    // teclado escribe. Mientras esta abierta se ven las ultimas lineas de la sesion (chat_history).
+    bool chat_typing = false;
+    // 0.9.24: frases de la rueda del mando, en el orden de la palanca: arriba y en sentido horario.
+    static constexpr const char* kWheelPhrases[8] = {"ONE MORE?", "NICE", "THANKS", "WAIT", "BYE", "LAG?", "SORRY", "GG"};
+    std::string chat_draft;
+    std::deque<KofxiChatLine> chat_history;
+    std::string chat_note;  // aviso corto debajo de la linea (chat apagado del rival, etc.)
+    std::chrono::steady_clock::time_point chat_note_until{};
+    void chat_open() {
+        chat_typing = true;
+        chat_draft.clear();
+        window.set_text_mode(true);
+        kofxi_net_chat_state(true, !settings.net_chat);
+    }
+    void chat_close() {
+        if (!chat_typing) return;
+        chat_typing = false;
+        chat_draft.clear();
+        window.set_text_mode(false);
+        kofxi_net_chat_state(false, !settings.net_chat);
+    }
+    // Lo tecleado desde el cuadro anterior. Enter manda, Esc cierra, retroceso borra.
+    void chat_pump_typing() {
+        KofxiNetStatus ns;
+        if (!kofxi_net_status(ns) || !ns.started || ns.prefix || ns.remote_gone || system.is_open() || menu.is_open()) {
+            chat_close();
+            return;
+        }
+        for (const char c : window.typed()) {
+            if (c == '\r') {
+                if (!chat_draft.empty()) kofxi_net_chat_send(chat_draft);
+                chat_close();
+                return;
+            }
+            if (c == '\x1b') {
+                chat_close();
+                return;
+            }
+            if (c == '\b') {
+                if (!chat_draft.empty()) chat_draft.pop_back();
+                continue;
+            }
+            if (c == '\x16' || c == '|') continue;  // Ctrl+V: lo pegado sigue como texto normal
+            if (chat_draft.size() < 48 && c >= 32 && c < 127 && !(c == ' ' && chat_draft.empty())) chat_draft += c;
+        }
+    }
     unsigned fight_event_seen = 0;
     std::chrono::steady_clock::time_point fight_event_until{};
     // 0.9.19: SYSTEM > COPY REPORT. Lo justo para un reporte: version, sistema, GPU, ajustes que cambian el
@@ -2332,6 +2385,20 @@ struct Live {
             rearm_escape = false;
             window.set_escape_quits(true);
         }
+        {   // 0.9.24: rueda de frases con el mando, solo en plena partida en red y con el chat encendido.
+            KofxiNetStatus wn;
+            const bool match = kofxi_net_status(wn) && wn.started && !wn.prefix && !wn.remote_gone;
+            static const int kWheelButton[] = {SDL_GAMEPAD_BUTTON_BACK, SDL_GAMEPAD_BUTTON_RIGHT_STICK,
+                                               SDL_GAMEPAD_BUTTON_LEFT_STICK, -1};
+            const bool on = match && settings.net_chat && !system.is_open() && !menu.is_open();
+            window.set_quick_wheel(on ? kWheelButton[settings.net_wheel % 4] : -1);
+            const int pick = window.take_quick_wheel();
+            if (on && pick >= 0 && pick < 8) kofxi_net_chat_send(kWheelPhrases[pick]);
+        }
+        if (chat_typing) {  // 0.9.24: el teclado es del chat hasta Enter o Esc
+            chat_pump_typing();
+            return;
+        }
         if ((window.pressed(Control::Options) || window.pressed(Control::Menu)) &&
             !(menu.is_open() && menu.awaiting())) {
             chat_hotkey = false;
@@ -2339,12 +2406,16 @@ struct Live {
             else open_system();
             return;
         }
-        // 0.9.20: Tab abre el menu en NETPLAY > SAY durante una partida en red; al enviar (Enter) se cierra solo.
+        // 0.9.24: T o Tab abren la linea de chat sobre el juego, como en Fightcade (antes abrian el menu).
         if (window.pressed(Control::Chat) && !system.is_open() && !menu.is_open()) {
             KofxiNetStatus chat_net;
             if (kofxi_net_status(chat_net) && chat_net.started && !chat_net.prefix && !chat_net.remote_gone) {
-                open_system();
-                chat_hotkey = system.focus_chat();
+                if (!settings.net_chat) {
+                    chat_note = "CHAT IS OFF: NETPLAY INFO > CHAT";
+                    chat_note_until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+                } else {
+                    chat_open();
+                }
                 return;
             }
         }
@@ -3257,20 +3328,86 @@ struct Live {
         using dream::render::text_width;
         using dream::render::TextStyle;
         const auto now = std::chrono::steady_clock::now();
-        for (auto& l : kofxi_net_chat_take())
-            if (settings.net_chat) chat_lines.push_back({std::move(l), now + std::chrono::seconds(8)});
+        kofxi_net_chat_state(chat_typing, !settings.net_chat);  // 0.9.24: solo sale algo si cambio
+        for (auto& l : kofxi_net_chat_take()) {
+            chat_history.push_back(l);
+            while (chat_history.size() > 30) chat_history.pop_front();
+            if (settings.net_chat || l.side < 0) chat_lines.push_back({std::move(l), now + std::chrono::seconds(8)});
+        }
         while (!chat_lines.empty() && (chat_lines.front().until < now || chat_lines.size() > 4)) chat_lines.pop_front();
         if (ns.remote_gone) chat_lines.clear();
-        if (!chat_lines.empty()) {
+        const int clh = static_cast<int>(text_height(s)) + static_cast<int>(2 * s);
+        const int cx = gx(w, 54);
+        auto chat_row = [&](int y, const std::string& who, std::uint32_t who_color, const std::string& text,
+                            std::uint32_t text_color) {
+            const int tw = static_cast<int>(text_width(who + text, s));
+            fill_rect(px, w, w, h, cx - static_cast<int>(2 * s), y - static_cast<int>(s), tw + static_cast<int>(4 * s), clh,
+                      0xC0141414u);
+            if (!who.empty()) draw_text(px, w, w, h, cx, y, who, TextStyle{who_color, 0, s});
+            draw_text(px, w, w, h, cx + static_cast<int>(text_width(who, s)), y, text, TextStyle{text_color, 0, s});
+        };
+        auto who_of = [](const KofxiChatLine& l) {
+            return l.side < 0 ? std::string() : (l.name.empty() ? std::string(l.side == 0 ? "P1" : "P2") : l.name) + ": ";
+        };
+        if (chat_typing) {
+            // 0.9.24: la linea que se escribe, y encima las ultimas 8 de la sesion (sin plazo).
+            int y = gy(h, 372);
+            const bool blink = (std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() / 400) % 2 == 0;
+            chat_row(y, "SAY: ", kHudYellow, chat_draft + (blink ? "_" : " "), kHudWhite);
+            std::vector<std::pair<std::string, std::uint32_t>> notes;
+            if (ns.peer_chat_off) notes.push_back({"THE OTHER PLAYER HAS CHAT OFF", kHudGrey});
+            notes.push_back({"ENTER: SEND   ESC: CLOSE", kHudGrey});
+            for (const auto& n : notes) {
+                y += clh;
+                chat_row(y, "", 0, n.first, n.second);
+            }
+            int top = gy(h, 372) - clh;
+            const std::size_t first = chat_history.size() > 8 ? chat_history.size() - 8 : 0;
+            for (std::size_t i = chat_history.size(); i-- > first;) {
+                const auto& c = chat_history[i];
+                chat_row(top, who_of(c), c.side == 0 ? kHudRed : kHudBlue, c.text, c.side < 0 ? kHudGrey : kHudWhite);
+                top -= clh;
+            }
+        } else {
+            std::vector<std::pair<std::string, std::uint32_t>> notes;
+            if (settings.net_chat && ns.peer_typing && !ns.remote_gone)
+                notes.push_back({(ns.peer_name[0] ? std::string(ns.peer_name) : std::string(ns.player == 1 ? "P2" : "P1")) +
+                                     " IS TYPING...", kHudGrey});
+            if (now < chat_note_until) notes.push_back({chat_note, kHudGrey});
+            int y = gy(h, 372);
+            for (const auto& n : notes) {
+                chat_row(y, "", 0, n.first, n.second);
+                y += clh;
+            }
+        }
+        if (window.quick_wheel_open()) {
+            // 0.9.24: la rueda, en el centro: 8 frases alrededor, la elegida en amarillo.
+            const int cxm = static_cast<int>(w) / 2, cym = static_cast<int>(h) / 2;
+            const int rx = static_cast<int>(text_width("ONE MORE?", s)) + static_cast<int>(16 * s);
+            const int ry = clh * 3;
+            static const int kDx[8] = {0, 1, 1, 1, 0, -1, -1, -1}, kDy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
+            const int sel = window.quick_wheel_dir();
+            for (int i = 0; i < 8; ++i) {
+                const std::string t = kWheelPhrases[i];
+                const int tw = static_cast<int>(text_width(t, s));
+                const int x = cxm + kDx[i] * rx * (kDy[i] ? 7 : 10) / 10 - tw / 2;
+                const int y = cym + kDy[i] * ry * (kDx[i] ? 7 : 10) / 10 - static_cast<int>(text_height(s)) / 2;
+                fill_rect(px, w, w, h, x - static_cast<int>(3 * s), y - static_cast<int>(2 * s), tw + static_cast<int>(6 * s),
+                          clh + static_cast<int>(2 * s), i == sel ? 0xE0205070u : 0xC0141414u);
+                draw_text(px, w, w, h, x, y, t, TextStyle{i == sel ? kHudYellow : kHudWhite, 0, s});
+            }
+            const std::string hint = sel < 0 ? "CHOOSE" : "LET GO";
+            draw_text(px, w, w, h, cxm - static_cast<int>(text_width(hint, s)) / 2, cym - static_cast<int>(text_height(s)) / 2, hint,
+                      TextStyle{kHudGrey, 0, s});
+        }
+        if (!chat_typing && !chat_lines.empty()) {
             const int lh = static_cast<int>(text_height(s)) + static_cast<int>(2 * s);
             int y = gy(h, 372) - lh * static_cast<int>(chat_lines.size());
             const int x = gx(w, 54);
             for (const auto& c : chat_lines) {
-                const std::string who = (c.line.name.empty() ? std::string(c.line.side == 0 ? "P1" : "P2") : c.line.name) + ": ";
-                const int tw = static_cast<int>(text_width(who + c.line.text, s));
-                fill_rect(px, w, w, h, x - static_cast<int>(2 * s), y - static_cast<int>(s), tw + static_cast<int>(4 * s), lh, 0xC0141414u);
-                draw_text(px, w, w, h, x, y, who, TextStyle{c.line.side == 0 ? kHudRed : kHudBlue, 0, s});
-                draw_text(px, w, w, h, x + static_cast<int>(text_width(who, s)), y, c.line.text, TextStyle{kHudWhite, 0, s});
+                (void)x;
+                chat_row(y, who_of(c.line), c.line.side == 0 ? kHudRed : kHudBlue, c.line.text,
+                         c.line.side < 0 ? kHudGrey : kHudWhite);
                 y += lh;
             }
         }

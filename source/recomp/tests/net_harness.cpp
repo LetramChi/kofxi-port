@@ -134,6 +134,20 @@ int main(int argc, char** argv) {
                     std::printf("chat: P%d %s: %s\n", l.side + 1, l.name.c_str(), l.text.c_str());
                     std::fflush(stdout);
                 }
+                // 0.9.24: estado del chat. P1 "escribe" entre los cuadros 600 y 900; P2 apaga su chat desde el 600.
+                // Cada lado anota una vez lo que ve del otro.
+                if (!kofxi_net_resim()) {
+                    if (g_player == 0) kofxi_net_chat_state(G.frame >= 600 && G.frame < 900, false);
+                    else kofxi_net_chat_state(false, G.frame >= 600);
+                    static bool saw_typing = false, saw_stop = false, saw_off = false;
+                    KofxiNetStatus cs;
+                    if (kofxi_net_status(cs)) {
+                        if (cs.peer_typing && !saw_typing) { saw_typing = true; std::printf("chat-state: peer typing\n"); }
+                        if (saw_typing && !cs.peer_typing && !saw_stop) { saw_stop = true; std::printf("chat-state: peer stopped\n"); }
+                        if (cs.peer_chat_off && !saw_off) { saw_off = true; std::printf("chat-state: peer chat off\n"); }
+                        std::fflush(stdout);
+                    }
+                }
                 if (expect_desync) {  // tras detectarla sigue 90 cuadros: el otro lado tambien tiene que verla
                     static long long seen_at = -1;
                     KofxiNetStatus st;

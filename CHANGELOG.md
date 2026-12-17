@@ -6,6 +6,8 @@ Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. 
 
 ## 0.9.24 — 2026-12-17
 
+- **Chat as in Fightcade.** **T** (or **Tab**) opens a chat line over the game, **Enter** sends, **Esc** closes. It no longer opens the menu over the game, and your gamepad keeps playing while you type. The last messages of the session show while the line is open, **IS TYPING...** shows when the other player is writing, **NOT DELIVERED** marks a message that did not get through, and the other player is told if you have chat off. Every message is saved in `logs/red/chat_history.txt`.
+- **Quick chat wheel.** Hold **SELECT** during a netplay match, point the stick at one of eight messages and let go. With the default button, SELECT no longer inserts a coin during a netplay match. **Netplay → Quick Chat Button** sets it to SELECT, R3, L3 or OFF.
 - **Crash report with game function names.** `logs/crash.txt` now lists the game functions that were running when it closed, on Windows, macOS and Linux, with their names from the Atomiswave SDK where the SDK knows them (Sega, CRI and board library routines). On Windows the same names are in `logs/startup.log` next to each stack line, also when the game stops responding.
 - **Fixed: closing the game in its first seconds could leave a false crash report** on Linux while the update check was still running.
 - Netplay only connects with another 0.9.24. The fight simulation is the same as 0.9.14–0.9.23, so replays from those versions play with no warning.

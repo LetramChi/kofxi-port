@@ -12,6 +12,7 @@ namespace {
 constexpr const char* kQuickChat[] = {"GG", "GOOD GAME", "ONE MORE?", "LAST ONE", "NICE", "SORRY", "LAG?", "BRB",
                                       "READY", "WAIT", "THANKS", "BYE"};
 constexpr unsigned kQuickChatCount = sizeof kQuickChat / sizeof kQuickChat[0];
+constexpr const char* kWheelButtons[] = {"SELECT", "R3", "L3", "OFF"};  // 0.9.24
 using u32 = std::uint32_t;
 }
 
@@ -245,7 +246,7 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
     if (page == kNetplayPage) {
         // TEST CONTROLLER tambien mientras se espera al rival y durante la partida (fase 9.4).
         if (net_.state == 1) return {kNetStartRow, kGapRow, kNetOverlayRow, kNetPadTestRow};
-        if (net_.state == 2) return {kNetChatRow, kNetQuickRow, kGapRow3, kNetDelayRow, kGapRow, kNetOverlayRow, kNetPadTestRow, kGapRow2, kNetLeaveRow};
+        if (net_.state == 2) return {kNetChatRow, kNetQuickRow, kNetWheelRow, kGapRow3, kNetDelayRow, kGapRow, kNetOverlayRow, kNetPadTestRow, kGapRow2, kNetLeaveRow};
         std::vector<int> rows{kNetNameRow, kNetModeRow};
         if (settings_.net_host) {
             rows.push_back(kNetDelayRow);
@@ -260,6 +261,7 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
             if (!settings_.net_recent.empty()) rows.push_back(kNetRecentRow);
         }
         if (!settings_.net_watch || settings_.net_host) rows.push_back(kNetUpnpRow);
+        if (!settings_.net_watch) rows.push_back(kNetWheelRow);  // 0.9.24
         rows.push_back(kNetStartRow);
         rows.push_back(kGapRow);
         rows.push_back(kNetOverlayRow);
@@ -592,6 +594,7 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
             val("SET", settings_.net_set == 3 ? "FT3" : settings_.net_set == 5 ? "FT5" : settings_.net_set == 10 ? "FT10" : "CASUAL");
             break;
         case kNetUpnpRow: val("ROUTER PORT", settings_.net_upnp ? "AUTO" : "OFF"); break;
+        case kNetWheelRow: val("QUICK CHAT BUTTON", kWheelButtons[settings_.net_wheel % 4]); break;
         case kNetChatRow: act("SAY", chat_text_.empty() ? "TYPE A MESSAGE" : chat_text_ + "_"); break;
         case kNetQuickRow: val("QUICK MESSAGE", kQuickChat[quick_ % kQuickChatCount]); break;
         case kNetOverlayRow: act("NETPLAY INFO", ">"); break;
@@ -725,7 +728,8 @@ std::string SystemMenu::help_of(int id) const {
         case kNetWindowRow: return "THE MOST FRAMES THE GAME CAN GO BACK.";
         case kNetSetRow: return "CASUAL KEEPS THE SCORE WITH NO END. FT3 / FT5 / FT10: FIRST TO THAT MANY WINS TAKES THE SET, THEN A NEW ONE STARTS.";
         case kNetUpnpRow: return "AUTO: OVER THE INTERNET, ASKS YOUR ROUTER TO OPEN THE GAME'S PORT (UPNP / NAT-PMP) AND CLOSES IT AFTERWARDS.";
-        case kNetChatRow: return "TYPE ON THE KEYBOARD AND PRESS ENTER TO SEND. TAB OPENS THIS LINE FROM THE GAME.";
+        case kNetWheelRow: return "HOLD IT DURING THE MATCH, POINT THE STICK AT A MESSAGE AND LET GO TO SEND. IN THE MATCH IT IS NOT A COIN.";
+        case kNetChatRow: return "TYPE ON THE KEYBOARD AND PRESS ENTER TO SEND. DURING THE MATCH, T OR TAB OPENS A CHAT LINE OVER THE GAME.";
         case kNetQuickRow: return "LEFT / RIGHT CHOOSE A MESSAGE, ENTER OR A SENDS IT.";
         case kNetOverlayRow: return "WHAT YOU SEE DURING NETPLAY.";
         case kNetStartRow: return net_.state == 1 ? "STOPS WAITING." : "STARTS.";
@@ -1056,6 +1060,7 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
             return Action::None;
         case kNetChatRow: return Action::None;
         case kNetUpnpRow: settings_.net_upnp = !settings_.net_upnp; break;
+        case kNetWheelRow: settings_.net_wheel = cycle(settings_.net_wheel % 4, 4); break;
         case kDisplayModeRow: return Action::ToggleFullscreen;
         case kWindowShapeRow:
             settings_.window_wide = !settings_.window_wide;
@@ -1333,7 +1338,7 @@ SystemMenu::Action SystemMenu::activate() {
         return Action::None;
     }
     if (id == kNetDelayRow || id == kNetWindowRow) return Action::None;
-    if (id == kNetSetRow || id == kNetUpnpRow) return adjust(1);
+    if (id == kNetSetRow || id == kNetUpnpRow || id == kNetWheelRow) return adjust(1);
     if (id == kNetChatRow) {
         if (chat_text_.empty()) return Action::None;
         chat_out_.swap(chat_text_);

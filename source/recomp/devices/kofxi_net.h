@@ -65,6 +65,8 @@ struct KofxiNetStatus {
     unsigned event_id = 0, event_streak = 0, event_score[2] = {0, 0};
     int event_winner = -1;
     bool event_set_won = false;
+    // 0.9.24: el rival esta escribiendo en el chat / tiene el chat apagado (Netplay Info > Chat OFF).
+    bool peer_typing = false, peer_chat_off = false;
     // Detalle para la linea FULL (fase 9.4b): variacion del ping, rollback maximo y promedio, envio.
     unsigned jitter = 0, rb_max = 0;
     float rb_avg = 0, kb_up = 0;
@@ -96,8 +98,12 @@ struct KofxiChatLine {
     std::string name, text;
 };
 void kofxi_net_chat_send(const std::string& text);
-// Lineas nuevas desde la ultima llamada (las propias y las del rival), en orden.
+// Lineas nuevas desde la ultima llamada (las propias y las del rival), en orden. side -1: aviso del programa (un
+// mensaje propio que no llego tras 10 s de reintentos).
 std::vector<KofxiChatLine> kofxi_net_chat_take();
+// 0.9.24: lo que ve el rival de este lado: si se esta escribiendo y si el chat esta apagado. Se manda al cambiar
+// y cada segundo (paquete 'S'); "escribiendo" se borra solo si deja de llegar.
+void kofxi_net_chat_state(bool typing, bool chat_off);
 // Texto corto del informe de cortes para el final de la partida (en ingles): vacio si no hubo nada que contar.
 std::string kofxi_net_gaps_text(const KofxiNetStatus& s);
 
