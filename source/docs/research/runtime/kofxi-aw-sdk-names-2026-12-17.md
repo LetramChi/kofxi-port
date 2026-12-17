@@ -23,7 +23,13 @@ Fecha: 2026-12-17. Alcance: solo para mostrar (crash.txt, startup.log). No cambi
 - Dos zonas sin modulo: 0x8C0F0000-0x8C0F3E4C (codigo de SNK comun con NGBC) y 0x8C0F3E4C-0x8C105550 (biblioteca de
   la placa). Dentro de ellas solo se usan nombres exactos.
 
-Resultado de esta corrida: 663 modulos y zonas, 2532 nombres.
+Primera corrida (SDK con 5 modulos sx_): 663 modulos y zonas, 2532 nombres.
+
+Segunda corrida, mismo dia (SDK con el codigo de los 27 archivos sx_ de KOF XI y `games/kofxi/sx_symbols.tsv`): 686
+modulos y zonas, 2781 nombres. Las 26 rutinas de modulo sx_ quedan ubicadas sin huecos entre 0x8C0F3E4C y
+0x8C1055DC. Las direcciones exactas de sx_symbols.tsv confirman la asignacion por orden del fuente de la primera
+corrida en sx_Coin, sx_LongBook y sx_Sram (el importador ahora solo la usa para las static, y solo si coincide con
+las exactas). Los datos de los modulos (por ejemplo `sxSetting`, `sxCredit`) siguen sin ubicar en el SDK.
 
 ## Pila nativa a funcion del juego
 

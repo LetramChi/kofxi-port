@@ -9,9 +9,10 @@ Lee del SDK:
   - games/kofxi/modules.tsv: los modulos de las bibliotecas de Sega/CRI/Hitachi ubicados en el programa
     (direccion, tamano, biblioteca, modulo, seccion). Solo los 'exact' y 'near'.
   - games/kofxi/symbols.tsv: el nombre de cada rutina y dato de esos modulos.
-  - src/lib/sx/*.c: los modulos del sistema de la placa (sx_) que ya coinciden con el codigo de KOF XI.
-    Su cabecera da la direccion del modulo en KOF XI ("KOF XI 0x8C......") y el tamano ("Code: N bytes"),
-    y a veces direcciones sueltas ("sxSysGetDevice 0x8C0F6184").
+  - games/kofxi/sx_symbols.tsv: la direccion exacta de cada rutina publica de los modulos sx_ (la placa).
+  - src/lib/MODULES.tsv: el tamano de cada modulo sx_ en KOF XI.
+  - src/lib/sx/*.c: las funciones de cada modulo en orden (para las static) y, en SDK viejos sin sx_symbols.tsv,
+    la direccion del modulo ("KOF XI 0x8C......"), su tamano ("Code: N bytes") y direcciones sueltas.
 
 Con --gen (la carpeta gen/ de una build: la tabla kTable de kofxi.cpp), ademas nombra una por una las
 funciones de un modulo sx_ cuando el traductor encontro dentro del modulo exactamente tantas funciones
@@ -33,7 +34,7 @@ CODE_SECTIONS = {"P", "PSG", "CSG", "C"}
 # Zonas sin modulo del SDK pero ya identificadas (games/kofxi/README.md del SDK).
 REGIONS = [
     (0x8C0F0000, 0x8C0F3E4C, "SNK common code (shared with NGBC)", "", 1),
-    (0x8C0F3E4C, 0x8C105550, "Atomiswave board library (sx_)", "", 1),
+    (0x8C0F3E4C, 0x8C1055DC, "Atomiswave board library (sx_)", "", 1),
 ]
 
 
@@ -110,19 +111,54 @@ def main():
 
     entries = gen_entries(a.gen) if a.gen else None
     report = []
+    lib_sx = "sx (board library)"
+    # 0.9.24: games/kofxi/sx_symbols.tsv (si esta) trae la direccion exacta de cada rutina publica de los modulos sx_
+    # ya decompilados; el tamano del modulo sale de src/lib/MODULES.tsv ("kofxi (N bytes)").
+    exact = {}  # modulo -> {direccion: nombre}
+    sx_path = os.path.join(game, "sx_symbols.tsv")
+    if os.path.exists(sx_path):
+        with open(sx_path, encoding="utf-8") as f:
+            for line in f:
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) >= 3 and re.fullmatch(r"[0-9A-Fa-f]{8}", parts[0]):
+                    exact.setdefault(parts[2], {})[int(parts[0], 16)] = parts[1]
+    sizes = {}
+    mod_list = os.path.join(a.sdk, "src", "lib", "MODULES.tsv")
+    if os.path.exists(mod_list):
+        for r in read_tsv(mod_list):
+            m = re.search(r"kofxi[^;]*?\((\d+) bytes", r.get("state", ""))
+            if m and "code matches" in r.get("state", ""):
+                sizes[r["module"]] = int(m.group(1))
     for name, base, size, funcs, points in sx_modules(a.sdk):
-        if base:
-            modules.append((base, size, "sx (board library)", name, 1))
-            if entries is not None:
-                inside = [e for e in entries if base <= e < base + size]
-                if len(inside) == len(funcs):
-                    for addr, fn in zip(inside, funcs):
-                        symbols[addr] = (fn, "sx (board library)", name)
-                    report.append(f"{name}: {len(funcs)} functions named in source order")
-                else:
-                    report.append(f"{name}: module only ({len(inside)} translated entries, {len(funcs)} in the .c)")
+        known = exact.get(name, {})
+        start = base or (min(known) if known else None)
+        if base and known and min(known) < base:
+            start = min(known)
+        size = sizes.get(name, size)
+        if not start or not size:
+            for fn, addr in points.items():
+                symbols.setdefault(addr, (fn, lib_sx, ""))
+            report.append(f"{name}: no address in KOF XI yet")
+            continue
+        modules.append((start, size, lib_sx, name, 1))
+        for addr, fn in known.items():
+            symbols[addr] = (fn, lib_sx, name)
+        named = len(known)
+        # Las static no estan en sx_symbols: si el traductor encontro dentro del modulo tantas entradas como funciones
+        # define el .c, van por orden del fuente (SHC no las reordena), y solo si eso coincide con las exactas.
+        if entries is not None:
+            inside = [e for e in entries if start <= e < start + size]
+            if len(inside) == len(funcs) and all(known.get(e, fn) == fn for e, fn in zip(inside, funcs)):
+                for e, fn in zip(inside, funcs):
+                    if e not in known:
+                        symbols[e] = (fn, lib_sx, name)
+                        named += 1
+                report.append(f"{name}: {named} names ({len(known)} exact, the rest in source order)")
+                continue
+        report.append(f"{name}: {named} exact names" + (f" (module {len(funcs)} functions, {len(inside)} translated)"
+                                                       if entries is not None else ""))
         for fn, addr in points.items():
-            symbols.setdefault(addr, (fn, "sx (board library)", ""))  # modulo sx_ aun sin ubicar
+            symbols.setdefault(addr, (fn, lib_sx, ""))
 
     for lo, hi, label, lib, code in REGIONS:
         modules.append((lo, hi - lo, lib, label, code))

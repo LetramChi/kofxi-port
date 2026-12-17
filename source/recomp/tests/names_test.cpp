@@ -52,7 +52,8 @@ int main() {
     expect("direccion suelta del .c", name_of(0x8C0F6184u), "sxSysGetDevice");
     expect("codigo del juego", name_of(0x8C0A0000u), "fn_8c0a0000  (game code)");
     expect("zona de la placa", name_of(0x8C0F3E50u), "board library");
-    expect("zona, sin nombre vecino", name_of(0x8C0F6300u), "fn_8c0f6300  [in Atomiswave board library (sx_)]");
+    expect("zona, sin nombre vecino", name_of(0x8C0F1000u), "fn_8c0f1000  [in SNK common code (shared with NGBC)]");
+    expect("sx_Credit (sx_symbols.tsv)", name_of(0x8C0F8258u), "sxBookkeepCoinIn  [sx_Credit");
 
     kofxi::GuestName n;
     if (!kofxi::guest_name(0x8C0F4B24u, n) || !n.code || std::strcmp(n.module, "sx_Coin") != 0) {
