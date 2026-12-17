@@ -64,6 +64,7 @@ Every release attaches `KOFXI_<version>_Windows_x64.zip`, `kofxi-port-source-<ve
 
 - **Windows ZIP:** a folder `KOFXI_<version>_Windows_x64` with `KOFXI.exe`, the three DLLs, `config/kofxi.toml`, `overlays/kofxi.png`, `licenses/`, `README.md` and `docs/MANUAL.md`. The source ZIP is `git archive --prefix=kofxi-port-source-<version>/ HEAD source`.
 - **Mac ZIP:** on a Mac with Apple Silicon that has already prepared its data, check out the release tag and run `source/scripts/empaquetar-mac.sh`. It builds a clean copy of the current commit and leaves the ZIP and `SHA256_macOS.txt` in **dist**.
+- **Mac ZIP without a Mac:** **Actions → Paquete Mac → Run workflow** with the release tag builds it on a GitHub Mac. It takes `kofxi_payload.bin` from a *draft* release named `mac-build-data` (drafts are only visible to people who can write to the repository; never publish it) and leaves the ZIP and `SHA256_macOS.txt` as an artifact of the run for 3 days.
 - **AppImage:** on Linux x86-64 (Ubuntu 24.04; the packages are listed at the top of the script), with the release tag checked out, run `source/scripts/empaquetar-appimage.sh [path/to/kofxi_payload.bin]`. It builds SDL3 and a clean copy of the current commit, and leaves the AppImage and `SHA256_Linux.txt` in **dist**. The AppImage needs the glibc of the system that built it (2.39 on Ubuntu 24.04; SteamOS 3.6 or later).
 
 ## Translator notes

@@ -1,0 +1,56 @@
+# Arma el zip para Mac (Apple Silicon) de una version, en un Mac de GitHub, cuando no hay un Mac a mano.
+# Se lanza a mano (Actions → Paquete Mac → Run workflow) con el tag o commit.
+#
+# El codigo del juego se traduce desde kofxi_payload.bin, que sale de la ROM y no puede estar en el repositorio.
+# Se toma de un release en BORRADOR llamado "mac-build-data" (los borradores solo los ven quienes pueden
+# escribir en el repositorio), con kofxi_payload.bin adjunto. El borrador no se publica nunca.
+# El zip queda como artefacto de la ejecucion (3 dias); se adjunta al release a mano, como siempre.
+name: Paquete Mac
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Tag o commit a empaquetar (por ejemplo v0.9.18)
+        required: true
+        default: main
+
+permissions:
+  contents: write  # para leer el release en borrador
+
+jobs:
+  mac:
+    name: macOS · zip para el release
+    runs-on: macos-15  # Apple Silicon (ARM64)
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Herramientas
+        run: brew install ninja sdl3 vulkan-headers vulkan-loader molten-vk shaderc
+      - name: Datos del juego (borrador privado mac-build-data)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          url="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '[.[] | select(.draft and .name == "mac-build-data")][0].assets[] | select(.name == "kofxi_payload.bin") | .url')"
+          [ -n "$url" ] || { echo "No hay un borrador mac-build-data con kofxi_payload.bin"; exit 1; }
+          mkdir -p config/extracted data
+          gh api -H "Accept: application/octet-stream" "$url" > config/extracted/kofxi_payload.bin
+          echo "paquete Mac en GitHub" > data/prepared.flag
+          ls -la config/extracted
+      - name: Empaquetar
+        run: source/scripts/empaquetar-mac.sh
+      - name: Quitar los datos del juego
+        if: always()
+        run: rm -rf config/extracted data /private/tmp/kofxi-paquete
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KOFXI-macOS-arm64
+          path: |
+            dist/*.zip
+            dist/SHA256_macOS.txt
+          retention-days: 3
+          if-no-files-found: error
