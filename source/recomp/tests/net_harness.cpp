@@ -157,6 +157,8 @@ done:
     if (expect_desync) {
         KofxiNetStatus st;
         const bool got = kofxi_net_status(st) && st.desync;
+        std::printf("jugador %d: sigue FT%u %u-%u, racha %u-%u, sets %u-%u\n", g_player, st.ft, st.score[0], st.score[1],
+                    st.streak[0], st.streak[1], st.sets[0], st.sets[1]);  // 0.9.22: lo que trae carry=
         if (got) std::printf("jugador %d: desincronizacion detectada en el cuadro %llu\n", g_player, st.desync_frame);
         else std::printf("jugador %d: NO se detecto la desincronizacion\n", g_player);
         std::fflush(stdout);

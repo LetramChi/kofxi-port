@@ -599,6 +599,10 @@ struct Config {
     unsigned short port = 7000;
     unsigned delay = 2, window = 6, timeout = 300;
     bool delay_auto = false;  // el anfitrion elige el retraso segun el ping
+    // 0.9.22: reconexion. resume es la clave (hex) de la sesion que se corto: los dos la mezclan en la clave nueva,
+    // asi que solo el mismo rival puede volver. rpeer: la direccion que tenia el rival. carry: marcador, set y
+    // racha del anfitrion, que viajan en WELCOME y siguen en la sesion nueva.
+    std::string resume, rpeer, carry;
     bool upnp = true;         // 0.9.21: pedir al router que abra el puerto (NAT-PMP / UPnP); upnp=0 lo apaga
     unsigned ft = 0;          // 0.9.20: set (0 casual, 3, 5 o 10); lo elige el anfitrion y viaja en WELCOME
     unsigned adapt_max = 0;   // 0.9.17: con AUTO cada lado ajusta el suyo durante la partida (hasta 6, o 2 con AUTO LOW)
@@ -654,6 +658,9 @@ void parse(const char* e, Config& c) {
         else if (k == "delay") c.delay = static_cast<unsigned>(std::clamp(std::atoi(v.c_str()), 0, 10));
         else if (k == "ft") { const int n = std::atoi(v.c_str()); c.ft = n == 3 || n == 5 || n == 10 ? static_cast<unsigned>(n) : 0u; }
         else if (k == "upnp") c.upnp = v != "0";
+        else if (k == "resume") c.resume = v;
+        else if (k == "rpeer") c.rpeer = v;
+        else if (k == "carry") c.carry = v.substr(0, 60);
         else if (k == "window") c.window = static_cast<unsigned>(std::clamp(std::atoi(v.c_str()), 1, 12));
         else if (k == "timeout") c.timeout = static_cast<unsigned>(std::max(5, std::atoi(v.c_str())));
         else if (k == "test") c.test = true;
@@ -852,11 +859,6 @@ void portmap_try(unsigned short port) {
     const std::string me = local_ipv4_route();
     if (me.empty()) return;
     const KofxiPortmap m = kofxi_portmap_open(port, me);
-    static bool at_exit = false;
-    if (m.ok && !at_exit) {
-        at_exit = true;
-        std::atexit(kofxi_portmap_close);
-    }
     char stun_ip[32] = {};
     inet_ntop(AF_INET, &g_stun.mapped.sin_addr, stun_ip, sizeof stun_ip);
     if (!m.ok) {
@@ -1115,7 +1117,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
     }
     stun_probe(sock.s);
     // 0.9.21: por internet (anfitrion con codigo, o invitado que entra con codigo) se pide el puerto al router.
-    if (c.upnp && !match_server().empty() && (c.host || c.join.rfind("code:", 0) == 0)) {
+    if (c.upnp && c.resume.empty() && !match_server().empty() && (c.host || c.join.rfind("code:", 0) == 0)) {
         say("INTERNET: ASKING THE ROUTER TO OPEN THE PORT...", "internet: pidiendo al router que abra el puerto UDP %u", c.port);
         portmap_try(c.port);
     } else {
@@ -1147,6 +1149,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
     std::string peer_name;
     unsigned window = c.window;
     unsigned ft = c.ft;
+    std::string carry = c.carry;  // el invitado lo recibe en WELCOME
     bool test = c.test;
     // Estado de arranque (saves/netplay.state): clave de esta sesion, huella del propio y si se usa.
     const std::string state_path = (fs::path(saves_dir) / "netplay.state").generic_string();
@@ -1176,7 +1179,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
             g_stun.summary.c_str());
         // Internet (fase 10.2): codigo de partida en el servidor, en paralelo a la red local.
         std::shared_ptr<HostReg> reg;
-        if (!server.empty()) {
+        if (!server.empty() && c.resume.empty()) {
             std::string v6;
             const std::string form = "name=" + kofxi_http_escape(my_name) + "&ver=" + version + "&" +
                                      own_endpoints_form(sock, c.port, v6);
@@ -1194,6 +1197,10 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
         } reg_stop{reg};
         unsigned punch_gen = 0;
         std::vector<Addr> punch;  // direcciones del invitado de internet: se les envia hasta que salude
+        if (!c.resume.empty()) {  // 0.9.22: reconexion: se le abre paso en la direccion que tenia
+            Addr a;
+            if (parse_endpoint(c.rpeer, a)) punch.push_back(a);
+        }
         auto punch_t = Clock::now();
         std::vector<std::uint32_t> queue;  // trozos por enviar, de a kBurst por vuelta
         std::vector<bool> queued(chunks, false);
@@ -1216,6 +1223,9 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
             w.put(static_cast<std::uint32_t>(blob.size())).put(chunks);
             put_name(w, my_name);
             w.bytes(kp.pub, 32);
+            // 0.9.22: marcador, set y racha que siguen tras una reconexion (vacio en una partida nueva).
+            w.put(static_cast<std::uint8_t>(c.carry.size()));
+            w.bytes(reinterpret_cast<const unsigned char*>(c.carry.data()), c.carry.size());
             sock.send(w);
         };
         enum { kWait, kSending, kGoing } phase = kWait;
@@ -1314,6 +1324,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                 std::uint8_t guest_pub[32] = {};
                 const bool have_pub = r.ok && r.at + 32 <= r.n;
                 if (have_pub) std::memcpy(guest_pub, buf + r.at, 32);
+                if (!c.resume.empty() && via_code != 2) continue;  // reconexion: solo el rival de la sesion cortada
                 sock.peer = from;
                 sock.have_peer = true;
                 if (phase == kWait) {
@@ -1332,7 +1343,8 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                 if (!why) {
                     // El invitado que entro con el codigo lo mezcla en la clave: sin el codigo no coincide.
                     std::string psk;
-                    if (via_code && reg) {
+                    if (via_code == 2) psk = c.resume;
+                    else if (via_code && reg) {
                         std::lock_guard<std::mutex> lock(reg->m);
                         psk = reg->code;
                     }
@@ -1463,6 +1475,16 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                 "anfitrion %s encontrado; abriendo la conexion (%s)...", peer_name.empty() ? "?" : peer_name.c_str(),
                 families_text(cands).c_str());
             peer_text = "internet";
+        } else if (!c.resume.empty()) {  // 0.9.22: reconexion con el anfitrion en la direccion que tenia
+            psk = c.resume;
+            if (!parse_endpoint(c.join, sock.peer)) {
+                error = "no se reconoce la direccion " + c.join;
+                error_ui("UNKNOWN ADDRESS " + c.join);
+                return false;
+            }
+            sock.have_peer = true;
+            peer_text = addr_text(sock.peer);
+            say("RECONNECTING...", "INVITADO: reconectando con %s ...", peer_text.c_str());
         } else {
             sockaddr_in to{};
             if (!resolve(c.join, to)) {
@@ -1513,7 +1535,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
                 Writer hello = msg(kHello);
                 hello.put(kProto).put(exe_h).put(data_h).put(static_cast<std::uint8_t>(c.delay));
                 put_name(hello, my_name);
-                hello.put(static_cast<std::uint8_t>(by_code ? 1 : 0)).bytes(kp.pub, 32);
+                hello.put(static_cast<std::uint8_t>(!c.resume.empty() ? 2 : by_code ? 1 : 0)).bytes(kp.pub, 32);
                 if (sock.have_peer) sock.send(hello);
                 else
                     for (const auto& a : cands) sock.send_to(hello, a);  // perforacion: a todas a la vez
@@ -1602,6 +1624,10 @@ error_ui("THE SAVE DATA ARRIVED DAMAGED");
                     return false;
                 }
                 keyed = have_pub;
+                if (have_pub && r.at + 33 <= r.n) {  // 0.9.22: lo que sigue de la sesion cortada
+                    const std::size_t len = buf[r.at + 32];
+                    if (r.at + 33 + len <= r.n) carry.assign(reinterpret_cast<const char*>(buf + r.at + 33), len);
+                }
                 if (!r.ok || !have_pub || nf != kNumFiles || chunks != (packed + kChunk - 1) / kChunk) {
                     error = "mensaje del anfitrion no valido";
                     error_ui("INVALID MESSAGE FROM THE HOST");
@@ -1669,6 +1695,12 @@ error_ui("THE SAVE DATA ARRIVED DAMAGED");
                       ",me=" + my_name + ",them=" + peer_name;
     if (c.delay_auto) net += ",adapt=" + std::to_string(c.adapt_max);
     if (ft) net += ",ft=" + std::to_string(ft);
+    {   // carry: solo numeros y puntos
+        std::string ok;
+        for (char ch : carry)
+            if ((ch >= '0' && ch <= '9') || ch == '.') ok += ch;
+        if (!ok.empty()) net += ",carry=" + ok;
+    }
     {
         // Huella de ejecutable y datos (9.9.2): el anfitrion la compara con la de cada espectador.
         char t[48];

@@ -2,6 +2,7 @@
 #include "player_display.h"
 #include "portable_profile.h"
 #include "../devices/kofxi_net_lobby.h"
+#include "../devices/kofxi_portmap.h"
 #include "../devices/kofxi_prepare.h"
 #include "../devices/kofxi_crash.h"
 
@@ -318,6 +319,7 @@ bool prepare_windows_launch(std::vector<std::string>& args) {
     if (kofxi_net_lobby_wanted()) {
         std::string error;
         if (!kofxi_net_lobby("saves", "saves_red", error)) {
+            kofxi_portmap_close();  // 0.9.22
             std::fprintf(stderr, "kofxi sala: ERROR %s\n", error.c_str());
             std::fflush(stderr);
             return false;

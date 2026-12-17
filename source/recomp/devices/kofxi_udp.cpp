@@ -167,6 +167,12 @@ GekkoNetAdapter g_adapter{udp_send, udp_receive, udp_free};
 
 }  // namespace
 
+void kofxi_udp_close() {
+    if (g_s4 != kNoSock) uclose(g_s4);
+    if (g_s6 != kNoSock) uclose(g_s6);
+    g_s4 = g_s6 = kNoSock;
+}
+
 GekkoNetAdapter* kofxi_udp_adapter(unsigned short port) {
 #ifdef _WIN32
     WSADATA wsa;

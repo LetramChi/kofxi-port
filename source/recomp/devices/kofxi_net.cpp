@@ -253,6 +253,8 @@ struct Net {
     int win_pending_side = -1, win_pending_frame = 0;
     // 0.9.20: sets (ft = 0 casual, 3, 5 o 10; lo trae la sala del anfitrion), racha y la ultima pelea terminada.
     unsigned ft = 0, set_wins[2] = {0, 0}, sets[2] = {0, 0}, streak[2] = {0, 0};
+    bool keep_portmap = false;
+    std::string key_hex;  // 0.9.22: la clave de esta sesion, para que solo este rival pueda reconectar
     unsigned event_id = 0, event_streak = 0, event_score[2] = {0, 0};
     int event_winner = -1;
     bool event_set_won = false;
@@ -594,7 +596,17 @@ void init() {
         else if (k == "fp") N.fingerprint = v;
         else if (k == "mcode") N.match_code = v;
         else if (k == "mtok") N.match_token = v;
-        else if (k == "key") key_hex = v;
+        else if (k == "key") { key_hex = v; N.key_hex = v; }  // N.key_hex: para la reconexion (0.9.22)
+        else if (k == "carry") {  // 0.9.22: wins0.wins1.set0.set1.sets0.sets1.racha0.racha1 de la sesion cortada
+            unsigned n[8] = {};
+            if (std::sscanf(v.c_str(), "%u.%u.%u.%u.%u.%u.%u.%u", &n[0], &n[1], &n[2], &n[3], &n[4], &n[5], &n[6], &n[7]) == 8)
+                for (int i = 0; i < 2; ++i) {
+                    N.wins[i] = std::min(n[i], 9999u);
+                    N.set_wins[i] = std::min(n[2 + i], 99u);
+                    N.sets[i] = std::min(n[4 + i], 999u);
+                    N.streak[i] = std::min(n[6 + i], 9999u);
+                }
+        }
         else if (k == "ft") { const int n = std::atoi(v.c_str()); N.ft = n == 3 || n == 5 || n == 10 ? static_cast<unsigned>(n) : 0u; }
         else if (k == "adapt") N.adapt_max = static_cast<unsigned>(std::clamp(std::atoi(v.c_str()), 0, 6));
     });
@@ -1626,6 +1638,24 @@ void kofxi_net_set_local_delay(unsigned delay) {
     g_pending_delay = static_cast<int>(std::min(delay, 6u));
 }
 
+bool kofxi_net_resume_info(std::string& key_hex, std::string& peer, std::string& carry, unsigned short& port) {
+    port = N.port;
+    if (!N.on || N.solo || !N.started || N.key_hex.size() != 64 || N.peer.empty()) return false;
+    key_hex = N.key_hex;
+    peer = N.peer;
+    char t[96];
+    std::snprintf(t, sizeof t, "%u.%u.%u.%u.%u.%u.%u.%u", N.wins[0], N.wins[1], N.set_wins[0], N.set_wins[1], N.sets[0],
+                  N.sets[1], N.streak[0], N.streak[1]);
+    carry = t;
+    return true;
+}
+
+void kofxi_net_finish_for_resume() {
+    N.keep_portmap = true;
+    kofxi_net_finish();
+    kofxi_udp_close();
+}
+
 void kofxi_net_chat_send(const std::string& text) {
     if (!N.on || N.solo || !N.started || N.remote_gone) return;
     const std::string t = chat_clean(reinterpret_cast<const unsigned char*>(text.data()), text.size());
@@ -1655,7 +1685,7 @@ void kofxi_net_finish() {
     kofxi_spect_host_shutdown();
     kofxi_net_watch_beacon_stop();
     kofxi_net_linger(1500);
-    kofxi_portmap_close();  // 0.9.21: el puerto que se pidio al router para esta partida
+    if (!N.keep_portmap) kofxi_portmap_close();  // 0.9.21: el puerto que se pidio al router para esta partida
     kofxi_net_report();
     // Repeticiones (fase 11): la pelea que quedo a medias se guarda hasta el ultimo cuadro confirmado.
     if (!N.solo) {

@@ -62,6 +62,7 @@
 #include "kofxi_restart.h"
 #include "kofxi_net.h"
 #include "kofxi_net_lobby.h"
+#include "kofxi_portmap.h"
 #include "kofxi_frameprof.h"
 #include "kofxi_spectate.h"
 #include "kofxi_http.h"
@@ -2329,6 +2330,12 @@ struct Live {
             KofxiNetStatus ns;
             if (kofxi_net_status(ns) && ns.remote_gone &&
                 (window.pressed(Control::Start) || window.pressed(Control::A))) {
+                if (reconnecting) {  // 0.9.22: deja de esperar al rival
+                    kofxi_net_lobby_cancel();
+                    if (net_thread.joinable()) net_thread.join();
+                    net_lobby = 0;
+                    reconnecting = false;
+                }
                 net_leave();
                 return;
             }
@@ -2804,6 +2811,7 @@ struct Live {
             std::string why;
             const bool ok = kofxi_net_lobby("saves", "saves_red", why);
             if (!ok) {
+                kofxi_portmap_close();  // 0.9.22: si la sala abrio el puerto del router, no queda abierto
                 std::fprintf(stderr, "kofxi sala: ERROR %s\n", why.c_str());
                 std::lock_guard<std::mutex> lock(net_mutex);
                 const std::string en = kofxi_net_lobby_error_ui();
@@ -2813,10 +2821,69 @@ struct Live {
         });
     }
 
+    // 0.9.22: reconexion. Si la conexion se corto (no si el rival salio), los dos lados vuelven a la sala en este
+    // mismo proceso durante 60 s: el anfitrion espera en el mismo puerto y el invitado lo busca en la direccion que
+    // tenia. La clave de la sesion cortada entra en la clave nueva, asi que solo ese rival puede volver. Si se
+    // encuentran, el juego se relanza en una sesion nueva (seleccion de personajes) con el marcador, el set y la racha.
+    bool reconnect_tried = false, reconnecting = false, reconnect_failed = false;
+    std::chrono::steady_clock::time_point reconnect_until{};
+    std::string reconnect_dir;
+
+    void reconnect_start(const KofxiNetStatus& ns) {
+        reconnect_tried = true;
+        std::string key, peer, carry;
+        unsigned short port = 7000;
+        if (!kofxi_net_resume_info(key, peer, carry, port)) return;
+        const bool host = ns.player == 1;
+        kofxi_net_finish_for_resume();
+        const auto& s = settings;
+        const std::string delay = s.net_delay == dream::render::kNetDelayAuto      ? std::string("auto")
+                                  : s.net_delay == dream::render::kNetDelayAutoLow ? std::string("auto_low")
+                                                                                   : std::to_string(s.net_delay);
+        std::string net = host ? "host,port=" + std::to_string(port) + ",delay=" + delay + ",window=" + std::to_string(ns.window) +
+                                     (ns.ft ? ",ft=" + std::to_string(ns.ft) : std::string()) + ",rpeer=" + peer + ",carry=" + carry
+                               : "join=" + peer + ",port=" + std::to_string(port) + ",delay=" + delay;
+        net += ",timeout=60,resume=" + key;
+        if (ns.name[0]) net += std::string(",name=") + ns.name;
+        put_env("KOFXI_NET", net);
+        const char* cur = std::getenv("KOFXI_NET_SESSION");
+        reconnect_dir = cur && std::string(cur) == "saves_red" ? "saves_red2" : "saves_red";  // la actual sigue en uso
+        {
+            std::lock_guard<std::mutex> lock(net_mutex);
+            net_last = "RECONNECTING";
+            net_error.clear();
+        }
+        kofxi_net_lobby_set_status([this](const std::string& line) {
+            std::lock_guard<std::mutex> lock(net_mutex);
+            net_last = line;
+        });
+        std::fprintf(stderr, "kofxi red: conexion perdida; reconectando como %s durante 60 s (%s)\n", host ? "anfitrion" : "invitado",
+                     peer.c_str());
+        reconnecting = true;
+        reconnect_failed = false;
+        reconnect_until = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+        net_lobby = 1;
+        net_thread = std::thread([this, dir = reconnect_dir] {
+            std::string why;
+            const bool ok = kofxi_net_lobby("saves", dir, why);
+            if (!ok) std::fprintf(stderr, "kofxi red: no se pudo reconectar: %s\n", why.c_str());
+            net_lobby = ok ? 2 : 3;
+        });
+    }
+
     // Llamado en cada presentacion: estado para el menu y, si la sala termino, relanzar o avisar.
     void net_tick() {
         dream::render::NetMenuStatus st;
         KofxiNetStatus ns;
+        if (reconnecting && net_lobby == 3) {  // no volvio: queda el aviso de sesion terminada
+            net_lobby = 0;
+            if (net_thread.joinable()) net_thread.join();
+            reconnecting = false;
+            reconnect_failed = true;
+            kofxi_portmap_close();
+        }
+        if (kofxi_net_status(ns) && ns.remote_gone && ns.remote_reason == 1 && ns.started && !reconnect_tried && net_lobby == 0)
+            reconnect_start(ns);
         if (kofxi_net_status(ns)) {
             st.state = 2;
             {
@@ -2920,7 +2987,7 @@ struct Live {
             net_lobby = 0;
             if (net_thread.joinable()) net_thread.join();
             // Unirse funciono: esa IP queda primera en las recientes (los codigos de internet no: vencen).
-            if (!settings.net_host && !settings.net_address.empty() && match_code_of(settings.net_address).empty()) {
+            if (!reconnecting && !settings.net_host && !settings.net_address.empty() && match_code_of(settings.net_address).empty()) {
                 // La sala dejo el nombre del anfitrion en KOFXI_NET ("them=").
                 std::string who;
                 if (const char* env = std::getenv("KOFXI_NET")) {
@@ -2947,8 +3014,9 @@ struct Live {
                 save_settings_if_dirty();
             }
             // La sala dejo KOFXI_NET en la forma de la sesion; el proceso nuevo usa esa carpeta.
-            put_env("KOFXI_NET_SESSION", "saves_red");
-            put_env("KOFXI_SAVE_DIR", "saves_red");
+            const std::string session_dir = reconnecting ? reconnect_dir : std::string("saves_red");  // 0.9.22
+            put_env("KOFXI_NET_SESSION", session_dir);
+            put_env("KOFXI_SAVE_DIR", session_dir);
             put_env("KOFXI_RESTART_COUNT", "0");
             std::fprintf(stderr, "kofxi red: sala lista, relanzando en modo red\n");
             if (!kofxi::restart_process()) {
@@ -3005,6 +3073,7 @@ struct Live {
         // Primero el aviso de despedida, para que el rival vea "salio de la partida" al instante.
         kofxi_net_goodbye(1);
         kofxi_net_finish();
+        kofxi_portmap_close();  // 0.9.22: por si quedo abierto tras una reconexion que no resulto
         put_env("KOFXI_NET", "");
         put_env("KOFXI_NET_SESSION", "");
         put_env("KOFXI_SAVE_DIR", "saves");
@@ -3049,9 +3118,15 @@ struct Live {
     void draw_net_banner(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const KofxiNetStatus& ns) {
         std::string title, detail, hint, report;
         std::uint32_t band = dream::render::kUiOrange;
-        if (ns.remote_gone) {
+        if (ns.remote_gone && reconnecting) {  // 0.9.22
+            const auto left = std::chrono::duration_cast<std::chrono::seconds>(reconnect_until - std::chrono::steady_clock::now()).count();
+            title = "CONNECTION LOST";
+            detail = "RECONNECTING... " + std::to_string(std::max<long long>(0, left));
+            hint = "ENTER OR A: STOP WAITING AND PLAY OFFLINE";
+            band = 0xFF2DC8EEu;
+        } else if (ns.remote_gone) {
             title = net_gone_text(ns.remote_reason, ns.peer_name);
-            detail = "THE NETPLAY SESSION HAS ENDED";
+            detail = reconnect_failed ? "COULD NOT RECONNECT. THE NETPLAY SESSION HAS ENDED" : "THE NETPLAY SESSION HAS ENDED";
             hint = "ENTER OR A: PLAY OFFLINE    F1: MENU";
             report = kofxi_net_gaps_text(ns);  // 0.9.17: esperas y huecos de la conexion, si los hubo
         } else if (ns.unstable) {
@@ -3135,7 +3210,7 @@ struct Live {
         if (now >= fight_event_until || ns.event_winner < 0 || ns.remote_gone || ns.unstable || menu.is_open() || system.is_open())
             return;
         const int wn = ns.event_winner;
-        const char* nm = (ns.player == wn) ? ns.name : ns.peer_name;
+        const char* nm = (ns.player - 1 == wn) ? ns.name : ns.peer_name;  // ns.player es 1 o 2
         const std::string who = nm[0] ? nm : (wn == 0 ? "P1" : "P2");
         const std::string score = std::to_string(ns.event_score[0]) + " - " + std::to_string(ns.event_score[1]);
         std::vector<std::pair<std::string, std::uint32_t>> lines;

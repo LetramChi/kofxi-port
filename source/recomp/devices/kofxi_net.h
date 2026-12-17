@@ -83,6 +83,13 @@ void kofxi_net_set_local_delay(unsigned delay);
 // en vez de la memoria del juego. Lo usa el banco de prueba de la red, que no tiene juego.
 extern std::uint32_t (*g_kofxi_net_checksum_hook)(int frame);
 
+// 0.9.22: reconexion. Lo que hace falta para volver a encontrarse con el mismo rival tras un corte: la clave de
+// la sesion (hex), su direccion, y el marcador / set / racha que siguen. false si no hubo partida con un rival.
+bool kofxi_net_resume_info(std::string& key_hex, std::string& peer, std::string& carry, unsigned short& port);
+// Cierre de la sesion antes de reconectar: como kofxi_net_finish, pero deja el puerto del router abierto (lo
+// quitara la sesion nueva) y suelta el puerto UDP para la sala.
+void kofxi_net_finish_for_resume();
+
 // 0.9.20: chat de la partida (cifrado como el resto; los espectadores no lo reciben). Hasta 48 caracteres ASCII.
 struct KofxiChatLine {
     int side = 0;        // 0 P1, 1 P2: quien lo escribio

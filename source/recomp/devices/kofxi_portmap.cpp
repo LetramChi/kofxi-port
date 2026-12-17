@@ -377,11 +377,58 @@ bool kofxi_portmap_private_ip(const std::string& ip) {
            (h >> 16) == 0xA9FE || (h >> 24) == 127 || h == 0;
 }
 
+namespace {
+// 0.9.22: la sala abre el puerto en un proceso y la partida corre en otro (el juego se relanza). Lo necesario
+// para quitar la apertura viaja en la variable de entorno KOFXI_PORTMAP_STATE, que el proceso nuevo hereda.
+void put_state(const std::string& v) {
+#ifdef _WIN32
+    _putenv_s("KOFXI_PORTMAP_STATE", v.c_str());
+#else
+    if (v.empty()) unsetenv("KOFXI_PORTMAP_STATE");
+    else setenv("KOFXI_PORTMAP_STATE", v.c_str(), 1);
+#endif
+}
+
+void save_state() {
+    std::string v;
+    if (g_map.kind == 1) {
+        char ip[32] = {};
+        inet_ntop(AF_INET, &g_map.gw.sin_addr, ip, sizeof ip);
+        v = "1|" + std::string(ip) + ":" + std::to_string(ntohs(g_map.gw.sin_port)) + "|" + std::to_string(g_map.local_port);
+    } else if (g_map.kind == 2) {
+        v = "2|" + g_map.control_url + "|" + g_map.service + "|" + std::to_string(g_map.external_port);
+    }
+    put_state(v);
+}
+
+void load_state() {
+    const char* e = std::getenv("KOFXI_PORTMAP_STATE");
+    if (!e || !*e) return;
+    std::vector<std::string> f;
+    std::string cur;
+    for (const char* p = e;; ++p) {
+        if (*p == '|' || !*p) { f.push_back(cur); cur.clear(); if (!*p) break; }
+        else cur += *p;
+    }
+    if (f.size() == 3 && f[0] == "1" && parse_ep(f[1], g_map.gw)) {
+        g_map.kind = 1;
+        g_map.local_port = static_cast<unsigned short>(std::atoi(f[2].c_str()));
+    } else if (f.size() == 4 && f[0] == "2") {
+        g_map.kind = 2;
+        g_map.control_url = f[1];
+        g_map.service = f[2];
+        g_map.external_port = static_cast<unsigned short>(std::atoi(f[3].c_str()));
+    }
+}
+
+}  // namespace
+
 KofxiPortmap kofxi_portmap_open(unsigned short local_port, const std::string& local_ip) {
     KofxiPortmap out;
     net_init();
     kofxi_portmap_close();
     if (try_natpmp(local_port, local_ip, out) || try_upnp(local_port, local_ip, out)) {
+        save_state();
         out.detail = "puerto UDP " + std::to_string(out.external_port) + " abierto en el router por " + out.method +
                      (out.external_ip.empty() ? std::string() : " (direccion externa del router " + out.external_ip + ")");
         return out;
@@ -391,6 +438,9 @@ KofxiPortmap kofxi_portmap_open(unsigned short local_port, const std::string& lo
 }
 
 void kofxi_portmap_close() {
+    net_init();
+    if (g_map.kind == 0) load_state();
+    put_state("");
     if (g_map.kind == 1) {
         unsigned short ext = 0;
         natpmp_map(g_map.gw, g_map.local_port, 0, ext);  // duracion 0: quitar

@@ -659,11 +659,12 @@ net-harness-test:
 	# (comparan un resumen del estado cada 120 cuadros) y dejar anotado el cuadro.
 	cd build/net-harness && rm -rf logs && K=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef && \
 	  export KOFXI_NET_SIM=lat=20,jitter=10,loss=1 KOFXI_NET_NO_CHECKSUM=1 KOFXI_HARNESS_CHECKSUM=1 KOFXI_HARNESS_EXPECT_DESYNC=1 && \
-	  (KOFXI_HARNESS_CORRUPT=250 KOFXI_NET="port=7303,peer=127.0.0.1:7304,player=0,delay=2,window=8,key=$$K" timeout 60 ./harness 0 1500 d0.txt > d0.out 2>&1 &) && \
+	  (KOFXI_HARNESS_CORRUPT=250 KOFXI_NET="port=7303,peer=127.0.0.1:7304,player=0,delay=2,window=8,ft=5,carry=7.4.3.1.1.0.3.0,key=$$K" timeout 60 ./harness 0 1500 d0.txt > d0.out 2>&1 &) && \
 	  KOFXI_NET="port=7304,peer=127.0.0.1:7303,player=1,delay=2,window=8,key=$$K" timeout 60 ./harness 1 1500 d1.txt > d1.out 2>&1; \
 	  sleep 2; grep -h "desincronizacion detectada" d0.out d1.out; \
 	  grep -q "desincronizacion detectada" d0.out && grep -q "desincronizacion detectada" d1.out && \
-	  test "$$(grep -l 'DESINCRONIZACION en el cuadro' logs/red/*.log | wc -l)" = 2 && echo "desync provocado: detectado en los dos lados"
+	  test "$$(grep -l 'DESINCRONIZACION en el cuadro' logs/red/*.log | wc -l)" = 2 && echo "desync provocado: detectado en los dos lados" && \
+	  grep -q "sigue FT5 3-1, racha 3-0, sets 1-0" d0.out && echo "reconexion: marcador, set y racha siguen en la sesion nueva"
 .PHONY: net-harness-test
 
 # Sala (0.9.17): dos procesos se saludan por UDP local y acuerdan la misma clave de partida (nueva cada vez).
@@ -675,6 +676,17 @@ lobby-test: net-harness-test
 	  ./lobby join 127.0.0.1:7311 7312 > lg.out 2>&1; sleep 1; cat lh.out lg.out | grep -E "OK|ERROR"; \
 	  test "$$(sed -n 's/^host: OK key=//p' lh.out)" = "$$(sed -n 's/^guest: OK key=//p' lg.out)" && grep -q "OK key=" lh.out && echo "sala: misma clave en los dos lados" && \
 	  grep -q "^host: set FT5" lh.out && grep -q "^guest: set FT5" lg.out && echo "sala: el set del anfitrion (FT5) llega al invitado"
+	# 0.9.22: reconexion. Con la clave de la sesion cortada los dos vuelven a encontrarse y el marcador del anfitrion
+	# llega al invitado; con otra clave (otro rival) el anfitrion no lo acepta.
+	cd build/net-harness && rm -rf saves-* session-* && K=aa23456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef && \
+	  (KOFXI_LOBBY_EXTRA="resume=$$K,rpeer=127.0.0.1:7314,carry=3.1.3.1.0.0.3.0" ./lobby host 7313 > rh.out 2>&1 &) && sleep 0.5 && \
+	  KOFXI_LOBBY_EXTRA="resume=$$K" ./lobby join 127.0.0.1:7313 7314 > rg.out 2>&1; sleep 1; \
+	  test "$$(sed -n 's/^host: OK key=//p' rh.out)" = "$$(sed -n 's/^guest: OK key=//p' rg.out)" && grep -q "OK key=" rh.out && \
+	  grep -q "^guest: carry 3.1.3.1.0.0.3.0" rg.out && grep -q "^host: carry 3.1.3.1.0.0.3.0" rh.out && \
+	  echo "reconexion: misma clave y el marcador sigue en los dos lados" && rm -rf saves-* session-* && \
+	  (KOFXI_LOBBY_EXTRA="resume=$$K,rpeer=127.0.0.1:7316,timeout=6" ./lobby host 7315 > xh.out 2>&1 &) && sleep 0.5 && \
+	  (KOFXI_LOBBY_EXTRA="resume=bb$${K#aa},timeout=5" ./lobby join 127.0.0.1:7315 7316 > xg.out 2>&1; true) && sleep 2; \
+	  ! grep -q "OK key=" xg.out && ! grep -q "OK key=" xh.out && echo "reconexion: con otra clave no entra"
 .PHONY: lobby-test
 
 # Apertura del puerto en el router (0.9.21) contra un router simulado: NAT-PMP, UPnP, UPnP con el puerto ocupado
@@ -697,4 +709,9 @@ portmap-test:
 	  grep -q "natpmp map udp 7000 life 7200" r1.log && grep -q "natpmp map udp 7000 life 0" r1.log && \
 	  grep -q "upnp add UDP ext 7000 int 7000 client 192.168.1.50 lease 7200" r2.log && grep -q "upnp delete UDP ext 7000" r2.log && \
 	  grep -q "upnp delete UDP ext 7002" r3.log && grep -q "lease 0" r4.log && echo "puerto: NAT-PMP, UPnP, ocupado, permanente y sin router ok"
+	# 0.9.22: la sala abre el puerto en un proceso y la partida (otro proceso) lo quita, con KOFXI_PORTMAP_STATE.
+	cd build/portmap && rm -f r5.log && (python3 ../../recomp/tests/fake_router.py 5491 5492 5493 r5.log natpmp=off & echo $$! > r5.pid) && sleep 0.6 && \
+	  st="$$(KOFXI_NATPMP_GW=127.0.0.1:5491 KOFXI_UPNP_SSDP=127.0.0.1:5492 ./test 7000 keep | sed -n 's/^state=//p')"; \
+	  ! grep -q "upnp delete" r5.log && KOFXI_PORTMAP_STATE="$$st" ./test close; kill $$(cat r5.pid); \
+	  test -n "$$st" && grep -q "upnp delete UDP ext 7000" r5.log && echo "puerto: otro proceso quita la apertura"
 .PHONY: portmap-test
