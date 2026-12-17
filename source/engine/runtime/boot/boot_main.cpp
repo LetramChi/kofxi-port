@@ -163,6 +163,8 @@ void kofxi_attach_input(dream::System& sys, dream::maple::Bus& maple,
 #ifdef DREAM_WITH_AUDIO
 #include "dream/audio/sink.h"
 #endif
+#include "kofxi_crash.h"  // 0.9.19 / 0.9.24: tambien sin ventana (print_guest_backtrace, salida)
+#include "kofxi_names.h"
 #ifdef DREAM_WITH_RENDERER
 #include <thread>
 #include <SDL3/SDL.h>
@@ -172,8 +174,6 @@ void kofxi_attach_input(dream::System& sys, dream::maple::Bus& maple,
 #include "dream/render/framebuffer.h"
 #include "dream/render/input_menu.h"
 #include "dream/render/socd.h"
-#include "kofxi_crash.h"
-#include "kofxi_names.h"
 #include "dream/render/overlay.h"
 #include "dream/render/screen_layout.h"
 #include "dream/render/vk/offscreen.h"
@@ -7149,6 +7149,7 @@ int main(int argc, char** argv) {
     // segundos), la limpieza de OpenSSL al salir corre al mismo tiempo que curl y podia caerse (SIGSEGV en
     // libcrypto, con un crash.txt falso). En ese caso se sale sin la limpieza de salida: la ventana, la GPU y el
     // sonido ya se liberaron (keep.reset).
+#ifdef DREAM_WITH_RENDERER
     if (g_update_started && !g_update_done) {
         std::fprintf(stderr, "salida: la consulta de version seguia en curso; salida directa\n");
         std::fflush(stdout);
@@ -7156,5 +7157,6 @@ int main(int argc, char** argv) {
         kofxi::log_finish();
         std::_Exit(rc);
     }
+#endif
     return rc;
 }
