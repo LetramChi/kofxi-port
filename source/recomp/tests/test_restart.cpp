@@ -1,6 +1,11 @@
 #include <doctest.h>
 
 #include <cstdlib>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 #include "kofxi_restart.h"
 
@@ -45,8 +50,23 @@ TEST_CASE("restart runs the before-hook and refuses after too many consecutive r
 #else
     setenv("KOFXI_RESTART_COUNT", "0", 1);
 #endif
+#ifndef _WIN32
+    // 0.9.18: al relanzar se cierran los sockets (el puerto de la partida) pero no los pipes: el del
+    // AppImage mantiene montado el juego.
+    int pipe_fds[2];
+    REQUIRE(::pipe(pipe_fds) == 0);
+    const int sock = ::socket(AF_INET, SOCK_DGRAM, 0);
+    REQUIRE(sock >= 0);
+#endif
     CHECK_FALSE(kofxi::restart_process());  // ejecutable inexistente: exec falla y vuelve false
     CHECK(hooked == 1);
+#ifndef _WIN32
+    CHECK((::fcntl(sock, F_GETFD) & FD_CLOEXEC) != 0);
+    CHECK((::fcntl(pipe_fds[1], F_GETFD) & FD_CLOEXEC) == 0);
+    ::close(pipe_fds[0]);
+    ::close(pipe_fds[1]);
+    ::close(sock);
+#endif
     kofxi::set_before_restart(nullptr);
     kofxi::remember_command_line(0, nullptr);
 }

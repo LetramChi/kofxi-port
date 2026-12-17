@@ -16,6 +16,7 @@
 #include <process.h>
 #else
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 #ifndef _WIN32
@@ -166,9 +167,14 @@ bool restart_process() {
     for (auto& arg : g_command) argv.push_back(arg.data());
     argv.push_back(nullptr);
     // exec conserva los descriptores abiertos: el puerto UDP de la sesion quedaria ocupado en el
-    // proceso nuevo y no se podria volver a jugar en red. Se cierran todos al ejecutar.
-    for (int fd = 3, last = static_cast<int>(::sysconf(_SC_OPEN_MAX)); fd < last && fd < 4096; ++fd)
-        ::fcntl(fd, F_SETFD, FD_CLOEXEC);
+    // proceso nuevo y no se podria volver a jugar en red. Se cierran los sockets al ejecutar, y solo
+    // ellos (0.9.18): el AppImage monta el juego con un proceso aparte que lo sirve mientras siga
+    // abierto un pipe heredado de este; si se cerraba tambien, el montaje desaparecia tras el relanzamiento
+    // y la primera pagina de codigo que faltaba en memoria daba SIGBUS (Steam Deck, al empezar en red).
+    for (int fd = 3, last = static_cast<int>(::sysconf(_SC_OPEN_MAX)); fd < last && fd < 4096; ++fd) {
+        struct stat st {};
+        if (::fstat(fd, &st) == 0 && S_ISSOCK(st.st_mode)) ::fcntl(fd, F_SETFD, FD_CLOEXEC);
+    }
     execvp(g_command.front().c_str(), argv.data());
 #endif
     std::perror("kofxi restart");
