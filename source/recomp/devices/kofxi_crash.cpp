@@ -35,6 +35,7 @@ std::size_t g_count = 0;       // cambios anotados en total (el anillo guarda lo
 std::uint32_t g_frame = 0;     // cuadros anotados desde el arranque del proceso
 std::uint16_t g_in[2] = {0, 0};
 std::uint32_t g_scene = 0;
+CrashFramesWriter g_frames_writer = nullptr;
 
 // Texto sin reservar memoria: numeros a mano en un buffer de la pila.
 struct Out {
@@ -104,11 +105,11 @@ void on_crash(int sig, siginfo_t* info, void*) {
     const int fd = g_crash_path[0] ? ::open(g_crash_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644) : -1;
     if (fd >= 0) {
         int f = fd;
-        crash_write_report(fd_sink, &f, what);
-        const char* head = "\nstack (newest first):\n";
-        fd_sink(head, std::strlen(head), &f);
         void* frames[64];
         const int n = ::backtrace(frames, 64);
+        crash_write_report(fd_sink, &f, what, frames, n);
+        const char* raw = "\nnative stack (newest first):\n";
+        fd_sink(raw, std::strlen(raw), &f);
         ::backtrace_symbols_fd(frames, n, fd);
         ::close(fd);
     }
@@ -150,7 +151,7 @@ void crash_note_frame(std::uint32_t scene_sig) {
     ++g_frame;
 }
 
-void crash_write_report(CrashSink sink, void* ctx, const char* what) {
+void crash_write_report(CrashSink sink, void* ctx, const char* what, void* const* frames, int count) {
     Out o{sink, ctx};
     o.str("KOF XI crash report\nversion: ");
     o.str(KOFXI_COMPAT_ID);
@@ -167,8 +168,10 @@ void crash_write_report(CrashSink sink, void* ctx, const char* what) {
     o.dec(g_frame);
     o.str("  scene: 0x");
     o.hex(g_scene, 8);
+    o.str("\n");
+    if (frames && count > 0) crash_write_guest_frames(sink, ctx, frames, count);
     const std::size_t kept = g_count < kRing ? g_count : kRing;
-    o.str("\n\ninputs: the last ");
+    o.str("\ninputs: the last ");
     o.dec(kept);
     o.str(" changes of ");
     o.dec(g_count);
@@ -184,6 +187,16 @@ void crash_write_report(CrashSink sink, void* ctx, const char* what) {
         o.hex(e.scene, 8);
         o.str("\n");
     }
+}
+
+void crash_set_frames_writer(CrashFramesWriter writer) { g_frames_writer = writer; }
+
+void crash_write_guest_frames(CrashSink sink, void* ctx, void* const* frames, int count) {
+    if (!g_frames_writer) return;
+    Out o{sink, ctx};
+    o.str("\ngame functions on the stack (newest first; names from the Atomiswave SDK):\n");
+    if (g_frames_writer(sink, ctx, frames, count, 16) == 0)
+        o.str("  (none: the fault is in the runtime, the renderer or a system library)\n");
 }
 
 #ifdef _WIN32

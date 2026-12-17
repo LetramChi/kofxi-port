@@ -173,6 +173,7 @@ void kofxi_attach_input(dream::System& sys, dream::maple::Bus& maple,
 #include "dream/render/input_menu.h"
 #include "dream/render/socd.h"
 #include "kofxi_crash.h"
+#include "kofxi_names.h"
 #include "dream/render/overlay.h"
 #include "dream/render/screen_layout.h"
 #include "dream/render/vk/offscreen.h"
@@ -305,6 +306,28 @@ LONG WINAPI kofxi_crash_filter(EXCEPTION_POINTERS* info) {
         std::fprintf(stderr, "crash: cannot write minidump %s (err %lu)\n", path,
                      static_cast<unsigned long>(::GetLastError()));
     }
+    // 0.9.24: la pila se recorre una vez y sirve para crash.txt (funciones del juego con su nombre del SDK) y para
+    // la lista de abajo en startup.log.
+    const HANDLE proc = ::GetCurrentProcess();
+    const HANDLE thread = ::GetCurrentThread();
+    ::SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+    ::SymInitialize(proc, nullptr, TRUE);
+    void* pcs[48] = {};
+    int npcs = 0;
+    {
+        CONTEXT wctx = *info->ContextRecord;
+        STACKFRAME64 wf{};
+        wf.AddrPC.Offset = wctx.Rip;
+        wf.AddrPC.Mode = AddrModeFlat;
+        wf.AddrFrame.Offset = wctx.Rbp;
+        wf.AddrFrame.Mode = AddrModeFlat;
+        wf.AddrStack.Offset = wctx.Rsp;
+        wf.AddrStack.Mode = AddrModeFlat;
+        while (npcs < 48 && ::StackWalk64(IMAGE_FILE_MACHINE_AMD64, proc, thread, &wf, &wctx, nullptr,
+                                          ::SymFunctionTableAccess64, ::SymGetModuleBase64, nullptr) &&
+               wf.AddrPC.Offset)
+            pcs[npcs++] = reinterpret_cast<void*>(static_cast<std::uintptr_t>(wf.AddrPC.Offset));
+    }
     {   // 0.9.19: logs\\crash.txt, con lo mismo que en Linux y macOS (version, escena e inputs de la sesion).
         char mod[MAX_PATH] = {};
         char what[256];
@@ -320,34 +343,23 @@ LONG WINAPI kofxi_crash_filter(EXCEPTION_POINTERS* info) {
                     DWORD done = 0;
                     ::WriteFile(*static_cast<HANDLE*>(c), text, static_cast<DWORD>(size), &done, nullptr);
                 },
-                &t, what);
-            const char tail[] = "\nThe stack is in logs\\startup.log and logs\\crash.dmp.\n";
+                &t, what, pcs, npcs);
+            const char tail[] = "\nThe native stack is in logs\\startup.log and logs\\crash.dmp.\n";
             DWORD done = 0;
             ::WriteFile(t, tail, sizeof tail - 1, &done, nullptr);
             ::CloseHandle(t);
             std::fprintf(stderr, "crash: details in logs\\crash.txt\n");
         }
     }
-    CONTEXT ctx = *info->ContextRecord;
-    STACKFRAME64 frame{};
-    frame.AddrPC.Offset = ctx.Rip;
-    frame.AddrPC.Mode = AddrModeFlat;
-    frame.AddrFrame.Offset = ctx.Rbp;
-    frame.AddrFrame.Mode = AddrModeFlat;
-    frame.AddrStack.Offset = ctx.Rsp;
-    frame.AddrStack.Mode = AddrModeFlat;
-    const HANDLE proc = ::GetCurrentProcess();
-    const HANDLE thread = ::GetCurrentThread();
-    ::SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
-    ::SymInitialize(proc, nullptr, TRUE);
-    std::fprintf(stderr, "crash: stack (rva [, symbol]):\n");
-    for (unsigned i = 0; i < 48; ++i) {
-        if (!::StackWalk64(IMAGE_FILE_MACHINE_AMD64, proc, thread, &frame, &ctx, nullptr,
-                           ::SymFunctionTableAccess64, ::SymGetModuleBase64, nullptr))
-            break;
-        const DWORD64 pc = frame.AddrPC.Offset;
-        if (!pc)
-            break;
+    std::fprintf(stderr, "crash: stack (rva [, symbol] [, game function]):\n");
+    for (int i = 0; i < npcs; ++i) {
+        const DWORD64 pc = static_cast<DWORD64>(reinterpret_cast<std::uintptr_t>(pcs[i]));
+        char gname[192] = {};
+        if (const std::uint32_t g = kofxi::guest_from_host(pcs[i])) {
+            gname[0] = ' ';
+            gname[1] = ' ';
+            kofxi::format_guest_name(g, gname + 2, sizeof gname - 2);
+        }
         struct {
             SYMBOL_INFO info;
             char buf[512];
@@ -361,10 +373,10 @@ LONG WINAPI kofxi_crash_filter(EXCEPTION_POINTERS* info) {
         kofxi_module_name(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(pc)), mod,
                           sizeof mod);
         if (::SymFromAddr(proc, pc, &disp, &sym.info))
-            std::fprintf(stderr, "  %s rva=0x%llx %s+0x%llx\n", mod, rva, sym.info.Name,
-                         static_cast<unsigned long long>(disp));
+            std::fprintf(stderr, "  %s rva=0x%llx %s+0x%llx%s\n", mod, rva, sym.info.Name,
+                         static_cast<unsigned long long>(disp), gname);
         else if ((_stricmp(mod, "KOFXI.exe") == 0 || _stricmp(mod, "kofxi_boot.exe") == 0))
-            std::fprintf(stderr, "  %s rva=0x%llx\n", mod, rva);
+            std::fprintf(stderr, "  %s rva=0x%llx%s\n", mod, rva, gname);
         else {
             const auto mbase = reinterpret_cast<std::uintptr_t>(::GetModuleHandleA(mod));
             const auto off = static_cast<std::uintptr_t>(pc) - mbase;
@@ -404,8 +416,15 @@ void kofxi_print_thread_stack(HANDLE thread, CONTEXT ctx) {
         char mod[MAX_PATH] = {};
         const void* at = reinterpret_cast<const void*>(static_cast<std::uintptr_t>(pc));
         kofxi_module_name(at, mod, sizeof mod);
+        char gname[192] = {};  // 0.9.24: la funcion del juego, con su nombre del SDK si lo tiene
+        if (const std::uint32_t g = kofxi::guest_from_host(at)) {
+            gname[0] = ' ';
+            gname[1] = ' ';
+            kofxi::format_guest_name(g, gname + 2, sizeof gname - 2);
+        }
         if ((_stricmp(mod, "KOFXI.exe") == 0 || _stricmp(mod, "kofxi_boot.exe") == 0))
-            std::fprintf(stderr, "  %s rva=0x%llx\n", mod, static_cast<unsigned long long>(kofxi_module_rva(at)));
+            std::fprintf(stderr, "  %s rva=0x%llx%s\n", mod, static_cast<unsigned long long>(kofxi_module_rva(at)),
+                         gname);
         else {
             const auto mbase = reinterpret_cast<std::uintptr_t>(::GetModuleHandleA(mod));
             std::fprintf(stderr, "  %s +0x%llx\n", mod,
@@ -513,6 +532,7 @@ std::mutex g_update_mutex;
 std::string g_update_newer;
 KofxiUpdateInfo g_update_info;  // 9.9.1: adjuntos del release para actualizar desde el menu
 std::atomic<bool> g_update_done{false};
+std::atomic<bool> g_update_started{false};  // 0.9.24: el hilo de la consulta llego a arrancar
 // Instalacion en curso (9.9.1): estado para el menu, protegido por g_update_mutex.
 struct UpdateRun {
     bool busy = false, done = false, failed = false;
@@ -555,6 +575,7 @@ void start_update_check() {
         g_update_done = true;
         return;
     }
+    g_update_started = true;
     std::thread([] {
         KofxiHttpResult r;
         std::string newer;
@@ -997,29 +1018,15 @@ void print_guest_backtrace() {
 #if defined(__APPLE__) || defined(__linux__)
     void* frames[64];
     const int n = ::backtrace(frames, 64);
-    char** names = ::backtrace_symbols(frames, n);
-    if (!names)
-        return;
+    // 0.9.24: con la tabla de funciones del runtime (kofxi_names), en vez de buscar "fn_8c" en los nombres que
+    // da backtrace_symbols: tambien sirve con el ejecutable sin simbolos y suma el nombre del SDK.
     std::fprintf(stderr, "  guest call chain (innermost first):\n");
-    unsigned shown = 0;
-    for (int i = 0; i < n && shown < 12; ++i) {
-        // Keep the emitted guest functions and drop the runtime's own frames, which are the same
-        // half-dozen every time and say nothing about the title.
-        const char* fn = std::strstr(names[i], "fn_0c");
-        if (!fn)
-            fn = std::strstr(names[i], "fn_8c");
-        if (!fn)
-            continue;
-        char addr[16] = {};
-        std::snprintf(addr, sizeof addr, "%.11s", fn);
-        std::fprintf(stderr, "    %s\n", addr);
-        ++shown;
-    }
+    const unsigned shown = kofxi::write_guest_frames(
+        [](const char* t, std::size_t len, void*) { std::fwrite(t, 1, len, stderr); }, nullptr, frames, n, 12);
     if (shown == 0)
         std::fprintf(stderr,
                      "    (no emitted frames on the stack; the fault is in the runtime "
                      "or in interpreted code)\n");
-    std::free(names);
 #else
     std::fprintf(stderr, "  guest call chain: not available on this platform\n");
 #endif
@@ -5184,6 +5191,38 @@ struct SessionKeep {
 void kofxi_state_new_session();  // kofxi_state.cpp
 
 static int run_session(int argc, char** argv, SessionKeep& keep) {
+    {   // 0.9.24: funciones del juego con nombre (SDK de Atomiswave) para crash.txt y los logs. Una vez por proceso.
+        static bool names_ready = false;
+        if (!names_ready) {
+            names_ready = true;
+            const auto t0 = std::chrono::steady_clock::now();
+            const void* const fences[] = {reinterpret_cast<const void*>(&run_session),
+                                          reinterpret_cast<const void*>(&print_guest_backtrace),
+                                          reinterpret_cast<const void*>(&kofxi_state_new_session)};
+            kofxi::guest_frames_init(fences, sizeof fences / sizeof fences[0]);
+            const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now() - t0).count();
+            std::fprintf(stderr, "names: %zu game functions mapped, %s (%lld ms)\n", kofxi::guest_frames_count(),
+                         kofxi::sdk_names_info(), static_cast<long long>(ms));
+            // Prueba del informe de cierre (CI y a mano): KOFXI_CRASH_TEST=8c0fc8a0[,N] cae a proposito en la llamada
+            // numero N (1 si no se dice) del juego a esa direccion, con funciones del juego en la pila.
+            if (const char* at = std::getenv("KOFXI_CRASH_TEST"); at && *at) {
+                char* rest = nullptr;
+                const auto target = static_cast<std::uint32_t>(std::strtoul(at, &rest, 16)) & 0x1FFFFFFFu;
+                unsigned long nth = (rest && *rest == ',') ? std::strtoul(rest + 1, nullptr, 10) : 1;
+                auto previous = std::move(dream::sh4::guest_call_hook);
+                dream::sh4::guest_call_hook = [target, nth, previous](dream::sh4::Ctx& c, dream::Memory& m,
+                                                                      std::uint32_t to) mutable {
+                    if (previous) previous(c, m, to);
+                    if ((to & 0x1FFFFFFFu) == target && --nth == 0) {
+                        std::fprintf(stderr, "KOFXI_CRASH_TEST: falla a proposito en la llamada a 0x%08x\n", to);
+                        std::fflush(stderr);
+                        *static_cast<volatile int*>(nullptr) = 0;
+                    }
+                };
+            }
+        }
+    }
 #ifdef _WIN32
     // Turn on the native crash reporter only when asked, so ordinary runs keep the exact default
     // behaviour (no handler installed, nothing printed). See kofxi_crash_filter.
@@ -6951,13 +6990,13 @@ int main(int argc, char** argv) {
     launch_argv.push_back(nullptr);
     argv = launch_argv.data();
 #endif
-    SessionKeep keep;
+    auto keep = std::make_unique<SessionKeep>();  // 0.9.24: se libera a mano al final (ver abajo)
     int rc = 0;
     // Cada vuelta es una maquina nueva (RAM, CPU, dispositivos y audio desde cero); la ventana se conserva.
     for (;;) {
         kofxi_state_new_session();  // nada del anillo de estados ni del historial apunta a la maquina anterior
         kofxi_live_input_reset();
-        rc = run_session(argc, argv, keep);
+        rc = run_session(argc, argv, *keep);
         if (g_verify_exit >= 0) return g_verify_exit;
         if (!kofxi::take_restart_request()) break;
         std::fflush(stdout);
@@ -6968,5 +7007,17 @@ int main(int argc, char** argv) {
     // colgado en vkDeviceWaitIdle y no se podia volver a abrir el juego hasta reiniciar el PC), el proceso se
     // cierra a la fuerza y el sistema libera lo que tenia en la GPU.
     kofxi_arm_exit_watchdog(rc);
+    keep.reset();
+    // 0.9.24: si se cierra el juego mientras la consulta de version a GitHub sigue en su hilo (los primeros
+    // segundos), la limpieza de OpenSSL al salir corre al mismo tiempo que curl y podia caerse (SIGSEGV en
+    // libcrypto, con un crash.txt falso). En ese caso se sale sin la limpieza de salida: la ventana, la GPU y el
+    // sonido ya se liberaron (keep.reset).
+    if (g_update_started && !g_update_done) {
+        std::fprintf(stderr, "salida: la consulta de version seguia en curso; salida directa\n");
+        std::fflush(stdout);
+        std::fflush(stderr);
+        kofxi::log_finish();
+        std::_Exit(rc);
+    }
     return rc;
 }

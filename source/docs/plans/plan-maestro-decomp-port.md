@@ -90,6 +90,8 @@ The [Windows display controls and Vulkan texture-page regression](../research/ru
 
 The Windows distribution baseline is **1.0**. The [release and clean-profile check](../research/runtime/kofxi-windows-release-1.0-2026-11-20.md) records its relationship to the 8.3 prototype and the player and source packages.
 
+Atomiswave SDK names (2026-12-17, 0.9.24). The [SDK names report](../research/runtime/kofxi-aw-sdk-names-2026-12-17.md) records how aw-sdk symbols are imported as a display-only table (outside `KOFXI_SIM_ID`) for crash reports and logs. It is phase 1 of the SDK plan; it does not change any package state.
+
 ## 4. State of the project (2026-11-13, quoted; Sessions row corrected 2026-11-15)
 
 This is a snapshot for orientation, not live state; package files hold the current state.

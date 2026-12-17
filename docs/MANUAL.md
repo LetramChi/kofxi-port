@@ -403,7 +403,7 @@ When a newer version is published, the menu (**F1**) shows **UPDATE GAME** in th
 
 ## Troubleshooting
 
-**If the game closes by itself.** It writes `logs/crash.txt` (since 0.9.19, on Windows, macOS and Linux) and a note in `logs/startup.log`; on Windows also `logs/crash.dmp`. `crash.txt` has the version, what failed, the scene and the last inputs of both players (on macOS and Linux also the stack). Send those files along with what you were doing.
+**If the game closes by itself.** It writes `logs/crash.txt` (since 0.9.19, on Windows, macOS and Linux) and a note in `logs/startup.log`; on Windows also `logs/crash.dmp`. `crash.txt` has the version, what failed, the scene, the game functions that were running (since 0.9.24, with their names from the Atomiswave SDK when known) and the last inputs of both players (on macOS and Linux also the native stack). Send those files along with what you were doing.
 
 **Copy Report.** **F1 → System → Copy Report** copies a short report to the clipboard: the version, the system, the graphics card, the settings that change how the game behaves (input lag, run-ahead, present, opposite directions), the last crash and the end of `logs/startup.log`. Your user folder is replaced by `~`, so your user name is not included. Paste it in a GitHub issue or a message.
 

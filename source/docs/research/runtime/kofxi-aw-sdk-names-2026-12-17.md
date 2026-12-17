@@ -1,0 +1,51 @@
+# Nombres del SDK de Atomiswave en el port (0.9.24, fase 1)
+
+Fecha: 2026-12-17. Alcance: solo para mostrar (crash.txt, startup.log). No cambia la simulacion: `KOFXI_SIM_ID` sigue en `33e1d20a`.
+
+## Receta
+
+1. Bajar el estado actual de aw-sdk (`games/kofxi/` y `src/lib/sx/`).
+2. Con una build hecha (para nombrar los modulos `sx_` por orden necesita `gen/kofxi.cpp`):
+
+       python3 -I scripts/import_sdk_symbols.py <aw-sdk> --gen <build>/games/kofxi/gen
+
+   Escribe `recomp/devices/kofxi_sdk_names.inc`. Correr de nuevo cada vez que avance el SDK.
+3. `make names-test` (tambien en CI, Linux y macOS).
+
+## Que entra
+
+- `modules.tsv`: los modulos `exact` y `near` (Sega, CRI, Hitachi). Los `partial` no: darian nombres falsos.
+- `symbols.tsv`: los nombres de esos modulos (sin el `_` de SHC). En una direccion con dos nombres gana el primero.
+- `src/lib/sx/*.c`: el modulo (direccion y tamano de la cabecera) y las direcciones sueltas que nombra la cabecera.
+  Con `--gen`, las funciones del `.c` se asignan por orden a las entradas que el traductor encontro dentro del
+  modulo, solo si son la misma cantidad. Hoy: `sx_Coin` 12/12, `sx_LongBook` 11/11, `sx_Sram` 13/13; `sx_Input`
+  queda solo como modulo (9 entradas, 12 funciones en el `.c`). `sx_BackupSrv` no trae su direccion en KOF XI.
+- Dos zonas sin modulo: 0x8C0F0000-0x8C0F3E4C (codigo de SNK comun con NGBC) y 0x8C0F3E4C-0x8C105550 (biblioteca de
+  la placa). Dentro de ellas solo se usan nombres exactos.
+
+Resultado de esta corrida: 663 modulos y zonas, 2532 nombres.
+
+## Pila nativa a funcion del juego
+
+`kofxi::guest_frames_init` recorre 0x8C00F000-0x8C133000 con `find_function` al arrancar (unos 10 ms, 5702
+funciones) y ordena los punteros nativos. Una vuelta de la pila se atribuye a la funcion traducida anterior mas
+cercana. Limites:
+
+- Arriba de la ultima funcion traducida se acepta hasta 16 KB o hasta la primera funcion conocida del runtime o de
+  boot_main que quede por encima. En la build de Linux, sin ese limite, las vueltas del runtime salian como
+  `fn_8c1327e8`.
+- Un ayudante no inline dentro de un archivo `gen/` (por ejemplo `Memory::read8_fast`) se atribuye a la funcion
+  anterior. Solo afecta a la vuelta mas reciente.
+- Se probo en Linux (AppImage de clang) con `KOFXI_CRASH_TEST`. Windows compila (llvm-mingw) pero no se pudo correr
+  aqui; macOS lo prueba CI con `names-test`.
+
+## Prueba manual
+
+`KOFXI_CRASH_TEST=8c0fc8a0[,N]` cae a proposito en la llamada numero N a esa direccion. En este entorno, sin las
+mask ROM completas, el juego se detiene a los 0,008 s, asi que solo se vio una vuelta (`fn_8c010000`).
+
+## Arreglo aparte
+
+Cerrar el juego mientras la consulta de version a GitHub seguia en su hilo podia caer en libcrypto al salir (la
+limpieza de OpenSSL al mismo tiempo que curl) y dejar un crash.txt falso. Ahora, en ese caso, se sale sin la limpieza
+de salida.

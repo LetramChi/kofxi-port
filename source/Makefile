@@ -565,6 +565,15 @@ crash-test:
 	  echo "cierre: log y crash.txt ok" && cat b/logs/crash.txt | head -12
 .PHONY: crash-test
 
+# Nombres del SDK de Atomiswave (0.9.24): tabla de kofxi_sdk_names.inc y pila del juego en crash.txt.
+names-test:
+	rm -rf build/names-test && mkdir -p build/names-test/compat
+	python3 recomp/cmake_compat_id.py . build/names-test/compat/kofxi_compat_id.h 0.0.0
+	c++ -std=c++20 -O1 -g -Irecomp/devices -Iengine/runtime/include -Ibuild/names-test/compat recomp/tests/names_test.cpp \
+	  recomp/devices/kofxi_names.cpp recomp/devices/kofxi_crash.cpp -lpthread -o build/names-test/test
+	cd build/names-test && ./test
+.PHONY: names-test
+
 # Registro de cuadros (investigacion del medidor de cuadros): clasificacion y resumen con RAM sintetica.
 framedata-test:
 	mkdir -p build/framedata

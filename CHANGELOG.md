@@ -4,6 +4,12 @@ What changed in each version of the KOF XI Atomiswave PC port. Downloads are on 
 
 Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. Version 0.9.13 follows 9.12.1.
 
+## 0.9.24 — 2026-12-17
+
+- **Crash report with game function names.** `logs/crash.txt` now lists the game functions that were running when it closed, on Windows, macOS and Linux, with their names from the Atomiswave SDK where the SDK knows them (Sega, CRI and board library routines). On Windows the same names are in `logs/startup.log` next to each stack line, also when the game stops responding.
+- **Fixed: closing the game in its first seconds could leave a false crash report** on Linux while the update check was still running.
+- Netplay only connects with another 0.9.24. The fight simulation is the same as 0.9.14–0.9.23, so replays from those versions play with no warning.
+
 ## 0.9.23 — 2026-12-17
 
 - **Run-Ahead AUTO.** **System → Run-Ahead** has a new **AUTO** value: it turns run-ahead on by itself only when this PC shows room for it, and off again when it does not. A cut in the sound now switches run-ahead off for two minutes in every mode.
