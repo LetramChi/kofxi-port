@@ -55,3 +55,27 @@ mask ROM completas, el juego se detiene a los 0,008 s, asi que solo se vio una v
 Cerrar el juego mientras la consulta de version a GitHub seguia en su hilo podia caer en libcrypto al salir (la
 limpieza de OpenSSL al mismo tiempo que curl) y dejar un crash.txt falso. Ahora, en ese caso, se sale sin la limpieza
 de salida.
+
+## Fase 3: cuando el juego lee los controles (sx_Input)
+
+Hallazgos (estaticos, con el codigo de sx_Input del SDK, el desensamblado del programa y el codigo traducido):
+
+- **El filtro de muestras no se usa.** sx_Input tiene `sxInputSample` (se queda solo con los botones apretados en
+  todas las lecturas Maple de un cuadro), `sxInputUpdatePer` y `sxInputGetPer`. En KOF XI nada los llama: ni una
+  llamada directa en el codigo traducido ni su direccion como dato en el programa. Un toque corto no se pierde por
+  ese filtro y no agrega cuadros.
+- **Una lectura por cuadro.** El juego llama a `sxInputExec` (0x8C0F5C8C) desde su bucle principal (la funcion
+  0x8C05AA44, dos llamadas) y desde el menu de servicio (`sxSmMain`). `sxInputExec` llama a
+  `pdExecPeripheralServer` de Shinobi (0x8C021434) y copia lo leido a `sxInputPlayer` (0x8C38C240, 24 bytes por
+  jugador: on, off, press, release y dos ejes) y `sxInputSystem` (0x8C38C340: test y servicio, los 4 bits altos
+  del primer mando).
+- **Test y servicio** salen de los bits 12 a 15 del mando 1, que el port ya manda como Service (bit 12) y Test
+  (bit 13). En red estan apagados.
+- **Donde entra el control del PC.** El port fija el mando en el vblank-out (despues de esperar el ritmo) y el bus
+  Maple responde al DMA del vblank con ese valor. No hay un muestreo extra dentro del cuadro.
+
+Lo que falta medir en una partida real (aqui el juego no arranca sin las mask ROM): cuantos cuadros pasan desde que
+el port fija un golpe hasta que la placa lo registra y hasta que el personaje empieza el golpe. Para eso:
+`KOFXI_INPUT_AUDIT=1` (sin red y con RUN-AHEAD en OFF) deja `logs/input_audit.txt` al salir, con cada golpe dado
+desde neutro y un resumen (mediana, minimo y maximo). Con ese numero se decide el tope de RUN-AHEAD: hoy es 1
+cuadro; si el juego tarda 2 o mas cuadros en reaccionar, un tope de 2 seguiria sin ser mas rapido que la placa.
