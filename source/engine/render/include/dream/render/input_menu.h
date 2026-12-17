@@ -180,6 +180,7 @@ struct SystemSettings {
     std::string net_address;         // IP del anfitrion, para unirse
     unsigned net_delay = kNetDelayAuto;  // retraso de entrada: 0..6, o automatico segun el ping (anfitrion)
     unsigned net_set = 0;            // 0.9.20: set que propone el anfitrion: 0 casual, 3, 5 o 10 (first to)
+    bool net_upnp = true;            // 0.9.21: pedir al router que abra el puerto (NAT-PMP / UPnP) al jugar por internet
     bool net_chat = true;            // 0.9.20: mostrar el chat de la partida
     unsigned net_window = 6;         // rollback maximo en cuadros, 4..8 (lo decide el anfitrion)
     std::vector<std::string> net_recent;  // ultimas IPs a las que se unio (hasta 5, la mas nueva primero)
@@ -510,7 +511,8 @@ private:
         kNetSetRow,         // 0.9.20: NETPLAY > SET (CASUAL / FT3 / FT5 / FT10), anfitrion
         kNetChatRow,        // 0.9.20: NETPLAY > SAY (en partida)
         kNetQuickRow,       // 0.9.20: NETPLAY > QUICK MESSAGE (en partida)
-        kOvlChatRow         // 0.9.20: NETPLAY INFO > CHAT
+        kOvlChatRow,        // 0.9.20: NETPLAY INFO > CHAT
+        kNetUpnpRow         // 0.9.21: NETPLAY > ROUTER PORT (AUTO / OFF)
     };
     std::vector<ReplayRow> replays_;
     int replay_page_ = 0;

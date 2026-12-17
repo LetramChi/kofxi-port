@@ -18,6 +18,7 @@
 // La pantalla de conexion previa (kofxi_net_lobby.cpp) escribe esta variable antes del arranque.
 // Red simulada (solo para pruebas), KOFXI_NET_SIM: lat=50,jitter=10,loss=2  (ms, ms, %)
 #include "kofxi_net.h"
+#include "kofxi_portmap.h"
 #include "kofxi_crypt.h"
 #include "kofxi_replay.h"
 #include "kofxi_net_lobby.h"
@@ -835,9 +836,13 @@ void apply_inputs(const unsigned char* in, unsigned len) {
 // principal (las paginas de 4 KB cuyo numero cae en el dieciseisavo que toca), asi cuesta poco y en
 // 32 segundos se recorre todo. El resto de los cuadros devuelve 0 (los dos lados igual).
 std::uint32_t ram_set_hash(dream::System& sys, int frame, unsigned k);
+}  // namespace
+std::uint32_t (*g_kofxi_net_checksum_hook)(int frame) = nullptr;
+namespace {
 
 std::uint32_t state_checksum(dream::System& sys, int frame) {
     if (frame < 0 || frame % 120 != 0) return 0;
+    if (g_kofxi_net_checksum_hook) return g_kofxi_net_checksum_hook(frame);
     static const bool off = std::getenv("KOFXI_NET_NO_CHECKSUM") != nullptr;  // banco de prueba sin juego
     if (off) return 0;
     ++N.checksums;
@@ -1650,6 +1655,7 @@ void kofxi_net_finish() {
     kofxi_spect_host_shutdown();
     kofxi_net_watch_beacon_stop();
     kofxi_net_linger(1500);
+    kofxi_portmap_close();  // 0.9.21: el puerto que se pidio al router para esta partida
     kofxi_net_report();
     // Repeticiones (fase 11): la pelea que quedo a medias se guarda hasta el ultimo cuadro confirmado.
     if (!N.solo) {

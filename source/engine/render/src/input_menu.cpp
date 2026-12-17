@@ -259,6 +259,7 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
             rows.push_back(kNetAddressRow);
             if (!settings_.net_recent.empty()) rows.push_back(kNetRecentRow);
         }
+        if (!settings_.net_watch || settings_.net_host) rows.push_back(kNetUpnpRow);
         rows.push_back(kNetStartRow);
         rows.push_back(kGapRow);
         rows.push_back(kNetOverlayRow);
@@ -590,6 +591,7 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
         case kNetSetRow:
             val("SET", settings_.net_set == 3 ? "FT3" : settings_.net_set == 5 ? "FT5" : settings_.net_set == 10 ? "FT10" : "CASUAL");
             break;
+        case kNetUpnpRow: val("ROUTER PORT", settings_.net_upnp ? "AUTO" : "OFF"); break;
         case kNetChatRow: act("SAY", chat_text_.empty() ? "TYPE A MESSAGE" : chat_text_ + "_"); break;
         case kNetQuickRow: val("QUICK MESSAGE", kQuickChat[quick_ % kQuickChatCount]); break;
         case kNetOverlayRow: act("NETPLAY INFO", ">"); break;
@@ -722,6 +724,7 @@ std::string SystemMenu::help_of(int id) const {
         case kNetDelayRow: return net_.state == 2 ? "ONLY YOUR SIDE. BEST BETWEEN ROUNDS." : "FRAMES OF DELAY. AUTO GOES BY THE PING.";
         case kNetWindowRow: return "THE MOST FRAMES THE GAME CAN GO BACK.";
         case kNetSetRow: return "CASUAL KEEPS THE SCORE WITH NO END. FT3 / FT5 / FT10: FIRST TO THAT MANY WINS TAKES THE SET, THEN A NEW ONE STARTS.";
+        case kNetUpnpRow: return "AUTO: OVER THE INTERNET, ASKS YOUR ROUTER TO OPEN THE GAME'S PORT (UPNP / NAT-PMP) AND CLOSES IT AFTERWARDS.";
         case kNetChatRow: return "TYPE ON THE KEYBOARD AND PRESS ENTER TO SEND. TAB OPENS THIS LINE FROM THE GAME.";
         case kNetQuickRow: return "LEFT / RIGHT CHOOSE A MESSAGE, ENTER OR A SENDS IT.";
         case kNetOverlayRow: return "WHAT YOU SEE DURING NETPLAY.";
@@ -1052,6 +1055,7 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
             quick_ = cycle(quick_ % kQuickChatCount, kQuickChatCount);
             return Action::None;
         case kNetChatRow: return Action::None;
+        case kNetUpnpRow: settings_.net_upnp = !settings_.net_upnp; break;
         case kDisplayModeRow: return Action::ToggleFullscreen;
         case kWindowShapeRow:
             settings_.window_wide = !settings_.window_wide;
@@ -1327,7 +1331,7 @@ SystemMenu::Action SystemMenu::activate() {
         return Action::None;
     }
     if (id == kNetDelayRow || id == kNetWindowRow) return Action::None;
-    if (id == kNetSetRow) return adjust(1);
+    if (id == kNetSetRow || id == kNetUpnpRow) return adjust(1);
     if (id == kNetChatRow) {
         if (chat_text_.empty()) return Action::None;
         chat_out_.swap(chat_text_);

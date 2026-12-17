@@ -42,7 +42,7 @@ NOT_SIM = ("recomp/devices/kofxi_combo", "recomp/devices/kofxi_framedata", "reco
            "recomp/devices/kofxi_net", "recomp/devices/kofxi_udp", "recomp/devices/kofxi_restart",
            "recomp/devices/kofxi_replay", "recomp/devices/kofxi_spectate", "recomp/devices/kofxi_watch",
            "recomp/devices/kofxi_deflate", "recomp/devices/host_sampler", "recomp/devices/kofxi_crypt",
-           "recomp/devices/kofxi_crash")
+           "recomp/devices/kofxi_crash", "recomp/devices/kofxi_portmap")
 
 
 def is_sim(name):

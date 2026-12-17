@@ -4,6 +4,12 @@ What changed in each version of the KOF XI Atomiswave PC port. Downloads are on 
 
 Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. Version 0.9.13 follows 9.12.1.
 
+## 0.9.21 — 2026-12-17
+
+- **Router port.** Over the internet, the game asks your router to open its port (NAT-PMP, then UPnP) and closes it when the session ends, so a player on a strict network can still reach you. **Netplay → Router Port** turns it off. The log says if the router did not answer or sits behind the provider's NAT.
+- **Network tests on every change.** GitHub now runs two copies of the netcode against each other with simulated lag, jitter and packet loss on every push: rollbacks, encryption, automatic delay, chat, the lobby, a provoked desync that both sides must detect, and the router port against a simulated router.
+- Netplay only connects with another 0.9.21. The fight simulation is the same as 0.9.14–0.9.20, so replays from those versions play with no warning.
+
 ## 0.9.20 — 2026-12-17
 
 Netplay sets, win streak and chat.

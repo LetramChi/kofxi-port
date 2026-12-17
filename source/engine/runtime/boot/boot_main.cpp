@@ -786,7 +786,9 @@ dream::render::SystemSettings load_settings(const std::string& path) {
         else if (key == "net_set") {
             const unsigned long n = std::strtoul(value.c_str(), nullptr, 10);
             s.net_set = n == 3 || n == 5 || n == 10 ? static_cast<unsigned>(n) : 0u;
-        } else if (key == "net_chat")
+        } else if (key == "net_upnp")
+            s.net_upnp = value != "off";
+        else if (key == "net_chat")
             s.net_chat = value != "off";
         else if (key == "net_window")
             s.net_window = static_cast<unsigned>(std::clamp(std::strtoul(value.c_str(), nullptr, 10), 4ul, 8ul));
@@ -887,6 +889,7 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
     out << "save_replays=" << (s.save_replays ? "on" : "off") << '\n';
     out << "net_window=" << s.net_window << '\n';
     out << "net_set=" << s.net_set << '\n';
+    out << "net_upnp=" << (s.net_upnp ? "on" : "off") << '\n';
     out << "net_chat=" << (s.net_chat ? "on" : "off") << '\n';
     if (!g_net_server.empty()) out << "net_server=" << g_net_server << '\n';
 #ifdef KOFXI_WINDOWS_UI
@@ -2778,6 +2781,7 @@ struct Live {
                 net = "join=" + addr + ",port=7000,delay=" + delay;
             }
         }
+        if (!s.net_upnp) net += ",upnp=0";  // 0.9.21
         // Nombre del jugador (fase 9.4): viaja en el saludo de la sala; no toca la sincronia.
         {
             std::string me = kofxi_net_clean_name(s.net_name);

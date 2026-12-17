@@ -305,6 +305,8 @@ Two PCs can play a versus match with rollback netcode ([GekkoNet](https://github
 
 **Your name.** The first row of **F1 → Netplay** is **NAME**, up to 24 characters (letters, digits, space, `-`, `.` and `|`, for example `SDX | LETRAM`). It starts as the computer name. Type it on the keyboard or paste it with **Ctrl+V**; with a gamepad press the bottom button on the row, change each letter with Up/Down, move with Left/Right and press the button again to finish. Letters are shown in capitals because the game font has no lowercase.
 
+**Router port (since 0.9.21).** When you host or join over the internet with a code, the game asks your router to open its UDP port to this PC (NAT-PMP first, then UPnP) and publishes that address next to the usual one. With the port open, the other player can connect even from a strict network (symmetric NAT), where hole punching alone fails. The opening lasts two hours at most and is removed when the session ends. `logs/startup.log` says what happened (`puerto en el router`): opened, no answer (the router has UPnP and NAT-PMP off, or does not have them), or opened but useless because the router is itself behind the provider's NAT (CGNAT). **F1 → Netplay → Router Port** set to **OFF** skips it. It does nothing on a local network.
+
 **Sets, streak and chat (since 0.9.20).**
 
 - **Sets.** The host chooses **F1 → Netplay → Set**: **CASUAL** (the score counts up with no end), **FT3**, **FT5** or **FT10** (first to that many versus wins). The guest gets the host's choice. When someone reaches the target, a notice shows who won the set and the result, the score goes back to 0 - 0 and a new set starts; the connection stays up. The side panel shows the set next to the score (for example **FT5 3**).

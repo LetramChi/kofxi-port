@@ -87,6 +87,12 @@ int main(int argc, char** argv) {
     dream::System sys;
     dream::sh4::Ctx c{};
     auto next = std::chrono::steady_clock::now();
+    // 0.9.21: con KOFXI_HARNESS_CHECKSUM el resumen que se compara con el rival es el del juego simulado, y
+    // KOFXI_HARNESS_CORRUPT=<cuadro> altera el estado de este lado en ese cuadro (una desincronizacion provocada).
+    if (std::getenv("KOFXI_HARNESS_CHECKSUM"))
+        g_kofxi_net_checksum_hook = [](int) { const auto r = static_cast<std::uint32_t>(G.h ^ (G.h >> 32)); return r ? r : 1u; };
+    static const long long corrupt_at = std::getenv("KOFXI_HARNESS_CORRUPT") ? std::atoll(std::getenv("KOFXI_HARNESS_CORRUPT")) : -1;
+    static const bool expect_desync = std::getenv("KOFXI_HARNESS_EXPECT_DESYNC") != nullptr;
     if (!kofxi_net_on()) return 2;
     // 0.9.17: con retrasos distintos (automatico) un lado termina antes y el otro queda congelado esperando:
     // al irse el rival se pasa directo a la comprobacion.
@@ -128,6 +134,13 @@ int main(int argc, char** argv) {
                     std::printf("chat: P%d %s: %s\n", l.side + 1, l.name.c_str(), l.text.c_str());
                     std::fflush(stdout);
                 }
+                if (expect_desync) {  // tras detectarla sigue 90 cuadros: el otro lado tambien tiene que verla
+                    static long long seen_at = -1;
+                    KofxiNetStatus st;
+                    if (seen_at < 0 && kofxi_net_status(st) && st.desync) seen_at = G.frame;
+                    if (seen_at >= 0 && G.frame >= seen_at + 90) goto done;
+                }
+                if (G.frame == corrupt_at) G.h ^= 0xDEADull;  // tambien al re-simular: la diferencia es de este lado
                 G.step(g_kofxi_net_inputs[0], g_kofxi_net_inputs[1]);
                 if (!kofxi_net_resim()) {
                     next += std::chrono::microseconds(16667) +
@@ -141,6 +154,15 @@ int main(int argc, char** argv) {
         }
     }
 done:
+    if (expect_desync) {
+        KofxiNetStatus st;
+        const bool got = kofxi_net_status(st) && st.desync;
+        if (got) std::printf("jugador %d: desincronizacion detectada en el cuadro %llu\n", g_player, st.desync_frame);
+        else std::printf("jugador %d: NO se detecto la desincronizacion\n", g_player);
+        std::fflush(stdout);
+        kofxi_net_finish();
+        std::_Exit(got ? 0 : 1);
+    }
     kofxi_net_finish();
     // Huella esperada: cada jugador aplica en f la entrada que muestreo en f - delay.
     Game ref;

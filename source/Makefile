@@ -618,7 +618,7 @@ spectate-code-test:
 	cc -O2 -w -c third_party/monocypher/monocypher.c -o build/spectate-test/monocypher.o
 	c++ -std=c++20 -O1 -DSPECT_REAL_LOBBY -Ithird_party/monocypher -Irecomp/devices -Ithird_party/GekkoNet/GekkoLib/include -Iengine/runtime/include \
 	  recomp/tests/test_spectate.cpp recomp/devices/kofxi_spectate.cpp recomp/devices/kofxi_udp.cpp \
-	  recomp/devices/kofxi_net_lobby.cpp recomp/devices/kofxi_http.cpp recomp/devices/kofxi_crypt.cpp \
+	  recomp/devices/kofxi_net_lobby.cpp recomp/devices/kofxi_http.cpp recomp/devices/kofxi_crypt.cpp recomp/devices/kofxi_portmap.cpp \
 	  build/spectate-test/deflate.o build/spectate-test/monocypher.o \
 	  -o build/spectate-code/test -lpthread
 	cd build/spectate-code && S=$${KOFXI_MATCH_SERVER:-http://127.0.0.1:8787} && FP=$$(./test fp 0) && \
@@ -641,7 +641,7 @@ net-harness-test:
 	c++ -std=c++20 -O1 -DGEKKONET_STATIC -Irecomp/devices -Ithird_party/monocypher -I$(GEKKO)/include -Iengine/runtime/include \
 	  -Ibuild/net-harness/compat recomp/tests/net_harness.cpp recomp/tests/net_harness_stubs.cpp \
 	  recomp/devices/kofxi_net.cpp recomp/devices/kofxi_net_lobby.cpp recomp/devices/kofxi_http.cpp \
-	  recomp/devices/kofxi_udp.cpp recomp/devices/kofxi_crypt.cpp build/net-harness/monocypher.o \
+	  recomp/devices/kofxi_udp.cpp recomp/devices/kofxi_crypt.cpp recomp/devices/kofxi_portmap.cpp build/net-harness/monocypher.o \
 	  build/net-harness/gekko/*.o -lcurl -lpthread -o build/net-harness/harness
 	cd build/net-harness && rm -rf logs h0.txt h1.txt && K=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef && \
 	  export KOFXI_NET_SIM=lat=40,jitter=30,loss=2 KOFXI_NET_NO_CHECKSUM=1 && \
@@ -652,16 +652,49 @@ net-harness-test:
 	  print('red: %d cuadros comparados, %d distintos' % (len(c), len(bad))); sys.exit(1 if bad or len(c) < 1800 else 0)" && \
 	  grep -h "partida cifrada" logs/red/*.log | head -1 && grep -h "retraso automatico" logs/red/*.log && \
 	  test "$$(grep -c '^chat: P2 .*HELLO [123] FROM P2?' p0.out)" = 3 && test "$$(grep -c '^chat: P1 .*HELLO [123] FROM P1?' p1.out)" = 3 && \
-	  test "$$(grep '^chat: P2' p0.out | grep -o 'HELLO [123]' | tr -dc '123')" = 123 && echo "chat: 3 lineas de cada lado, una vez y en orden"
+	  test "$$(grep '^chat: P2' p0.out | grep -o 'HELLO [123]' | tr -dc '123')" = 123 && echo "chat: 3 lineas de cada lado, una vez y en orden" && \
+	  python3 -c "import re,sys; n=[int(re.search(r'(\d+) cargas', open(f).read()).group(1)) for f in ('p0.out','p1.out')]; \
+	  print('rollback: %d y %d cargas de estado' % tuple(n)); sys.exit(0 if min(n) >= 20 else 1)"
+	# 0.9.21: desincronizacion provocada. Un lado altera su estado en el cuadro 250: los dos tienen que detectarla
+	# (comparan un resumen del estado cada 120 cuadros) y dejar anotado el cuadro.
+	cd build/net-harness && rm -rf logs && K=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef && \
+	  export KOFXI_NET_SIM=lat=20,jitter=10,loss=1 KOFXI_NET_NO_CHECKSUM=1 KOFXI_HARNESS_CHECKSUM=1 KOFXI_HARNESS_EXPECT_DESYNC=1 && \
+	  (KOFXI_HARNESS_CORRUPT=250 KOFXI_NET="port=7303,peer=127.0.0.1:7304,player=0,delay=2,window=8,key=$$K" timeout 60 ./harness 0 1500 d0.txt > d0.out 2>&1 &) && \
+	  KOFXI_NET="port=7304,peer=127.0.0.1:7303,player=1,delay=2,window=8,key=$$K" timeout 60 ./harness 1 1500 d1.txt > d1.out 2>&1; \
+	  sleep 2; grep -h "desincronizacion detectada" d0.out d1.out; \
+	  grep -q "desincronizacion detectada" d0.out && grep -q "desincronizacion detectada" d1.out && \
+	  test "$$(grep -l 'DESINCRONIZACION en el cuadro' logs/red/*.log | wc -l)" = 2 && echo "desync provocado: detectado en los dos lados"
 .PHONY: net-harness-test
 
 # Sala (0.9.17): dos procesos se saludan por UDP local y acuerdan la misma clave de partida (nueva cada vez).
 lobby-test: net-harness-test
 	c++ -std=c++20 -O1 -Irecomp/devices -Ithird_party/monocypher -Iengine/runtime/include -Ibuild/net-harness/compat \
 	  recomp/tests/lobby_test.cpp recomp/devices/kofxi_net_lobby.cpp recomp/devices/kofxi_http.cpp \
-	  recomp/devices/kofxi_crypt.cpp build/net-harness/monocypher.o -lcurl -lpthread -o build/net-harness/lobby
+	  recomp/devices/kofxi_crypt.cpp recomp/devices/kofxi_portmap.cpp build/net-harness/monocypher.o -lcurl -lpthread -o build/net-harness/lobby
 	cd build/net-harness && rm -rf saves-* session-* && (./lobby host 7311 > lh.out 2>&1 &) && sleep 0.5 && \
 	  ./lobby join 127.0.0.1:7311 7312 > lg.out 2>&1; sleep 1; cat lh.out lg.out | grep -E "OK|ERROR"; \
 	  test "$$(sed -n 's/^host: OK key=//p' lh.out)" = "$$(sed -n 's/^guest: OK key=//p' lg.out)" && grep -q "OK key=" lh.out && echo "sala: misma clave en los dos lados" && \
 	  grep -q "^host: set FT5" lh.out && grep -q "^guest: set FT5" lg.out && echo "sala: el set del anfitrion (FT5) llega al invitado"
 .PHONY: lobby-test
+
+# Apertura del puerto en el router (0.9.21) contra un router simulado: NAT-PMP, UPnP, UPnP con el puerto ocupado
+# y con un router que solo acepta aperturas permanentes, y sin router. Al terminar, la apertura se quita.
+portmap-test:
+	mkdir -p build/portmap
+	c++ -std=c++20 -O1 -Irecomp/devices recomp/tests/portmap_test.cpp recomp/devices/kofxi_portmap.cpp -o build/portmap/test
+	cd build/portmap && rm -f r*.log && \
+	  run() { python3 ../../recomp/tests/fake_router.py $$1 $$2 $$3 $$4 $$5 $$6 & pid=$$!; sleep 0.6; \
+	          KOFXI_NATPMP_GW=127.0.0.1:$$1 KOFXI_UPNP_SSDP=127.0.0.1:$$2 ./test 7000; kill $$pid; wait $$pid 2>/dev/null; true; }; \
+	  a="$$(run 5451 5452 5453 r1.log)"; b="$$(run 5461 5462 5463 r2.log natpmp=off)"; \
+	  c="$$(run 5471 5472 5473 r3.log natpmp=off busy=2)"; d="$$(run 5481 5482 5483 r4.log natpmp=off permanent)"; \
+	  e="$$(KOFXI_NATPMP_GW=127.0.0.1:5499 KOFXI_UPNP_SSDP=127.0.0.1:5498 ./test 7000 || true)"; \
+	  echo "$$a"; echo "$$b"; echo "$$c"; echo "$$d"; echo "$$e"; \
+	  case "$$a" in "ok|NAT-PMP|203.0.113.7|7000|"*) ;; *) exit 1;; esac; \
+	  case "$$b" in "ok|UPnP|198.51.100.9|7000|"*) ;; *) exit 1;; esac; \
+	  case "$$c" in "ok|UPnP|198.51.100.9|7002|"*) ;; *) exit 1;; esac; \
+	  case "$$d" in "ok|UPnP|198.51.100.9|7000|"*) ;; *) exit 1;; esac; \
+	  case "$$e" in "no|"*) ;; *) exit 1;; esac; \
+	  grep -q "natpmp map udp 7000 life 7200" r1.log && grep -q "natpmp map udp 7000 life 0" r1.log && \
+	  grep -q "upnp add UDP ext 7000 int 7000 client 192.168.1.50 lease 7200" r2.log && grep -q "upnp delete UDP ext 7000" r2.log && \
+	  grep -q "upnp delete UDP ext 7002" r3.log && grep -q "lease 0" r4.log && echo "puerto: NAT-PMP, UPnP, ocupado, permanente y sin router ok"
+.PHONY: portmap-test

@@ -41,6 +41,8 @@ jobs:
         run: ctest --output-on-failure --timeout 300 -E "render.unit|translator.programs|dcdisc.pytest"
       - name: Pruebas del menu F2, la ventana, la actualizacion, las repeticiones, los espectadores y el medidor de cuadros
         run: make system-menu-test update-test replay-sim-test spectate-test framedata-test crash-test
+      - name: Red (dos copias con lag y perdida, rollback, desync provocado, chat, sala) y puerto del router simulado
+        run: make lobby-test portmap-test
 
   macos:
     name: macOS · compilar y probar

@@ -79,6 +79,10 @@ bool kofxi_net_status(KofxiNetStatus& out);
 // siguiente y se avisa al rival; puede llamarse desde cualquier hilo.
 void kofxi_net_set_local_delay(unsigned delay);
 
+// 0.9.21 (pruebas): si no es nulo, el resumen del estado que se compara con el rival cada 120 cuadros sale de aqui
+// en vez de la memoria del juego. Lo usa el banco de prueba de la red, que no tiene juego.
+extern std::uint32_t (*g_kofxi_net_checksum_hook)(int frame);
+
 // 0.9.20: chat de la partida (cifrado como el resto; los espectadores no lo reciben). Hasta 48 caracteres ASCII.
 struct KofxiChatLine {
     int side = 0;        // 0 P1, 1 P2: quien lo escribio

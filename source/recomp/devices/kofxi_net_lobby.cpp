@@ -11,6 +11,7 @@
 #include "kofxi_compat_id.h"
 #include "kofxi_net_lobby.h"
 #include "kofxi_http.h"
+#include "kofxi_portmap.h"
 #include "kofxi_crypt.h"
 
 #include <algorithm>
@@ -598,6 +599,7 @@ struct Config {
     unsigned short port = 7000;
     unsigned delay = 2, window = 6, timeout = 300;
     bool delay_auto = false;  // el anfitrion elige el retraso segun el ping
+    bool upnp = true;         // 0.9.21: pedir al router que abra el puerto (NAT-PMP / UPnP); upnp=0 lo apaga
     unsigned ft = 0;          // 0.9.20: set (0 casual, 3, 5 o 10); lo elige el anfitrion y viaja en WELCOME
     unsigned adapt_max = 0;   // 0.9.17: con AUTO cada lado ajusta el suyo durante la partida (hasta 6, o 2 con AUTO LOW)
     std::string name;         // nombre del jugador (F2 -> NETPLAY -> NAME); vacio: el del PC
@@ -651,6 +653,7 @@ void parse(const char* e, Config& c) {
         }
         else if (k == "delay") c.delay = static_cast<unsigned>(std::clamp(std::atoi(v.c_str()), 0, 10));
         else if (k == "ft") { const int n = std::atoi(v.c_str()); c.ft = n == 3 || n == 5 || n == 10 ? static_cast<unsigned>(n) : 0u; }
+        else if (k == "upnp") c.upnp = v != "0";
         else if (k == "window") c.window = static_cast<unsigned>(std::clamp(std::atoi(v.c_str()), 1, 12));
         else if (k == "timeout") c.timeout = static_cast<unsigned>(std::max(5, std::atoi(v.c_str())));
         else if (k == "test") c.test = true;
@@ -838,6 +841,40 @@ void set_inet(const std::string& line) {
     g_inet = line;
 }
 
+// 0.9.21: puerto abierto en el router (NAT-PMP o UPnP). Con el, la direccion publica de este PC acepta al otro
+// jugador aunque su red sea estricta. Si el router esta detras de otro NAT (CGNAT) no sirve y se dice.
+std::string g_portmap_ep;  // "IP:PUERTO" que se publica junto a la de STUN (vacio si no hay)
+
+void portmap_try(unsigned short port) {
+    g_portmap_ep.clear();
+    if (!g_stun.ok || g_stun.no_nat) return;  // sin internet o sin router: nada que abrir
+    if (const char* e = std::getenv("KOFXI_PORTMAP"); e && std::string(e) == "off") return;
+    const std::string me = local_ipv4_route();
+    if (me.empty()) return;
+    const KofxiPortmap m = kofxi_portmap_open(port, me);
+    static bool at_exit = false;
+    if (m.ok && !at_exit) {
+        at_exit = true;
+        std::atexit(kofxi_portmap_close);
+    }
+    char stun_ip[32] = {};
+    inet_ntop(AF_INET, &g_stun.mapped.sin_addr, stun_ip, sizeof stun_ip);
+    if (!m.ok) {
+        std::fprintf(stderr, "kofxi sala: internet: puerto en el router: %s\n", m.detail.c_str());
+        return;
+    }
+    if (!m.external_ip.empty() && (kofxi_portmap_private_ip(m.external_ip) || m.external_ip != stun_ip)) {
+        std::fprintf(stderr, "kofxi sala: internet: %s, pero el router esta detras de otro NAT (su direccion %s no es la "
+                             "publica %s): la apertura no sirve desde internet\n", m.detail.c_str(), m.external_ip.c_str(), stun_ip);
+        kofxi_portmap_close();
+        return;
+    }
+    g_portmap_ep = std::string(stun_ip) + ":" + std::to_string(m.external_port);
+    std::fprintf(stderr, "kofxi sala: internet: %s; se publica %s\n", m.detail.c_str(), g_portmap_ep.c_str());
+    g_stun.summary += "; puerto abierto en el router (" + m.method + ")";
+    g_stun.summary_en += " + ROUTER PORT OPEN (" + std::string(m.method == "UPnP" ? "UPNP" : "NAT-PMP") + ")";
+}
+
 // Direcciones de este PC para el otro jugador: red local, publica (STUN) e IPv6.
 std::string own_endpoints_form(const Socket& sock, unsigned short port, std::string& v6_text) {
     std::string lan;
@@ -855,6 +892,7 @@ std::string own_endpoints_form(const Socket& sock, unsigned short port, std::str
         at = sp + 1;
     }
     std::string pub = g_stun.ok ? addr_text(g_stun.mapped) : std::string();
+    if (!g_portmap_ep.empty() && g_portmap_ep != pub) pub += (pub.empty() ? "" : ",") + g_portmap_ep;  // 0.9.21
     v6_text.clear();
     if (sock.s6 != kBad) {
         const std::string ip6 = local_ipv6();
@@ -1076,6 +1114,13 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
         return false;
     }
     stun_probe(sock.s);
+    // 0.9.21: por internet (anfitrion con codigo, o invitado que entra con codigo) se pide el puerto al router.
+    if (c.upnp && !match_server().empty() && (c.host || c.join.rfind("code:", 0) == 0)) {
+        say("INTERNET: ASKING THE ROUTER TO OPEN THE PORT...", "internet: pidiendo al router que abra el puerto UDP %u", c.port);
+        portmap_try(c.port);
+    } else {
+        g_portmap_ep.clear();
+    }
     // 0.9.17: claves de esta sesion (nuevas cada vez). La clave de la partida sale de las dos publicas.
     KofxiKeyPair kp;
     if (!kofxi_crypt_keypair(kp)) {
