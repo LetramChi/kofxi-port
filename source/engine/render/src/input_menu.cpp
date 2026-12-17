@@ -9,9 +9,7 @@
 namespace dream::render {
 namespace {
 // 0.9.20: frases de QUICK MESSAGE (para el mando).
-constexpr const char* kQuickChat[] = {"GG", "GOOD GAME", "ONE MORE?", "LAST ONE", "NICE", "SORRY", "LAG?", "BRB",
-                                      "READY", "WAIT", "THANKS", "BYE"};
-constexpr unsigned kQuickChatCount = sizeof kQuickChat / sizeof kQuickChat[0];
+constexpr const char* kPhraseDirs[8] = {"UP", "UP-RIGHT", "RIGHT", "DOWN-RIGHT", "DOWN", "DOWN-LEFT", "LEFT", "UP-LEFT"};
 constexpr const char* kWheelButtons[] = {"SELECT", "R3", "L3", "OFF"};  // 0.9.24
 using u32 = std::uint32_t;
 }
@@ -219,6 +217,9 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
     if (page == kOverlayPage)
         // COMBO DAMAGE no va: en este port es parte del juego y siempre se ve (9.9.3).
         return {kOvlPlayersRow, kOvlP2NameRow, kOvlTeamsRow, kOvlInputsRow, kGapRow, kOvlStatsRow};
+    if (page == kPhrasesPage)  // 0.9.24: NETPLAY > QUICK CHAT MESSAGES
+        return {kPhrase0Row, kPhrase0Row + 1, kPhrase0Row + 2, kPhrase0Row + 3, kPhrase0Row + 4, kPhrase0Row + 5,
+                kPhrase0Row + 6, kPhrase7Row, kGapRow, kPhrasesResetRow};
     if (page == kNetInfoPage)
         // Solo de la partida en red: detalle de la linea de red, espectadores y el cartel al mirar en vivo.
         return {kOvlFullRow, kOvlWatchersRow, kOvlChatRow, kOvlReplayInfoRow};
@@ -246,7 +247,7 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
     if (page == kNetplayPage) {
         // TEST CONTROLLER tambien mientras se espera al rival y durante la partida (fase 9.4).
         if (net_.state == 1) return {kNetStartRow, kGapRow, kNetOverlayRow, kNetPadTestRow};
-        if (net_.state == 2) return {kNetChatRow, kNetQuickRow, kNetWheelRow, kGapRow3, kNetDelayRow, kGapRow, kNetOverlayRow, kNetPadTestRow, kGapRow2, kNetLeaveRow};
+        if (net_.state == 2) return {kNetChatRow, kNetQuickRow, kNetWheelRow, kNetPhrasesRow, kGapRow3, kNetDelayRow, kGapRow, kNetOverlayRow, kNetPadTestRow, kGapRow2, kNetLeaveRow};
         std::vector<int> rows{kNetNameRow, kNetModeRow};
         if (settings_.net_host) {
             rows.push_back(kNetDelayRow);
@@ -261,7 +262,10 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
             if (!settings_.net_recent.empty()) rows.push_back(kNetRecentRow);
         }
         if (!settings_.net_watch || settings_.net_host) rows.push_back(kNetUpnpRow);
-        if (!settings_.net_watch) rows.push_back(kNetWheelRow);  // 0.9.24
+        if (!settings_.net_watch) {  // 0.9.24
+            rows.push_back(kNetWheelRow);
+            rows.push_back(kNetPhrasesRow);
+        }
         rows.push_back(kNetStartRow);
         rows.push_back(kGapRow);
         rows.push_back(kNetOverlayRow);
@@ -308,7 +312,7 @@ int SystemMenu::home_row_of(Page page) const {
         case kCheatsPage: return kCheatsRow;
         case kControlsPage: return kControllersRow;
         case kSystemPage: return kSystemRow;
-        case kNetplayPage: case kNetInfoPage: return kNetplayRow;
+        case kNetplayPage: case kNetInfoPage: case kPhrasesPage: return kNetplayRow;
         case kReplaysPage: return kReplaysRow;
         case kPadTestPage: return pad_test_from_controllers_ ? kControllersRow : kNetplayRow;
         default: return -1;
@@ -338,6 +342,13 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
         }
         return shown;
     };
+    if (id >= kPhrase0Row && id <= kPhrase7Row) {  // 0.9.24: una frase rapida, con cursor al estar en la fila
+        const unsigned i = static_cast<unsigned>(id - kPhrase0Row);
+        const bool here = page_ == kPhrasesPage && current_row() == id;
+        const bool blank = here && phrase_blank_ == id && settings_.net_phrases[i].empty();
+        val(kPhraseDirs[i], blank ? "_" : quick_phrase(settings_, i) + (here ? "_" : ""));
+        return e;
+    }
     switch (id) {
         // --- columna izquierda ---
         case kStartRow: act("START GAME"); break;
@@ -596,7 +607,9 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
         case kNetUpnpRow: val("ROUTER PORT", settings_.net_upnp ? "AUTO" : "OFF"); break;
         case kNetWheelRow: val("QUICK CHAT BUTTON", kWheelButtons[settings_.net_wheel % 4]); break;
         case kNetChatRow: act("SAY", chat_text_.empty() ? "TYPE A MESSAGE" : chat_text_ + "_"); break;
-        case kNetQuickRow: val("QUICK MESSAGE", kQuickChat[quick_ % kQuickChatCount]); break;
+        case kNetQuickRow: val("QUICK MESSAGE", quick_phrase(settings_, quick_ % 8)); break;
+        case kNetPhrasesRow: act("QUICK CHAT MESSAGES", ">"); break;
+        case kPhrasesResetRow: act(armed_ == kPhrasesResetRow ? "REALLY RESET?" : "RESET MESSAGES"); break;
         case kNetOverlayRow: act("NETPLAY INFO", ">"); break;
         case kNetPadTestRow: act("TEST CONTROLLER"); break;
         case kNetStartRow:
@@ -621,7 +634,11 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
 std::string SystemMenu::help_of(int id) const {
     if (name_edit_) return "UP / DOWN: LETTER. LEFT / RIGHT: MOVE. TYPE IT, OR ENTER WHEN DONE.";
     if (ip_edit_) return "UP / DOWN: CHANGE. LEFT / RIGHT: MOVE. TYPE IT, OR ENTER WHEN DONE.";
+    if (id >= kPhrase0Row && id <= kPhrase7Row)
+        return "TYPE THE MESSAGE (UP TO 16). BACKSPACE DELETES, ENTER CLEARS IT. EMPTY: THE ORIGINAL ONE.";
     switch (id) {
+        case kNetPhrasesRow: return "THE EIGHT MESSAGES OF THE QUICK CHAT WHEEL AND QUICK MESSAGE, ONE PER STICK DIRECTION.";
+        case kPhrasesResetRow: return "PUTS BACK THE ORIGINAL EIGHT MESSAGES.";
         case kStartRow: return "STARTS THE GAME.";
         case kResumeRow: return "BACK TO THE GAME.";
         case kVideoRow: return "FULL SCREEN, WINDOW, THE OVERLAY BESIDE THE PICTURE, RESOLUTION AND LOOK.";
@@ -831,6 +848,7 @@ bool SystemMenu::focus_chat() {
 }
 
 bool SystemMenu::on_text_row() const {
+    if (open_ && page_ == kPhrasesPage) return current_row() >= kPhrase0Row && current_row() <= kPhrase7Row;  // 0.9.24
     if (open_ && page_ == kOverlayPage) return current_row() == kOvlP2NameRow;
     if (open_ && page_ == kNetplayPage && net_.state == 2) return current_row() == kNetChatRow;
     if (!open_ || page_ != kNetplayPage || net_.state != 0) return false;
@@ -949,9 +967,10 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
     }
     if (!describe(id).has_value) {
         if (delta < 0) return back();
-        if (id == kTrainDummyPageRow || id == kTrainRecPageRow || id == kNetOverlayRow) return activate();
+        if (id == kTrainDummyPageRow || id == kTrainRecPageRow || id == kNetOverlayRow || id == kNetPhrasesRow) return activate();
         return Action::None;
     }
+    if (id >= kPhrase0Row && id <= kPhrase7Row) return delta < 0 ? back() : Action::None;  // 0.9.24: se escriben
     const int step = delta > 0 ? 1 : -1;
     auto cycle = [step](unsigned value, unsigned count) {
         return static_cast<unsigned>((static_cast<int>(value) + step + static_cast<int>(count)) %
@@ -1056,7 +1075,7 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
             break;
         }
         case kNetQuickRow:
-            quick_ = cycle(quick_ % kQuickChatCount, kQuickChatCount);
+            quick_ = cycle(quick_ % 8, 8);
             return Action::None;
         case kNetChatRow: return Action::None;
         case kNetUpnpRow: settings_.net_upnp = !settings_.net_upnp; break;
@@ -1184,6 +1203,29 @@ SystemMenu::Action SystemMenu::activate() {
     if (row_ < 0 || row_ >= static_cast<int>(rows.size()))
         row_ = 0;
     const int id = rows[static_cast<std::size_t>(row_)];
+    if (id == kNetPhrasesRow) {  // 0.9.24
+        page_ = kPhrasesPage;
+        row_ = 0;
+        phrase_blank_ = -1;
+        return Action::None;
+    }
+    if (id >= kPhrase0Row && id <= kPhrase7Row) {  // ENTER vacia la frase para escribir otra
+        settings_.net_phrases[static_cast<unsigned>(id - kPhrase0Row)].clear();
+        phrase_blank_ = id;
+        dirty_ = true;
+        return Action::Changed;
+    }
+    if (id == kPhrasesResetRow) {
+        if (armed_ != id) {
+            armed_ = id;
+            return Action::None;
+        }
+        armed_ = -1;
+        for (auto& p : settings_.net_phrases) p.clear();
+        phrase_blank_ = -1;
+        dirty_ = true;
+        return Action::Changed;
+    }
     if (id == kStartRow && launcher_)
         return Action::Launch;
     if (id == kCloseRow)
@@ -1346,7 +1388,7 @@ SystemMenu::Action SystemMenu::activate() {
         return Action::ChatSend;
     }
     if (id == kNetQuickRow) {
-        chat_out_ = kQuickChat[quick_ % kQuickChatCount];
+        chat_out_ = quick_phrase(settings_, quick_ % 8);
         return Action::ChatSend;
     }
     if (id == kUpdateRow && (update_failed_ || !update_can_)) {
@@ -1448,6 +1490,11 @@ SystemMenu::Action SystemMenu::back() {
         focus(kNetplayPage, kNetOverlayRow);
         return Action::None;
     }
+    if (page_ == kPhrasesPage) {  // 0.9.24
+        phrase_blank_ = -1;
+        focus(kNetplayPage, kNetPhrasesRow);
+        return Action::None;
+    }
     if (page_ == kDummyPage || page_ == kRecordPage) {  // vuelve a PRACTICE, a la fila de la que salio
         focus(kPracticePage, page_ == kDummyPage ? kTrainDummyPageRow : kTrainRecPageRow);
         return Action::None;
@@ -1461,6 +1508,24 @@ SystemMenu::Action SystemMenu::back() {
 
 void SystemMenu::type_text(const std::string& text) {
     if (!open_ || text.empty()) return;
+    if (page_ == kPhrasesPage) {  // 0.9.24: QUICK CHAT MESSAGES
+        const int id = current_row();
+        if (id < kPhrase0Row || id > kPhrase7Row) return;
+        const unsigned i = static_cast<unsigned>(id - kPhrase0Row);
+        std::string& t = settings_.net_phrases[i];
+        // Sin texto propio se escribe sobre la de fabrica (retroceso la acorta), salvo recien vaciada con ENTER.
+        if (t.empty() && phrase_blank_ != id) t = default_quick_phrase(i);
+        for (char c : text) {
+            if (c == '\x16') t.clear();  // Ctrl+V: lo pegado reemplaza la frase
+            else if (c == '\b') { if (!t.empty()) t.pop_back(); }
+            else if (c >= 32 && c < 127 && c != '|' && t.size() < kQuickPhraseMax && !(c == ' ' && t.empty()))
+                t += static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
+        }
+        phrase_blank_ = t.empty() ? id : -1;
+        if (t == default_quick_phrase(i)) t.clear();
+        dirty_ = true;
+        return;
+    }
     if (page_ == kNetplayPage && net_.state == 2) {  // 0.9.20: SAY
         if (current_row() != kNetChatRow) return;
         for (char c : text) {
@@ -1733,7 +1798,7 @@ bool SystemMenu::select_at(int x, int y) {
         if (code <= -1000) {  // una fila de la columna izquierda
             const int index = -1000 - code;
             if (page_ != kHomePage) {
-                if (page_ == kDummyPage || page_ == kRecordPage || page_ == kNetInfoPage) back();
+                if (page_ == kDummyPage || page_ == kRecordPage || page_ == kNetInfoPage || page_ == kPhrasesPage) back();
                 back();
             }
             if (index != row_) armed_ = -1;
@@ -1862,6 +1927,7 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
                            : right_page == kControlsPage ? "CONTROLS"
                            : right_page == kSystemPage   ? "SYSTEM"
                            : right_page == kNetInfoPage  ? "NETPLAY > INFO"
+                           : right_page == kPhrasesPage  ? "NETPLAY > QUICK CHAT"
                            : right_page == kReplaysPage  ? "REPLAYS"
                                                          : "NETPLAY";
         text(u(rx), u(top), 2 * us, name, preview ? kMDim : kMTitle);

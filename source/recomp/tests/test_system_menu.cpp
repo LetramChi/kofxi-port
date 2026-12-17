@@ -749,3 +749,39 @@ TEST_CASE("9.13: a long page scrolls so the chosen row is always drawn (as in zn
             if (menu.select_at(x, y) && menu.current_label() == "RETRY") found = true;
     CHECK(found);
 }
+
+TEST_CASE("0.9.24: QUICK CHAT MESSAGES are typed per direction and RESET MESSAGES puts the originals back") {
+    SystemMenu menu;
+    menu.open(SystemSettings{});
+    go(menu, "NETPLAY");
+    pick(menu, "QUICK CHAT MESSAGES");
+    CHECK(menu.activate() == SystemMenu::Action::None);  // abre la pagina, en UP
+    CHECK(menu.current_label() == "UP");
+    CHECK(menu.on_text_row());
+    CHECK(dream::render::quick_phrase(menu.settings(), 0) == "ONE MORE?");
+    // Sin texto propio se escribe sobre la de fabrica: retroceso la acorta.
+    menu.type_text("\b\b\b\b\b\b\b\b\b");
+    menu.type_text("rematch?");
+    CHECK(menu.settings().net_phrases[0] == "REMATCH?");
+    // ENTER la vacia para escribir otra; hasta 16 letras, sin '|'.
+    menu.move(1);
+    CHECK(menu.current_label() == "UP-RIGHT");
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    menu.type_text("what a comeback|!!!!!");
+    CHECK(menu.settings().net_phrases[1] == "WHAT A COMEBACK!");
+    draw_ok(menu);
+    // La de fabrica escrita igual queda como "sin cambio".
+    menu.move(1);
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    menu.type_text("THANKS");
+    CHECK(menu.settings().net_phrases[2].empty());
+    CHECK(dream::render::quick_phrase(menu.settings(), 2) == "THANKS");
+    pick(menu, "RESET MESSAGES");
+    CHECK(menu.activate() == SystemMenu::Action::None);  // pide confirmar
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.settings().net_phrases[0].empty());
+    CHECK(menu.settings().net_phrases[1].empty());
+    CHECK(menu.back() == SystemMenu::Action::None);
+    CHECK(menu.current_label() == "QUICK CHAT MESSAGES");
+    CHECK(menu.dirty());
+}

@@ -860,6 +860,22 @@ dream::render::SystemSettings load_settings(const std::string& path) {
             s.net_upnp = value != "off";
         else if (key == "net_chat")
             s.net_chat = value != "off";
+        else if (key == "net_phrases") {  // 0.9.24: 8 campos separados por '|'; vacio = la de fabrica
+            std::string v = value;
+            if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
+            std::size_t at = 0;
+            for (unsigned i = 0; i < 8; ++i) {
+                std::size_t bar = v.find('|', at);
+                if (bar == std::string::npos) bar = v.size();
+                std::string t;
+                for (char c : v.substr(at < v.size() ? at : v.size(), bar > at ? bar - at : 0))
+                    if (c >= 32 && c < 127 && t.size() < dream::render::kQuickPhraseMax && !(c == ' ' && t.empty()))
+                        t += static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
+                while (!t.empty() && t.back() == ' ') t.pop_back();
+                s.net_phrases[i] = t == dream::render::default_quick_phrase(i) ? std::string() : t;
+                at = bar + 1;
+            }
+        }
         else if (key == "net_wheel")  // 0.9.24
             s.net_wheel = value == "r3" ? 1u : value == "l3" ? 2u : value == "off" ? 3u : 0u;
         else if (key == "net_window")
@@ -966,6 +982,9 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
     {
         static const char* const kWheel[] = {"select", "r3", "l3", "off"};
         out << "net_wheel=" << kWheel[s.net_wheel % 4] << '\n';
+        out << "net_phrases=";
+        for (unsigned i = 0; i < 8; ++i) out << (i ? "|" : "") << s.net_phrases[i];
+        out << '\n';
     }
     if (!g_net_server.empty()) out << "net_server=" << g_net_server << '\n';
 #ifdef KOFXI_WINDOWS_UI
@@ -2153,8 +2172,6 @@ struct Live {
     // 0.9.24: linea de chat como en Fightcade (T o Tab, escribir, Enter). El juego sigue y el control juega; el
     // teclado escribe. Mientras esta abierta se ven las ultimas lineas de la sesion (chat_history).
     bool chat_typing = false;
-    // 0.9.24: frases de la rueda del mando, en el orden de la palanca: arriba y en sentido horario.
-    static constexpr const char* kWheelPhrases[8] = {"ONE MORE?", "NICE", "THANKS", "WAIT", "BYE", "LAG?", "SORRY", "GG"};
     std::string chat_draft;
     std::deque<KofxiChatLine> chat_history;
     std::string chat_note;  // aviso corto debajo de la linea (chat apagado del rival, etc.)
@@ -2393,7 +2410,7 @@ struct Live {
             const bool on = match && settings.net_chat && !system.is_open() && !menu.is_open();
             window.set_quick_wheel(on ? kWheelButton[settings.net_wheel % 4] : -1);
             const int pick = window.take_quick_wheel();
-            if (on && pick >= 0 && pick < 8) kofxi_net_chat_send(kWheelPhrases[pick]);
+            if (on && pick >= 0 && pick < 8) kofxi_net_chat_send(dream::render::quick_phrase(settings, static_cast<unsigned>(pick)));
         }
         if (chat_typing) {  // 0.9.24: el teclado es del chat hasta Enter o Esc
             chat_pump_typing();
@@ -3383,12 +3400,15 @@ struct Live {
         if (window.quick_wheel_open()) {
             // 0.9.24: la rueda, en el centro: 8 frases alrededor, la elegida en amarillo.
             const int cxm = static_cast<int>(w) / 2, cym = static_cast<int>(h) / 2;
-            const int rx = static_cast<int>(text_width("ONE MORE?", s)) + static_cast<int>(16 * s);
-            const int ry = clh * 3;
+            int widest = 0;
+            for (unsigned i = 0; i < 8; ++i)
+                widest = std::max(widest, static_cast<int>(text_width(dream::render::quick_phrase(settings, i), s)));
+            const int rx = std::max(widest, static_cast<int>(text_width("ONE MORE?", s))) / 2 + static_cast<int>(40 * s);
+            const int ry = clh * 4;  // las diagonales (0,7) quedan una linea y algo bajo la de arriba
             static const int kDx[8] = {0, 1, 1, 1, 0, -1, -1, -1}, kDy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
             const int sel = window.quick_wheel_dir();
             for (int i = 0; i < 8; ++i) {
-                const std::string t = kWheelPhrases[i];
+                const std::string t = dream::render::quick_phrase(settings, static_cast<unsigned>(i));
                 const int tw = static_cast<int>(text_width(t, s));
                 const int x = cxm + kDx[i] * rx * (kDy[i] ? 7 : 10) / 10 - tw / 2;
                 const int y = cym + kDy[i] * ry * (kDx[i] ? 7 : 10) / 10 - static_cast<int>(text_height(s)) / 2;

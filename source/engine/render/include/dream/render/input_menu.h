@@ -158,8 +158,7 @@ struct SystemSettings {
     bool same_chars = false;
     // Cheats de entrenamiento: opt-in y off por defecto. Se aplican en el runtime una vez por
     // frame; no forman parte de la aceptación del port.
-    bool cheat_health[2] = {false, false};
-    bool cheat_super[2] = {false, false};
+    bool cheat_health[2] = {false, false};    bool cheat_super[2] = {false, false};
     bool cheat_tag[2] = {false, false};
     bool cheat_p2_ko = false;
     bool cheat_p1_ko = false;  // con cheat_p2_ko forma ONE HIT KILL: OFF / P1 / P2 / BOTH
@@ -182,6 +181,9 @@ struct SystemSettings {
     unsigned net_set = 0;            // 0.9.20: set que propone el anfitrion: 0 casual, 3, 5 o 10 (first to)
     bool net_upnp = true;            // 0.9.21: pedir al router que abra el puerto (NAT-PMP / UPnP) al jugar por internet
     unsigned net_wheel = 0;          // 0.9.24: boton de la rueda de frases en red: 0 SELECT, 1 R3, 2 L3, 3 OFF
+    // 0.9.24: las 8 frases rapidas (rueda del mando y QUICK MESSAGE), arriba y en sentido horario. Vacia: la de
+    // fabrica (quick_phrase). En el archivo: net_phrases=GG|NICE|... (8 campos).
+    std::array<std::string, 8> net_phrases{};
     bool net_chat = true;            // 0.9.20: mostrar el chat de la partida
     unsigned net_window = 6;         // rollback maximo en cuadros, 4..8 (lo decide el anfitrion)
     std::vector<std::string> net_recent;  // ultimas IPs a las que se unio (hasta 5, la mas nueva primero)
@@ -249,6 +251,17 @@ struct SystemSettings {
         net_show_score = state == 2;
     }
 };
+
+// 0.9.24: frases rapidas. Hasta kQuickPhraseMax caracteres (tienen que caber en la rueda), en mayusculas.
+constexpr unsigned kQuickPhraseMax = 16;
+inline const char* default_quick_phrase(unsigned i) {
+    static constexpr const char* kDefault[8] = {"ONE MORE?", "NICE", "THANKS", "WAIT", "BYE", "LAG?", "SORRY", "GG"};
+    return kDefault[i % 8];
+}
+inline std::string quick_phrase(const SystemSettings& s, unsigned i) {
+    return s.net_phrases[i % 8].empty() ? default_quick_phrase(i) : s.net_phrases[i % 8];
+}
+
 
 // Partida encontrada en la red local (boot_main la busca mientras NETPLAY esta abierto en JOIN).
 struct NetFoundHost {
@@ -409,7 +422,7 @@ private:
     enum Page : int { kHomePage, kSystemPage, kCheatsPage, kNetplayPage, kPadTestPage, kOverlayPage, kReplaysPage,
                       kTrainingPage, kNetInfoPage, kDummyPage, kRecordPage,
                       kVideoPage, kControlsPage,
-                      kPracticePage };  // 9.13: PRACTICE (muneco, grabacion y ayudas; propio de este port)  // 9.13: VIDEO y CONTROLS, como en el port PS2
+                      kPracticePage, kPhrasesPage };  // 9.13: PRACTICE (muneco, grabacion y ayudas; propio de este port)  // 9.13: VIDEO y CONTROLS, como en el port PS2
     static constexpr int kReplaysPerPage = 10;
     int replay_pages() const noexcept {
         return std::max(1, (static_cast<int>(replays_.size()) + kReplaysPerPage - 1) / kReplaysPerPage);
@@ -514,7 +527,11 @@ private:
         kNetQuickRow,       // 0.9.20: NETPLAY > QUICK MESSAGE (en partida)
         kOvlChatRow,        // 0.9.20: NETPLAY INFO > CHAT
         kNetUpnpRow,        // 0.9.21: NETPLAY > ROUTER PORT (AUTO / OFF)
-        kNetWheelRow        // 0.9.24: NETPLAY > QUICK CHAT BUTTON (SELECT / R3 / L3 / OFF)
+        kNetWheelRow,       // 0.9.24: NETPLAY > QUICK CHAT BUTTON (SELECT / R3 / L3 / OFF)
+        kNetPhrasesRow,     // 0.9.24: NETPLAY > QUICK CHAT MESSAGES (abre la pagina)
+        kPhrase0Row,        // 0.9.24: las 8 frases (kPhrase0Row + i)
+        kPhrase7Row = kPhrase0Row + 7,
+        kPhrasesResetRow    // 0.9.24: RESET MESSAGES
     };
     std::vector<ReplayRow> replays_;
     int replay_page_ = 0;
@@ -590,6 +607,7 @@ private:
     std::size_t name_cursor_ = 0;
     void name_edit_end();
     std::string chat_text_, chat_out_;  // 0.9.20: lo que se escribe en SAY y lo que sale
+    int phrase_blank_ = -1;             // 0.9.24: frase vaciada con ENTER (se ve en blanco hasta escribir)
     unsigned quick_ = 0;                // frase elegida en QUICK MESSAGE
     void draw_pad_test(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height) const;
 };
