@@ -858,7 +858,13 @@ bool Window::poll() {
             wheel_since_ns_ = t;
         }
         if (down && !wheel_open_ && other) wheel_spoiled_ = true;
-        if (down && !wheel_open_ && !wheel_spoiled_ && t - wheel_since_ns_ >= 300000000ull) wheel_open_ = true;
+        if (down && !wheel_open_ && !wheel_spoiled_ && t - wheel_since_ns_ >= 300000000ull) {
+            wheel_open_ = true;
+#ifdef KOFXI_WINDOWS_UI
+            // Mantenido para la rueda: al soltarlo no pone moneda (un toque corto si, como siempre).
+            if (wheel_button_ == SDL_GAMEPAD_BUTTON_BACK && !arcade_buttons_.empty()) arcade_buttons_[0].used = true;
+#endif
+        }
         if (wheel_open_ && wheel_pad) {
             float dx = 0, dy = 0;
             if (SDL_GetGamepadButton(wheel_pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) dx -= 1;
@@ -878,8 +884,10 @@ bool Window::poll() {
                 wheel_dir_ = (sector + 8) % 8;
             }
         }
+        if (wheel_tap_polls_ > 0) --wheel_tap_polls_;
         if (!down && wheel_down_) {
             wheel_down_ = false;
+            if (!wheel_open_ && !wheel_spoiled_) wheel_tap_polls_ = 4;  // toque corto: llega al juego ahora (moneda)
             if (wheel_open_) wheel_result_ = wheel_dir_;
             wheel_open_ = false;
             wheel_spoiled_ = false;
@@ -890,12 +898,7 @@ bool Window::poll() {
     auto key_down = [this, keys](int c) { return desktop_key(keys, c); };
     auto button_down = [this](SDL_Gamepad* g, int c) { return desktop_button(g, c); };
     bool coin[2]{};
-    // 0.9.24: Select es la moneda; en una partida en red, con la rueda en Select, no pone monedas (los atajos con
-    // Select siguen andando: se resuelven en ArcadeButtons::change).
-    if (wheel_pad && wheel_button_ == SDL_GAMEPAD_BUTTON_BACK && !arcade_buttons_.empty()) {
-        arcade_buttons_[0].queued = 0;
-        arcade_buttons_[0].allow_tap = false;
-    }
+
     for (std::size_t p = 0; p < arcade_buttons_.size(); ++p)
         coin[p] = arcade_buttons_[p].coin(escape_quits_ && !capturing_ && !captured_this_poll);
 #else
@@ -958,7 +961,9 @@ bool Window::poll() {
             if (g && wheel_open_) g = nullptr;  // 0.9.24: eligiendo en la rueda, el mando no juega
             if (g) {
                 if (gpad_[i].source == BindSource::Button && g == wheel_pad && gpad_[i].code == wheel_button_) {
-                    // 0.9.24: el boton de la rueda no llega al juego (si era la moneda, no pone)
+                    // 0.9.24: el boton de la rueda llega al juego solo como toque corto, al soltarlo (si es la
+                    // moneda, pone una); mantenido es la rueda.
+                    if (wheel_tap_polls_ > 0) digital_on = true;
                 } else if (gpad_[i].source == BindSource::Button) {
                     if (button_down(g, gpad_[i].code))
                         digital_on = true;
@@ -1042,6 +1047,7 @@ void Window::set_quick_wheel(int button) noexcept {
     wheel_button_ = button;
     wheel_down_ = wheel_open_ = wheel_spoiled_ = false;
     wheel_dir_ = wheel_result_ = -1;
+    wheel_tap_polls_ = 0;
 }
 
 void Window::set_text_mode(bool on) noexcept {

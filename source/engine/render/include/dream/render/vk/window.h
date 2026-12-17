@@ -146,8 +146,8 @@ public:
     // 0.9.24: rueda de frases rapidas con el mando de este PC (el primero). `button`: boton de SDL que se mantiene
     // (SDL_GamepadButton), o -1 fuera de una partida en red. Mantenido 0,3 s sin tocar otro boton abre la rueda; la
     // palanca o la cruceta eligen (0 arriba, 1 arriba-derecha... en sentido horario; -1 al centro) y al soltar se
-    // toma la eleccion. Mientras esta habilitada ese boton no llega al juego ni pone monedas, y con la rueda
-    // abierta el mando no juega.
+    // toma la eleccion. Un toque corto sigue llegando al juego al soltarlo (con SELECT, la moneda para volver a
+    // entrar en red); mantenido no. Con la rueda abierta el mando no juega.
     void set_quick_wheel(int button) noexcept;
     bool quick_wheel_open() const noexcept { return wheel_open_; }
     int quick_wheel_dir() const noexcept { return wheel_dir_; }
@@ -271,6 +271,7 @@ private:
     bool wheel_down_ = false, wheel_open_ = false, wheel_spoiled_ = false;
     std::uint64_t wheel_since_ns_ = 0;
     int wheel_dir_ = -1, wheel_result_ = -1;
+    unsigned wheel_tap_polls_ = 0;  // toque corto del boton de la rueda: llega al juego unos cuadros
     int mouse_x_ = -1, mouse_y_ = -1, mouse_wheel_ = 0;
     bool mouse_moved_ = false, mouse_click_[3] = {false, false, false};
     bool running_ = true;
