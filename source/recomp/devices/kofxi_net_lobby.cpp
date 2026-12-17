@@ -59,11 +59,12 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr std::uint32_t kMagic = 0x314E584Bu;  // "KXN1"
-constexpr std::uint16_t kProto = 8;  // 3: red local, ping y retraso automatico; 4: estado de arranque;
+constexpr std::uint16_t kProto = 9;  // 3: red local, ping y retraso automatico; 4: estado de arranque;
                                      // 5: nombre de cada jugador en el saludo (fase 9.4);
                                      // 6: internet con codigo, perforacion de NAT e IPv6 (fase 10.2);
                                      // 7: personajes desbloqueados por tiempo en los dos lados (9.9)
                                      // 8: claves X25519 en HELLO/WELCOME y partida cifrada (0.9.17)
+                                     // 9: el set (FT3/5/10) viaja en WELCOME (0.9.20)
 // Paquetes chicos (cabe en cualquier red, aun con MTU reducida) y enviados de a pocos: la ronda 9.2
 // mandaba 256 paquetes de 1 KB de golpe y en la red de la casa no llego ninguno.
 constexpr unsigned kChunk = 480;
@@ -597,6 +598,7 @@ struct Config {
     unsigned short port = 7000;
     unsigned delay = 2, window = 6, timeout = 300;
     bool delay_auto = false;  // el anfitrion elige el retraso segun el ping
+    unsigned ft = 0;          // 0.9.20: set (0 casual, 3, 5 o 10); lo elige el anfitrion y viaja en WELCOME
     unsigned adapt_max = 0;   // 0.9.17: con AUTO cada lado ajusta el suyo durante la partida (hasta 6, o 2 con AUTO LOW)
     std::string name;         // nombre del jugador (F2 -> NETPLAY -> NAME); vacio: el del PC
 };
@@ -648,6 +650,7 @@ void parse(const char* e, Config& c) {
             c.adapt_max = v == "auto" ? 6 : 2;
         }
         else if (k == "delay") c.delay = static_cast<unsigned>(std::clamp(std::atoi(v.c_str()), 0, 10));
+        else if (k == "ft") { const int n = std::atoi(v.c_str()); c.ft = n == 3 || n == 5 || n == 10 ? static_cast<unsigned>(n) : 0u; }
         else if (k == "window") c.window = static_cast<unsigned>(std::clamp(std::atoi(v.c_str()), 1, 12));
         else if (k == "timeout") c.timeout = static_cast<unsigned>(std::max(5, std::atoi(v.c_str())));
         else if (k == "test") c.test = true;
@@ -1098,6 +1101,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
     const std::string my_name = c.name.empty() ? clean_name(computer_name()) : c.name;
     std::string peer_name;
     unsigned window = c.window;
+    unsigned ft = c.ft;
     bool test = c.test;
     // Estado de arranque (saves/netplay.state): clave de esta sesion, huella del propio y si se usa.
     const std::string state_path = (fs::path(saves_dir) / "netplay.state").generic_string();
@@ -1162,7 +1166,7 @@ bool kofxi_net_lobby(const std::string& saves_dir, const std::string& session_di
         auto welcome = [&] {
             Writer w = msg(kWelcome);
             w.put(kProto).put(exe_h).put(data_h).put(static_cast<std::uint8_t>(window))
-                .put(static_cast<std::uint8_t>(test ? 1 : 0)).put(static_cast<std::uint8_t>(kNumFiles));
+                .put(static_cast<std::uint8_t>((test ? 1 : 0) | (ft << 1))).put(static_cast<std::uint8_t>(kNumFiles));
             for (auto s : sizes) w.put(s);
             w.put(static_cast<std::uint32_t>(blob.size())).put(chunks);
             put_name(w, my_name);
@@ -1535,7 +1539,12 @@ error_ui("THE SAVE DATA ARRIVED DAMAGED");
                 r.get<std::uint64_t>();
                 r.get<std::uint64_t>();
                 window = r.get<std::uint8_t>();
-                test = r.get<std::uint8_t>() != 0;
+                {   // 0.9.20: el bit 0 es `test`; el resto, el set que eligio el anfitrion (0, 3, 5 o 10)
+                    const auto tb = r.get<std::uint8_t>();
+                    test = (tb & 1) != 0;
+                    ft = tb >> 1;
+                    if (ft != 3 && ft != 5 && ft != 10) ft = 0;
+                }
                 const auto nf = r.get<std::uint8_t>();
                 for (unsigned i = 0; i < nf && i < kNumFiles; ++i) raw_total += (sizes[i] = r.get<std::uint32_t>());
                 const auto packed = r.get<std::uint32_t>();
@@ -1614,6 +1623,7 @@ error_ui("THE SAVE DATA ARRIVED DAMAGED");
                       ",window=" + std::to_string(window) + ",prefix" + (test ? ",test" : "") +
                       ",me=" + my_name + ",them=" + peer_name;
     if (c.delay_auto) net += ",adapt=" + std::to_string(c.adapt_max);
+    if (ft) net += ",ft=" + std::to_string(ft);
     {
         // Huella de ejecutable y datos (9.9.2): el anfitrion la compara con la de cada espectador.
         char t[48];

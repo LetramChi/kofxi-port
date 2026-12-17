@@ -250,6 +250,18 @@ struct Net {
     // con entradas supuestas puede mostrar un KO que el rollback despues deshace.
     unsigned wins[2] = {0, 0};
     int win_pending_side = -1, win_pending_frame = 0;
+    // 0.9.20: sets (ft = 0 casual, 3, 5 o 10; lo trae la sala del anfitrion), racha y la ultima pelea terminada.
+    unsigned ft = 0, set_wins[2] = {0, 0}, sets[2] = {0, 0}, streak[2] = {0, 0};
+    unsigned event_id = 0, event_streak = 0, event_score[2] = {0, 0};
+    int event_winner = -1;
+    bool event_set_won = false;
+    // 0.9.20: chat. Cada linea propia se reenvia hasta que el rival la confirma; las recibidas se cuentan una vez.
+    std::deque<std::string> chat_out;
+    unsigned char chat_seq = 0, chat_seen = 0;
+    bool chat_seen_any = false;
+    double chat_sent_us = 0;
+    unsigned chat_tries = 0;
+    std::vector<KofxiChatLine> chat_new;
     unsigned long long desync_frame = 0, desyncs = 0;
     unsigned last_rollback = 0, episode_frames = 0;
     std::uint64_t checksums = 0;
@@ -334,8 +346,40 @@ void sim_send(GekkoNetAddress* addr, const char* data, int length) {
 constexpr char kControlMagic[4] = {'K', 'X', 'C', '1'};
 constexpr char kControlBye = 'B';
 
+void send_control(char type, unsigned char value);
+
+std::string chat_clean(const unsigned char* t, std::size_t n) {
+    std::string out;
+    for (std::size_t i = 0; i < n && out.size() < 48; ++i) {
+        unsigned char c = t[i];
+        if (c >= 'a' && c <= 'z') c = static_cast<unsigned char>(c - 'a' + 'A');
+        if (c >= 32 && c < 127 && !(c == ' ' && out.empty())) out += static_cast<char>(c);
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
 void handle_control(const unsigned char* d, unsigned len) {
     if (len < 6) return;
+    if (d[4] == 'T') {  // 0.9.20: linea de chat: KXC1 'T' seq len texto
+        if (len < 7 || len < 7u + d[6]) return;
+        send_control('A', d[5]);  // siempre se confirma: la confirmacion anterior pudo perderse
+        if (N.chat_seen_any && N.chat_seen == d[5]) return;
+        N.chat_seen_any = true;
+        N.chat_seen = d[5];
+        const std::string text = chat_clean(d + 7, d[6]);
+        if (!text.empty()) N.chat_new.push_back({1 - N.player, N.peer_name, text});
+        return;
+    }
+    if (d[4] == 'A') {
+        if (!N.chat_out.empty() && d[5] == N.chat_seq) {
+            N.chat_out.pop_front();
+            ++N.chat_seq;
+            N.chat_tries = 0;
+            N.chat_sent_us = 0;
+        }
+        return;
+    }
     if (d[4] == 'D') {
         // El rival cambio el retraso de su control (fase 10.3). Solo informativo: GekkoNet ya recibe sus
         // entradas marcadas con el cuadro en que se aplican.
@@ -416,13 +460,38 @@ void send_control(char type, unsigned char value) {
     if (!N.base || N.solo) return;
     const char pkt[6] = {kControlMagic[0], kControlMagic[1], kControlMagic[2], kControlMagic[3], type,
                          static_cast<char>(value)};
-    for (int i = 0; i < 3; ++i) base_send_peer(pkt, sizeof pkt);  // UDP: tres veces por si se pierde uno
+    for (int i = 0; i < (type == 'A' ? 1 : 3); ++i) base_send_peer(pkt, sizeof pkt);  // UDP: tres veces por si se pierde uno
+}
+
+// Chat: la primera linea de la cola sale cada 0,2 s hasta que el rival la confirma (o 50 intentos: 10 s).
+void chat_pump() {
+    if (N.chat_out.empty() || !N.base || N.solo || N.remote_gone) return;
+    const double now = now_us();
+    if (N.chat_sent_us > 0 && now - N.chat_sent_us < 200000.0) return;
+    if (N.chat_tries >= 50) {
+        N.chat_out.pop_front();
+        ++N.chat_seq;
+        N.chat_tries = 0;
+        N.chat_sent_us = 0;
+        return;
+    }
+    const std::string& t = N.chat_out.front();
+    char pkt[7 + 48];
+    std::memcpy(pkt, kControlMagic, 4);
+    pkt[4] = 'T';
+    pkt[5] = static_cast<char>(N.chat_seq);
+    pkt[6] = static_cast<char>(t.size());
+    std::memcpy(pkt + 7, t.data(), t.size());
+    base_send_peer(pkt, 7 + t.size());
+    N.chat_sent_us = now;
+    ++N.chat_tries;
 }
 
 // Cuadros sin datos del rival: aviso a los 0,75 s, cuenta regresiva hasta la desconexion automatica
 // de GekkoNet, y aviso de recuperacion si vuelven a llegar.
 void update_link() {
     if (!N.started || N.remote_gone || N.last_rx_us <= 0) return;
+    chat_pump();
     const double now = now_us();
     if (now - N.last_ns_us > 250000.0) {
         gekko_network_stats(N.sess, 1 - N.player, &N.last_ns);
@@ -525,6 +594,7 @@ void init() {
         else if (k == "mcode") N.match_code = v;
         else if (k == "mtok") N.match_token = v;
         else if (k == "key") key_hex = v;
+        else if (k == "ft") { const int n = std::atoi(v.c_str()); N.ft = n == 3 || n == 5 || n == 10 ? static_cast<unsigned>(n) : 0u; }
         else if (k == "adapt") N.adapt_max = static_cast<unsigned>(std::clamp(std::atoi(v.c_str()), 0, 6));
     });
     N.adapt_on = N.adapt_max > 0;
@@ -916,6 +986,17 @@ bool kofxi_net_status(KofxiNetStatus& out) {
     out.side_mode[1] = static_cast<unsigned char>((N.match_sig >> 20) & 0xFu);
     out.wins[0] = N.wins[0];
     out.wins[1] = N.wins[1];
+    out.ft = N.ft;
+    for (int i = 0; i < 2; ++i) {
+        out.score[i] = N.ft ? N.set_wins[i] : N.wins[i];
+        out.sets[i] = N.sets[i];
+        out.streak[i] = N.streak[i];
+        out.event_score[i] = N.event_score[i];
+    }
+    out.event_id = N.event_id;
+    out.event_streak = N.event_streak;
+    out.event_winner = N.event_winner;
+    out.event_set_won = N.event_set_won;
     out.spectators = kofxi_spect_host_count();
     std::snprintf(out.watch_code, sizeof out.watch_code, "%s", kofxi_net_watch_code().c_str());
     {
@@ -1244,6 +1325,22 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
                             const std::string& who = w == N.player ? N.my_name : N.peer_name;
                             netlog("kofxi red: cuadro %d: gana P%d%s%s (marcador P1 %u - %u P2)\n", N.win_pending_frame,
                                    w + 1, who.empty() ? "" : " ", who.c_str(), N.wins[0], N.wins[1]);
+                            // 0.9.20: set y racha. Sale igual en los dos lados: viene de cuadros confirmados.
+                            ++N.set_wins[w];
+                            ++N.streak[w];
+                            N.streak[1 - w] = 0;
+                            N.event_winner = w;
+                            N.event_streak = N.streak[w];
+                            N.event_score[0] = N.ft ? N.set_wins[0] : N.wins[0];
+                            N.event_score[1] = N.ft ? N.set_wins[1] : N.wins[1];
+                            N.event_set_won = N.ft && N.set_wins[w] >= N.ft;
+                            if (N.event_set_won) {
+                                ++N.sets[w];
+                                netlog("kofxi red: P%d gana el set FT%u por %u - %u (sets P1 %u - %u P2)\n", w + 1, N.ft,
+                                       N.set_wins[0], N.set_wins[1], N.sets[0], N.sets[1]);
+                                N.set_wins[0] = N.set_wins[1] = 0;
+                            }
+                            ++N.event_id;
                         }
                         N.win_pending_side = -1;
                     }
@@ -1522,6 +1619,20 @@ unsigned kofxi_net_unconfirmed_tail() { return (N.on && !N.solo) ? N.window + N.
 void kofxi_net_set_local_delay(unsigned delay) {
     N.adapt_on = false;  // 0.9.17: elegido a mano: el automatico no lo vuelve a cambiar en esta partida
     g_pending_delay = static_cast<int>(std::min(delay, 6u));
+}
+
+void kofxi_net_chat_send(const std::string& text) {
+    if (!N.on || N.solo || !N.started || N.remote_gone) return;
+    const std::string t = chat_clean(reinterpret_cast<const unsigned char*>(text.data()), text.size());
+    if (t.empty() || N.chat_out.size() >= 8) return;
+    N.chat_out.push_back(t);
+    N.chat_new.push_back({N.player, N.my_name, t});
+}
+
+std::vector<KofxiChatLine> kofxi_net_chat_take() {
+    std::vector<KofxiChatLine> out;
+    out.swap(N.chat_new);
+    return out;
 }
 
 void kofxi_net_goodbye(int reason) {

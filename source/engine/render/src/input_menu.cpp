@@ -8,6 +8,10 @@
 
 namespace dream::render {
 namespace {
+// 0.9.20: frases de QUICK MESSAGE (para el mando).
+constexpr const char* kQuickChat[] = {"GG", "GOOD GAME", "ONE MORE?", "LAST ONE", "NICE", "SORRY", "LAG?", "BRB",
+                                      "READY", "WAIT", "THANKS", "BYE"};
+constexpr unsigned kQuickChatCount = sizeof kQuickChat / sizeof kQuickChat[0];
 using u32 = std::uint32_t;
 }
 
@@ -216,7 +220,7 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
         return {kOvlPlayersRow, kOvlP2NameRow, kOvlTeamsRow, kOvlInputsRow, kGapRow, kOvlStatsRow};
     if (page == kNetInfoPage)
         // Solo de la partida en red: detalle de la linea de red, espectadores y el cartel al mirar en vivo.
-        return {kOvlFullRow, kOvlWatchersRow, kOvlReplayInfoRow};
+        return {kOvlFullRow, kOvlWatchersRow, kOvlChatRow, kOvlReplayInfoRow};
     if (page == kTrainingPage)
         // 9.13: como TRAINING del port PS2: herramientas para mirar el juego en cualquier modo sin red (arcade, versus,
         // repeticiones). El medidor y las cajas tambien al ver una repeticion.
@@ -241,11 +245,12 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
     if (page == kNetplayPage) {
         // TEST CONTROLLER tambien mientras se espera al rival y durante la partida (fase 9.4).
         if (net_.state == 1) return {kNetStartRow, kGapRow, kNetOverlayRow, kNetPadTestRow};
-        if (net_.state == 2) return {kNetDelayRow, kGapRow, kNetOverlayRow, kNetPadTestRow, kGapRow2, kNetLeaveRow};
+        if (net_.state == 2) return {kNetChatRow, kNetQuickRow, kGapRow3, kNetDelayRow, kGapRow, kNetOverlayRow, kNetPadTestRow, kGapRow2, kNetLeaveRow};
         std::vector<int> rows{kNetNameRow, kNetModeRow};
         if (settings_.net_host) {
             rows.push_back(kNetDelayRow);
             rows.push_back(kNetWindowRow);
+            rows.push_back(kNetSetRow);
         } else {
             // Unirse: las partidas que esperan en la red local, la IP a mano y las recientes. El
             // retraso lo elige el anfitrion.
@@ -387,6 +392,7 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
         case kOvlStatsRow: val("FPS + STATS", onoff(settings_.show_fps)); break;
         case kOvlFullRow: val("STATS DETAIL", settings_.net_full_stats ? "FULL" : "SIMPLE"); break;
         case kOvlWatchersRow: val("SPECTATOR COUNT", onoff(settings_.show_watchers)); break;
+        case kOvlChatRow: val("CHAT", onoff(settings_.net_chat)); break;
         case kOvlReplayInfoRow: val(page_ == kReplaysPage ? "REPLAY INFO" : "LIVE INFO", onoff(settings_.replay_info)); break;
         // --- TRAINING ---
         case kOvlMeterRow: val("FRAME METER", onoff(settings_.frame_meter), "F6"); break;
@@ -581,6 +587,11 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
                                                                              : std::to_string(settings_.net_delay));
             break;
         case kNetWindowRow: val("MAX ROLLBACK", std::to_string(settings_.net_window)); break;
+        case kNetSetRow:
+            val("SET", settings_.net_set == 3 ? "FT3" : settings_.net_set == 5 ? "FT5" : settings_.net_set == 10 ? "FT10" : "CASUAL");
+            break;
+        case kNetChatRow: act("SAY", chat_text_.empty() ? "TYPE A MESSAGE" : chat_text_ + "_"); break;
+        case kNetQuickRow: val("QUICK MESSAGE", kQuickChat[quick_ % kQuickChatCount]); break;
         case kNetOverlayRow: act("NETPLAY INFO", ">"); break;
         case kNetPadTestRow: act("TEST CONTROLLER"); break;
         case kNetStartRow:
@@ -642,6 +653,7 @@ std::string SystemMenu::help_of(int id) const {
         case kOvlStatsRow: return "FRAMES PER SECOND AND, IN NETPLAY, THE CONNECTION.";
         case kOvlFullRow: return "SIMPLE: PING. FULL: ALSO ITS VARIATION AND THE ROLLBACK.";
         case kOvlWatchersRow: return "HOW MANY ARE WATCHING YOUR MATCH.";
+        case kOvlChatRow: return "SHOWS THE OTHER PLAYER'S MESSAGES AND YOURS. OFF: THEY ARE NOT SHOWN.";
         case kOvlReplayInfoRow: return "THE REPLAY / LIVE LINE WITH NAMES, TIME AND HELP.";
         case kOvlMeterRow: return "ONE CELL PER FRAME FOR EACH PLAYER: STARTUP, ACTIVE, RECOVERY, AND THE ADVANTAGE. OFFLINE AND REPLAYS.";
         case kTrainHitboxRow: return "THE COLLISION BOXES OF THE FIGHTERS AND THEIR PROJECTILES. OFFLINE AND REPLAYS.";
@@ -709,6 +721,9 @@ std::string SystemMenu::help_of(int id) const {
         case kNetRecentRow: return "THE LAST HOSTS YOU JOINED. ENTER CONNECTS.";
         case kNetDelayRow: return net_.state == 2 ? "ONLY YOUR SIDE. BEST BETWEEN ROUNDS." : "FRAMES OF DELAY. AUTO GOES BY THE PING.";
         case kNetWindowRow: return "THE MOST FRAMES THE GAME CAN GO BACK.";
+        case kNetSetRow: return "CASUAL KEEPS THE SCORE WITH NO END. FT3 / FT5 / FT10: FIRST TO THAT MANY WINS TAKES THE SET, THEN A NEW ONE STARTS.";
+        case kNetChatRow: return "TYPE ON THE KEYBOARD AND PRESS ENTER TO SEND. TAB OPENS THIS LINE FROM THE GAME.";
+        case kNetQuickRow: return "LEFT / RIGHT CHOOSE A MESSAGE, ENTER OR A SENDS IT.";
         case kNetOverlayRow: return "WHAT YOU SEE DURING NETPLAY.";
         case kNetStartRow: return net_.state == 1 ? "STOPS WAITING." : "STARTS.";
         case kNetLeaveRow: return armed_ == kNetLeaveRow ? "ENTER AGAIN: LEAVES AND RESTARTS OFFLINE." : "LEAVES AND RESTARTS OFFLINE.";
@@ -798,8 +813,19 @@ void SystemMenu::name_edit_end() {
     dirty_ = true;
 }
 
+bool SystemMenu::focus_chat() {
+    if (!open_ || net_.state != 2) return false;
+    page_ = kNetplayPage;
+    armed_ = -1;
+    const auto rows = visible_rows();
+    for (std::size_t i = 0; i < rows.size(); ++i)
+        if (rows[i] == kNetChatRow) { row_ = static_cast<int>(i); return true; }
+    return false;
+}
+
 bool SystemMenu::on_text_row() const {
     if (open_ && page_ == kOverlayPage) return current_row() == kOvlP2NameRow;
+    if (open_ && page_ == kNetplayPage && net_.state == 2) return current_row() == kNetChatRow;
     if (!open_ || page_ != kNetplayPage || net_.state != 0) return false;
     const auto rows = visible_rows();
     return row_ >= 0 && row_ < static_cast<int>(rows.size()) &&
@@ -946,6 +972,7 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
         case kOvlFullRow: settings_.net_full_stats = !settings_.net_full_stats; dirty_ = true; return Action::Changed;
         case kOvlComboRow: settings_.combo_damage = !settings_.combo_damage; dirty_ = true; return Action::Changed;
         case kOvlWatchersRow: settings_.show_watchers = !settings_.show_watchers; dirty_ = true; return Action::Changed;
+        case kOvlChatRow: settings_.net_chat = !settings_.net_chat; dirty_ = true; return Action::Changed;
         case kOvlReplayInfoRow: settings_.replay_info = !settings_.replay_info; dirty_ = true; return Action::Changed;
         case kOvlInputsRow: settings_.input_history = !settings_.input_history; dirty_ = true; return Action::Changed;
         case kOvlMeterRow: settings_.frame_meter = !settings_.frame_meter; dirty_ = true; return Action::Changed;
@@ -1013,6 +1040,18 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
         case kNetWindowRow:
             settings_.net_window = static_cast<unsigned>(std::clamp(static_cast<int>(settings_.net_window) + step, 4, 8));
             break;
+        case kNetSetRow: {
+            static const unsigned kSets[] = {0, 3, 5, 10};
+            unsigned i = 0;
+            for (unsigned k = 0; k < 4; ++k)
+                if (kSets[k] == settings_.net_set) i = k;
+            settings_.net_set = kSets[cycle(i, 4)];
+            break;
+        }
+        case kNetQuickRow:
+            quick_ = cycle(quick_ % kQuickChatCount, kQuickChatCount);
+            return Action::None;
+        case kNetChatRow: return Action::None;
         case kDisplayModeRow: return Action::ToggleFullscreen;
         case kWindowShapeRow:
             settings_.window_wide = !settings_.window_wide;
@@ -1206,7 +1245,7 @@ SystemMenu::Action SystemMenu::activate() {
         return Action::None;
     }
     if (id == kOvlPlayersRow || id == kOvlStatsRow || id == kOvlFullRow || id == kOvlComboRow ||
-        id == kOvlWatchersRow || id == kOvlReplayInfoRow || id == kOvlInputsRow || id == kOvlTeamsRow ||
+        id == kOvlWatchersRow || id == kOvlChatRow || id == kOvlReplayInfoRow || id == kOvlInputsRow || id == kOvlTeamsRow ||
         id == kOvlMeterRow || id == kTrainHitboxRow || id == kTrainBoxSyncRow || id == kTrainMeterPosRow || id == kTrainSpeedRow ||
         id == kTrainDummyRow || id == kTrainGuardRow ||
         id == kTrainGuardTypeRow || id == kTrainStanceRow || id == kTrainSwapRow || id == kTrainReversalRow ||
@@ -1288,6 +1327,17 @@ SystemMenu::Action SystemMenu::activate() {
         return Action::None;
     }
     if (id == kNetDelayRow || id == kNetWindowRow) return Action::None;
+    if (id == kNetSetRow) return adjust(1);
+    if (id == kNetChatRow) {
+        if (chat_text_.empty()) return Action::None;
+        chat_out_.swap(chat_text_);
+        chat_text_.clear();
+        return Action::ChatSend;
+    }
+    if (id == kNetQuickRow) {
+        chat_out_ = kQuickChat[quick_ % kQuickChatCount];
+        return Action::ChatSend;
+    }
     if (id == kUpdateRow && (update_failed_ || !update_can_)) {
         armed_ = -1;
         return Action::OpenDownloadPage;
@@ -1400,6 +1450,15 @@ SystemMenu::Action SystemMenu::back() {
 
 void SystemMenu::type_text(const std::string& text) {
     if (!open_ || text.empty()) return;
+    if (page_ == kNetplayPage && net_.state == 2) {  // 0.9.20: SAY
+        if (current_row() != kNetChatRow) return;
+        for (char c : text) {
+            if (c == '\x16') continue;
+            if (c == '\b') { if (!chat_text_.empty()) chat_text_.pop_back(); }
+            else if (c >= 32 && c < 127 && chat_text_.size() < 48 && !(c == ' ' && chat_text_.empty())) chat_text_ += c;
+        }
+        return;
+    }
     const bool p2_row = page_ == kOverlayPage && current_row() == kOvlP2NameRow;
     if (!p2_row && (page_ != kNetplayPage || net_.state != 0)) return;
     if (ip_edit_) ip_edit_end();

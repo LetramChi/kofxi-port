@@ -11,7 +11,7 @@
 int main(int argc, char** argv) {
     if (argc < 3) return 2;
     const bool host = std::strcmp(argv[1], "host") == 0;
-    std::string net = host ? "host,port=" + std::string(argv[2]) + ",delay=2,timeout=20"
+    std::string net = host ? "host,port=" + std::string(argv[2]) + ",delay=2,timeout=20,ft=5"
                            : "join=" + std::string(argv[2]) + ",port=" + std::string(argv[3]) + ",delay=2,timeout=20";
 #ifdef _WIN32
     _putenv_s("KOFXI_NET", net.c_str());
@@ -29,6 +29,7 @@ int main(int argc, char** argv) {
     }
     const std::string out = std::getenv("KOFXI_NET");
     const auto at = out.find(",key=");
+    std::printf("%s: set %s\n", side.c_str(), out.find(",ft=5") != std::string::npos ? "FT5" : "casual");  // 0.9.20
     std::printf("%s: OK %s\n", side.c_str(), at == std::string::npos ? "(sin clave)" : out.substr(at + 1, 4 + 64).c_str());
     return 0;
 }

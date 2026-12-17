@@ -68,6 +68,7 @@ enum class Control : unsigned {
     PointLoad,    // F8: volver al punto (como tocar TRAINING POINT)
     Pause,        // F10
     FrameStep,    // F12: un cuadro
+    Chat,         // Tab: escribir en el chat de la partida en red (0.9.20)
     Count
 };
 

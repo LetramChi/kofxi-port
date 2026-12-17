@@ -38,6 +38,7 @@ constexpr SDL_Scancode kScancodes[static_cast<unsigned>(Control::Count)] = {
     SDL_SCANCODE_UNKNOWN,
     SDL_SCANCODE_F2, SDL_SCANCODE_F3, SDL_SCANCODE_UNKNOWN, SDL_SCANCODE_F5, SDL_SCANCODE_F6,
     SDL_SCANCODE_F7, SDL_SCANCODE_F8, SDL_SCANCODE_F10, SDL_SCANCODE_F12,
+    SDL_SCANCODE_TAB,  // 0.9.20: chat en red
 };
 
 // The same controls on a pad, so somebody rebinding a pad does not have to reach for the keyboard
@@ -59,6 +60,7 @@ constexpr SDL_GamepadButton kNavButtons[static_cast<unsigned>(Control::Count)] =
     SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_BUTTON_INVALID,
     SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_BUTTON_INVALID,
     SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_BUTTON_INVALID, SDL_GAMEPAD_BUTTON_INVALID,
+    SDL_GAMEPAD_BUTTON_INVALID,
 };
 }  // namespace
 
@@ -635,7 +637,7 @@ bool Window::poll() {
         // '|' para "EQUIPO | NOMBRE": llega como texto, sea cual sea la tecla en ese teclado.
         if (ev.type == SDL_EVENT_TEXT_INPUT && !capturing_ && ev.text.text)
             for (const char* c = ev.text.text; *c; ++c)
-                if (*c == '|') typed_ += '|';
+                if (*c == '|' || *c == '?' || *c == '!' || *c == '\'') typed_ += *c;  // ? ! ' para el chat (0.9.20)
         if (ev.type == SDL_EVENT_KEY_DOWN && !capturing_) {
             const SDL_Keycode k = ev.key.key;
             if (k == SDLK_V && (ev.key.mod & SDL_KMOD_CTRL)) {

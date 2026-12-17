@@ -118,6 +118,16 @@ int main(int argc, char** argv) {
                     std::this_thread::sleep_for(std::chrono::seconds(2));
                     next = std::chrono::steady_clock::now();
                 }
+                // 0.9.20: chat. Cada lado manda tres lineas seguidas; las del otro tienen que llegar una vez y en orden.
+                static bool chat_sent = false;
+                if (!chat_sent && G.frame >= 300 && !kofxi_net_resim()) {
+                    chat_sent = true;
+                    for (int i = 1; i <= 3; ++i) kofxi_net_chat_send("hello " + std::to_string(i) + " from p" + std::to_string(g_player + 1) + "?");
+                }
+                for (const auto& l : kofxi_net_chat_take()) {
+                    std::printf("chat: P%d %s: %s\n", l.side + 1, l.name.c_str(), l.text.c_str());
+                    std::fflush(stdout);
+                }
                 G.step(g_kofxi_net_inputs[0], g_kofxi_net_inputs[1]);
                 if (!kofxi_net_resim()) {
                     next += std::chrono::microseconds(16667) +

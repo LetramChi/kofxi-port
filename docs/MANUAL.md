@@ -102,6 +102,7 @@ All function keys, F1 to F12. Since 9.13 they are the same as in the KOF XI PS2 
 | F11 | Fullscreen or windowed (also **Alt + Enter**). **Ctrl + F11** captures the presented frame. |
 | F12 | **One frame on**: pauses the game, then moves it one frame each time (held: one frame after another). |
 | Print Screen | Screenshot. |
+| Tab | In netplay: opens the chat line (**Netplay → Say**). Enter sends and goes back to the game, Esc cancels. |
 
 Each F key that changes an option shows its name and new value at the top of the picture for 2 seconds (for example **FRAME METER: ON**). Pause, One frame on, the training point, the frame meter and the hitboxes do nothing in netplay. While watching a replay, F10 and F12 use the replay's own pause and frame step.
 
@@ -303,6 +304,12 @@ Two PCs can play a versus match with rollback netcode ([GekkoNet](https://github
 **Before you play.** Map your controls on each PC in **F1 → Controls → Change Keys** as **player 1** (**Quick Remap** is the fastest way) and close the screen to save them, or use the quick remap in **Test Controller** (below). In netplay every player uses the player 1 controls of their own PC, even the one who appears as player 2. Controls are not sent to the other PC.
 
 **Your name.** The first row of **F1 → Netplay** is **NAME**, up to 24 characters (letters, digits, space, `-`, `.` and `|`, for example `SDX | LETRAM`). It starts as the computer name. Type it on the keyboard or paste it with **Ctrl+V**; with a gamepad press the bottom button on the row, change each letter with Up/Down, move with Left/Right and press the button again to finish. Letters are shown in capitals because the game font has no lowercase.
+
+**Sets, streak and chat (since 0.9.20).**
+
+- **Sets.** The host chooses **F1 → Netplay → Set**: **CASUAL** (the score counts up with no end), **FT3**, **FT5** or **FT10** (first to that many versus wins). The guest gets the host's choice. When someone reaches the target, a notice shows who won the set and the result, the score goes back to 0 - 0 and a new set starts; the connection stays up. The side panel shows the set next to the score (for example **FT5 3**).
+- **Win streak.** From two versus wins in a row, **STREAK N** appears under the score of the player who is winning. It is not reset by a new set; it ends when the other player wins. After every versus fight a notice in the middle shows the winner, the streak and the score for 3 seconds.
+- **Chat.** Press **Tab** during a match, type and press **Enter** (Esc cancels); while the line is open your keys do not reach the game. With a gamepad, open the menu and use **Netplay → Quick Message** (GG, ONE MORE?, LAG?, BRB...). Messages show at the bottom left for 8 seconds, up to 48 characters, in capitals. They travel encrypted like the rest of the match and spectators do not get them. **Netplay → Netplay Info → Chat** set to OFF hides them.
 
 **Connecting from the menu.**
 

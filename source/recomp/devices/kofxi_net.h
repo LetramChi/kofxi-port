@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace dream { class System; }
 namespace dream::sh4 { struct Ctx; }
@@ -57,6 +58,13 @@ struct KofxiNetStatus {
     bool fighting = false;                   // en plena pelea: hay sitio bajo CHALLENGER para los nombres
     unsigned char side_mode[2] = {};         // lados de la escena: 1 humano (si solo uno, juega contra la CPU)
     unsigned wins[2] = {0, 0};               // victorias de P1 y P2 en peleas versus de esta sesion
+    // 0.9.20: sets y racha. ft: 0 casual, o 3 / 5 / 10 (lo elige el anfitrion). score: lo que se muestra (las
+    // victorias del set en curso; en casual, las de la sesion). sets: sets ganados. streak: victorias seguidas.
+    unsigned ft = 0, score[2] = {0, 0}, sets[2] = {0, 0}, streak[2] = {0, 0};
+    // Ultima pelea versus terminada, para el aviso del centro: event_id sube con cada una.
+    unsigned event_id = 0, event_streak = 0, event_score[2] = {0, 0};
+    int event_winner = -1;
+    bool event_set_won = false;
     // Detalle para la linea FULL (fase 9.4b): variacion del ping, rollback maximo y promedio, envio.
     unsigned jitter = 0, rb_max = 0;
     float rb_avg = 0, kb_up = 0;
@@ -70,6 +78,15 @@ bool kofxi_net_status(KofxiNetStatus& out);
 // Cambia el retraso del control propio durante la partida (fase 10.3), 0-6. Se aplica en el cuadro
 // siguiente y se avisa al rival; puede llamarse desde cualquier hilo.
 void kofxi_net_set_local_delay(unsigned delay);
+
+// 0.9.20: chat de la partida (cifrado como el resto; los espectadores no lo reciben). Hasta 48 caracteres ASCII.
+struct KofxiChatLine {
+    int side = 0;        // 0 P1, 1 P2: quien lo escribio
+    std::string name, text;
+};
+void kofxi_net_chat_send(const std::string& text);
+// Lineas nuevas desde la ultima llamada (las propias y las del rival), en orden.
+std::vector<KofxiChatLine> kofxi_net_chat_take();
 // Texto corto del informe de cortes para el final de la partida (en ingles): vacio si no hubo nada que contar.
 std::string kofxi_net_gaps_text(const KofxiNetStatus& s);
 

@@ -650,7 +650,9 @@ net-harness-test:
 	  sleep 4; python3 -c "import sys; a=dict(l.split() for l in open('h0.txt')); b=dict(l.split() for l in open('h1.txt')); \
 	  c=[f for f in a if f in b and int(f) < 1870]; bad=[f for f in c if a[f]!=b[f]]; \
 	  print('red: %d cuadros comparados, %d distintos' % (len(c), len(bad))); sys.exit(1 if bad or len(c) < 1800 else 0)" && \
-	  grep -h "partida cifrada" logs/red/*.log | head -1 && grep -h "retraso automatico" logs/red/*.log
+	  grep -h "partida cifrada" logs/red/*.log | head -1 && grep -h "retraso automatico" logs/red/*.log && \
+	  test "$$(grep -c '^chat: P2 .*HELLO [123] FROM P2?' p0.out)" = 3 && test "$$(grep -c '^chat: P1 .*HELLO [123] FROM P1?' p1.out)" = 3 && \
+	  test "$$(grep '^chat: P2' p0.out | grep -o 'HELLO [123]' | tr -dc '123')" = 123 && echo "chat: 3 lineas de cada lado, una vez y en orden"
 .PHONY: net-harness-test
 
 # Sala (0.9.17): dos procesos se saludan por UDP local y acuerdan la misma clave de partida (nueva cada vez).
@@ -660,5 +662,6 @@ lobby-test: net-harness-test
 	  recomp/devices/kofxi_crypt.cpp build/net-harness/monocypher.o -lcurl -lpthread -o build/net-harness/lobby
 	cd build/net-harness && rm -rf saves-* session-* && (./lobby host 7311 > lh.out 2>&1 &) && sleep 0.5 && \
 	  ./lobby join 127.0.0.1:7311 7312 > lg.out 2>&1; sleep 1; cat lh.out lg.out | grep -E "OK|ERROR"; \
-	  test "$$(sed -n 's/^host: OK key=//p' lh.out)" = "$$(sed -n 's/^guest: OK key=//p' lg.out)" && grep -q "OK key=" lh.out && echo "sala: misma clave en los dos lados"
+	  test "$$(sed -n 's/^host: OK key=//p' lh.out)" = "$$(sed -n 's/^guest: OK key=//p' lg.out)" && grep -q "OK key=" lh.out && echo "sala: misma clave en los dos lados" && \
+	  grep -q "^host: set FT5" lh.out && grep -q "^guest: set FT5" lg.out && echo "sala: el set del anfitrion (FT5) llega al invitado"
 .PHONY: lobby-test

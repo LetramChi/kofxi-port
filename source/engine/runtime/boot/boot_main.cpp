@@ -35,6 +35,7 @@
 #pragma comment(lib, "dbghelp.lib")
 #endif
 #include <ctime>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -782,6 +783,11 @@ dream::render::SystemSettings load_settings(const std::string& path) {
             if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
             s.p2_name = kofxi_net_clean_name(v);
         }
+        else if (key == "net_set") {
+            const unsigned long n = std::strtoul(value.c_str(), nullptr, 10);
+            s.net_set = n == 3 || n == 5 || n == 10 ? static_cast<unsigned>(n) : 0u;
+        } else if (key == "net_chat")
+            s.net_chat = value != "off";
         else if (key == "net_window")
             s.net_window = static_cast<unsigned>(std::clamp(std::strtoul(value.c_str(), nullptr, 10), 4ul, 8ul));
         else if (key == "net_server") {
@@ -880,6 +886,8 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
     out << "take_other=" << s.take_other << '\n';
     out << "save_replays=" << (s.save_replays ? "on" : "off") << '\n';
     out << "net_window=" << s.net_window << '\n';
+    out << "net_set=" << s.net_set << '\n';
+    out << "net_chat=" << (s.net_chat ? "on" : "off") << '\n';
     if (!g_net_server.empty()) out << "net_server=" << g_net_server << '\n';
 #ifdef KOFXI_WINDOWS_UI
     if (std::filesystem::path(path).extension() == ".toml")
@@ -2053,6 +2061,15 @@ struct Live {
     std::chrono::steady_clock::time_point replay_msg_until{};
     std::string replay_msg;
     std::string copied_code;
+    // 0.9.20: chat (lineas en pantalla unos segundos) y aviso del fin de cada pelea versus en red.
+    bool chat_hotkey = false;
+    struct ChatShown {
+        KofxiChatLine line;
+        std::chrono::steady_clock::time_point until;
+    };
+    std::deque<ChatShown> chat_lines;
+    unsigned fight_event_seen = 0;
+    std::chrono::steady_clock::time_point fight_event_until{};
     // 0.9.19: SYSTEM > COPY REPORT. Lo justo para un reporte: version, sistema, GPU, ajustes que cambian el
     // comportamiento, el ultimo cierre (logs/crash.txt) y el final de logs/startup.log, con la carpeta del usuario
     // cambiada por ~ (no se manda el nombre del usuario).
@@ -2241,10 +2258,21 @@ struct Live {
         }
         if ((window.pressed(Control::Options) || window.pressed(Control::Menu)) &&
             !(menu.is_open() && menu.awaiting())) {
+            chat_hotkey = false;
             if (system.is_open()) close_system();
             else open_system();
             return;
         }
+        // 0.9.20: Tab abre el menu en NETPLAY > SAY durante una partida en red; al enviar (Enter) se cierra solo.
+        if (window.pressed(Control::Chat) && !system.is_open() && !menu.is_open()) {
+            KofxiNetStatus chat_net;
+            if (kofxi_net_status(chat_net) && chat_net.started && !chat_net.prefix && !chat_net.remote_gone) {
+                open_system();
+                chat_hotkey = system.focus_chat();
+                return;
+            }
+        }
+        if (!system.is_open()) chat_hotkey = false;
         // Repeticion (fase 11): Enter pausa, derecha avanza un cuadro en pausa, arriba/abajo cambian la
         // velocidad, W/RT saltan al round siguiente y Esc/B vuelven al juego. Esc no cierra el juego.
         {
@@ -2384,6 +2412,14 @@ struct Live {
                         page = g_update_info.page_url;
                     }
                     kofxi_update_open_page(page);
+                }
+                else if (action == dream::render::SystemMenu::Action::ChatSend) {
+                    kofxi_net_chat_send(system.take_chat());  // 0.9.20
+                    if (chat_hotkey) {
+                        chat_hotkey = false;
+                        settings = system.settings();
+                        close_system();
+                    }
                 }
                 else if (action == dream::render::SystemMenu::Action::CopyReport) {
                     window.set_clipboard(build_report());  // 0.9.19: SYSTEM > COPY REPORT
@@ -2731,6 +2767,7 @@ struct Live {
                                                                                    : std::to_string(s.net_delay);
         if (s.net_host) {
             net = "host,port=7000,delay=" + delay + ",window=" + std::to_string(s.net_window);
+            if (s.net_set) net += ",ft=" + std::to_string(s.net_set);  // 0.9.20
         } else {
             // El retraso lo elige el anfitrion (viaja en el GO); este es solo el valor de partida.
             std::string addr = s.net_address;
@@ -3060,6 +3097,71 @@ struct Live {
         if (!hint.empty()) centered(hint, s, dream::render::kUiGrey);
     }
 
+    // 0.9.20: el aviso del fin de cada pelea versus (ganador, racha y marcador; con FT, el set) y las lineas del
+    // chat, abajo a la izquierda sobre el juego.
+    void draw_net_social(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const KofxiNetStatus& ns, unsigned s) {
+        using dream::render::draw_text;
+        using dream::render::fill_rect;
+        using dream::render::text_height;
+        using dream::render::text_width;
+        using dream::render::TextStyle;
+        const auto now = std::chrono::steady_clock::now();
+        for (auto& l : kofxi_net_chat_take())
+            if (settings.net_chat) chat_lines.push_back({std::move(l), now + std::chrono::seconds(8)});
+        while (!chat_lines.empty() && (chat_lines.front().until < now || chat_lines.size() > 4)) chat_lines.pop_front();
+        if (ns.remote_gone) chat_lines.clear();
+        if (!chat_lines.empty()) {
+            const int lh = static_cast<int>(text_height(s)) + static_cast<int>(2 * s);
+            int y = gy(h, 372) - lh * static_cast<int>(chat_lines.size());
+            const int x = gx(w, 54);
+            for (const auto& c : chat_lines) {
+                const std::string who = (c.line.name.empty() ? std::string(c.line.side == 0 ? "P1" : "P2") : c.line.name) + ": ";
+                const int tw = static_cast<int>(text_width(who + c.line.text, s));
+                fill_rect(px, w, w, h, x - static_cast<int>(2 * s), y - static_cast<int>(s), tw + static_cast<int>(4 * s), lh, 0xC0141414u);
+                draw_text(px, w, w, h, x, y, who, TextStyle{c.line.side == 0 ? kHudRed : kHudBlue, 0, s});
+                draw_text(px, w, w, h, x + static_cast<int>(text_width(who, s)), y, c.line.text, TextStyle{kHudWhite, 0, s});
+                y += lh;
+            }
+        }
+        if (ns.event_id < fight_event_seen) fight_event_seen = ns.event_id;  // sesion nueva
+        if (ns.event_id != fight_event_seen) {
+            fight_event_seen = ns.event_id;
+            fight_event_until = now + std::chrono::seconds(ns.event_set_won ? 6 : 3);
+        }
+        if (now >= fight_event_until || ns.event_winner < 0 || ns.remote_gone || ns.unstable || menu.is_open() || system.is_open())
+            return;
+        const int wn = ns.event_winner;
+        const char* nm = (ns.player == wn) ? ns.name : ns.peer_name;
+        const std::string who = nm[0] ? nm : (wn == 0 ? "P1" : "P2");
+        const std::string score = std::to_string(ns.event_score[0]) + " - " + std::to_string(ns.event_score[1]);
+        std::vector<std::pair<std::string, std::uint32_t>> lines;
+        const unsigned big = std::max(2u, 2u * (w / kGuestWidth));
+        if (ns.event_set_won) {
+            lines.push_back({who + " WINS THE SET", dream::render::kUiOrange});
+            lines.push_back({"FT" + std::to_string(ns.ft) + "  " + score, kHudWhite});
+            if (ns.event_streak >= 2) lines.push_back({std::to_string(ns.event_streak) + " WIN STREAK", kHudYellow});
+            lines.push_back({"NEW SET  0 - 0", kHudGrey});
+        } else {
+            lines.push_back({who + " WINS", dream::render::kUiOrange});
+            if (ns.event_streak >= 2) lines.push_back({std::to_string(ns.event_streak) + " WIN STREAK", kHudYellow});
+            lines.push_back({(ns.ft ? "FT" + std::to_string(ns.ft) + "  " : std::string()) + score, kHudGrey});
+        }
+        unsigned tw = 0;
+        for (const auto& l : lines) tw = std::max(tw, text_width(l.first, big));
+        const int line = static_cast<int>(text_height(big)) + static_cast<int>(3 * big);
+        const int bw = static_cast<int>(tw) + static_cast<int>(16 * big);
+        const int bh = line * static_cast<int>(lines.size()) + static_cast<int>(6 * big);
+        const int bx = (static_cast<int>(w) - bw) / 2, by = gy(h, 150);
+        fill_rect(px, w, w, h, bx, by, bw, bh, 0xE0141414u);
+        fill_rect(px, w, w, h, bx, by, bw, static_cast<int>(2 * big), dream::render::kUiOrange);
+        int y = by + static_cast<int>(5 * big);
+        for (const auto& l : lines) {
+            draw_text(px, w, w, h, static_cast<int>(w) / 2 - static_cast<int>(text_width(l.first, big)) / 2, y, l.first,
+                      TextStyle{l.second, 0, big});
+            y += line;
+        }
+    }
+
     // Coordenadas del juego (640x480) a pixeles del cuadro, que puede estar a otra resolucion interna.
     static int gx(std::uint32_t w, int x) { return static_cast<int>(static_cast<long long>(x) * w / kGuestWidth); }
     static int gy(std::uint32_t h, int y) { return static_cast<int>(static_cast<long long>(y) * h / kGuestHeight); }
@@ -3156,6 +3258,7 @@ struct Live {
         if (!kofxi_net_status(ns)) return;
         if (!menu.is_open() && !system.is_open()) draw_net_banner(px, w, h, ns);
         const unsigned s = hud_scale(w);
+        draw_net_social(px, w, h, ns, s);
         // Nombres (fase 9.4b): P1 bajo su CHALLENGER a la izquierda, P2 bajo el suyo a la derecha, con
         // las victorias de la sesion. 9.9: siempre ahi arriba, en todas las pantallas y tambien contra la
         // CPU; no se mueven. F7 los oculta.
@@ -3166,7 +3269,13 @@ struct Live {
             const int top = gy(h, 23);
             // Victorias en peleas versus de esta sesion, en amarillo junto al nombre (como Flycast Dojo).
             const bool sc = settings.net_show_score;
-            const std::string w1 = sc ? "  " + std::to_string(ns.wins[0]) : "", w2 = sc ? std::to_string(ns.wins[1]) + "  " : "";
+            const auto streak = [&](int side) { return ns.streak[side] >= 2 ? "STREAK " + std::to_string(ns.streak[side]) : std::string(); };
+            const std::string w1 = sc ? "  " + std::to_string(ns.score[0]) + (ns.streak[0] >= 2 ? "  " + streak(0) : "") : "";
+            const std::string w2 = sc ? (ns.streak[1] >= 2 ? streak(1) + "  " : "") + std::to_string(ns.score[1]) + "  " : "";
+            if (sc && ns.ft) {
+                const std::vector<HudPiece> ft{{"FT" + std::to_string(ns.ft), kHudGrey}};
+                draw_pieces(px, w, h, gx(w, 320) - hud_width(ft, s) / 2, top, ft, s);
+            }
             const std::vector<HudPiece> p1{{"P1 ", kHudRed}, {n1[0] ? n1 : "-", kHudWhite}, {w1, kHudYellow}};
             const std::vector<HudPiece> p2{{w2, kHudYellow}, {std::string(n2[0] ? n2 : "-") + " ", kHudWhite}, {"P2", kHudBlue}};
             draw_pieces(px, w, h, gx(w, 65), top, p1, s);
@@ -3894,6 +4003,7 @@ struct Live {
         std::uint32_t name_ink = kHudWhite;
         bool show_wins = false;
         unsigned wins = 0;
+        unsigned ft = 0, streak = 0;  // 0.9.20: set (FT3/5/10) y racha de victorias
         bool show_team = false;
         std::string team[3];
         int leader = -1;  // miembro lider: insignia L y nombre en verde (como su barra en el juego)
@@ -3953,9 +4063,13 @@ struct Live {
             y += si;
         }
         if (d.show_wins) {
-            text(m, y + si, "WINS", kHudGrey, s);
-            text(m + static_cast<int>(text_width("WINS ", s)) + si, y - si, std::to_string(d.wins), kHudYellow, 2 * s);
+            const std::string label = d.ft ? "FT" + std::to_string(d.ft) : std::string("WINS");
+            text(m, y + si, label, kHudGrey, s);
+            text(m + static_cast<int>(text_width(label + " ", s)) + si, y - si, std::to_string(d.wins), kHudYellow, 2 * s);
             y += static_cast<int>(text_height(2 * s)) + m;
+            // 0.9.20: la racha, desde 2 seguidas; la linea queda reservada para que el panel no salte.
+            if (d.streak >= 2) text(m, y, "STREAK " + std::to_string(d.streak), kHudYellow, s);
+            y += lh;
         }
         if (d.show_team) {
             rule(y);
@@ -4046,7 +4160,9 @@ struct Live {
                 const char* n = (ns.player == 1) == (side == 0) ? ns.name : ns.peer_name;
                 d.name = n[0] ? n : "-";
                 d.show_wins = players == 2;
-                d.wins = ns.wins[side];
+                d.wins = ns.score[side];
+                d.ft = ns.ft;
+                d.streak = ns.streak[side];
             } else if (players > 0 && rs.playing && !rs.kind.empty()) {
                 const std::string& n = side == 0 ? rs.p1 : rs.p2;
                 if (!n.empty() && n != d.tag) d.name = n;

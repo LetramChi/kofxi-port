@@ -179,6 +179,8 @@ struct SystemSettings {
     bool net_watch = false;          // con net_host apagado: mirar como espectador (9.9.2) en vez de jugar
     std::string net_address;         // IP del anfitrion, para unirse
     unsigned net_delay = kNetDelayAuto;  // retraso de entrada: 0..6, o automatico segun el ping (anfitrion)
+    unsigned net_set = 0;            // 0.9.20: set que propone el anfitrion: 0 casual, 3, 5 o 10 (first to)
+    bool net_chat = true;            // 0.9.20: mostrar el chat de la partida
     unsigned net_window = 6;         // rollback maximo en cuadros, 4..8 (lo decide el anfitrion)
     std::vector<std::string> net_recent;  // ultimas IPs a las que se unio (hasta 5, la mas nueva primero)
     std::vector<std::string> net_recent_names;  // nombre del rival de cada IP reciente (puede ir vacio)
@@ -269,7 +271,8 @@ public:
                         OpenDownloadPage, JoinP2, RecRecord, RecPlay, RecClear,
                         TakeOver, TakeRetry, TakeResume, ReplayStop,
                         Pause, FrameStep,  // 9.13: TRAINING > PAUSE / ONE FRAME ON
-                        CopyReport };      // 0.9.19: SYSTEM > COPY REPORT
+                        CopyReport,        // 0.9.19: SYSTEM > COPY REPORT
+                        ChatSend };        // 0.9.20: NETPLAY > SAY / QUICK MESSAGE (el texto: take_chat())
     // Pagina REPLAYS (fase 11): una fila por repeticion, de 10 en 10.
     struct ReplayRow {
         std::string label, value, team1, team2;
@@ -330,6 +333,10 @@ public:
     bool on_text_row() const;
     // Editando un texto con mando o flechas (NAME o HOST IP).
     bool text_editing() const noexcept { return ip_edit_ || name_edit_; }
+    // 0.9.20: chat. focus_chat deja el cursor en NETPLAY > SAY (solo en partida); take_chat entrega lo que se
+    // mando con Action::ChatSend.
+    bool focus_chat();
+    std::string take_chat() { std::string t; t.swap(chat_out_); return t; }
     // NETPLAY abierto en JOIN y sin conectar: boot_main busca partidas en la red local.
     // Pantalla CONTROLLER TEST (NETPLAY): boot_main le pasa en cada cuadro los botones del jugador 1
     // como los ve la placa (activos en bajo), que es justo lo que viaja en la partida en red.
@@ -499,7 +506,11 @@ private:
         kTrainBoxSyncRow,   // 0.9.15: TRAINING > BOXES WITH PICTURE
         kCtlMenuButtonRow,  // 0.9.17: CONTROLS > MENU BUTTON
         kCtlSocdRow,        // 0.9.19: CONTROLS > OPPOSITE DIRECTIONS (SOCD)
-        kCopyReportRow      // 0.9.19: SYSTEM > COPY REPORT
+        kCopyReportRow,     // 0.9.19: SYSTEM > COPY REPORT
+        kNetSetRow,         // 0.9.20: NETPLAY > SET (CASUAL / FT3 / FT5 / FT10), anfitrion
+        kNetChatRow,        // 0.9.20: NETPLAY > SAY (en partida)
+        kNetQuickRow,       // 0.9.20: NETPLAY > QUICK MESSAGE (en partida)
+        kOvlChatRow         // 0.9.20: NETPLAY INFO > CHAT
     };
     std::vector<ReplayRow> replays_;
     int replay_page_ = 0;
@@ -574,6 +585,8 @@ private:
     std::string& name_ref() { return name_p2_ ? settings_.p2_name : settings_.net_name; }
     std::size_t name_cursor_ = 0;
     void name_edit_end();
+    std::string chat_text_, chat_out_;  // 0.9.20: lo que se escribe en SAY y lo que sale
+    unsigned quick_ = 0;                // frase elegida en QUICK MESSAGE
     void draw_pad_test(std::uint32_t* rgba, unsigned pitch, unsigned width, unsigned height) const;
 };
 

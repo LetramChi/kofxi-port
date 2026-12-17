@@ -4,6 +4,15 @@ What changed in each version of the KOF XI Atomiswave PC port. Downloads are on 
 
 Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. Version 0.9.13 follows 9.12.1.
 
+## 0.9.20 — 2026-12-17
+
+Netplay sets, win streak and chat.
+
+- **Sets.** The host chooses **Netplay → Set**: **CASUAL**, **FT3**, **FT5** or **FT10**. When someone reaches the target a notice shows the winner and the result, the score goes back to 0 - 0 and a new set starts without dropping the connection.
+- **Win streak.** **STREAK N** under the score of the player with two or more versus wins in a row, and a notice in the middle after every versus fight with the winner, the streak and the score.
+- **Chat.** **Tab** opens a line to type (Enter sends); with a gamepad, **Netplay → Quick Message**. Encrypted like the rest of the match; spectators do not get it. **Netplay Info → Chat** hides it.
+- Netplay only connects with another 0.9.20. The fight simulation is the same as 0.9.14–0.9.19, so replays from those versions play with no warning.
+
 ## 0.9.19 — 2026-12-17
 
 - **Opposite directions (SOCD).** **Controls → Opposite Directions**: what the game gets when left + right or up + down are held together, as with a hitbox controller or a keyboard. **NEUTRAL** (default, like an arcade stick), **UP PRIORITY** (the usual hitbox rule), **LAST INPUT** or **OFF** (as before). Each PC uses its own setting, also in netplay.
