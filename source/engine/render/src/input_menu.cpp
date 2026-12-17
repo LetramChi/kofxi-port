@@ -517,7 +517,7 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
         }
         // --- SYSTEM ---
         case kLatencyRow: val("INPUT LAG", settings_.low_latency ? "LOW" : "CLASSIC"); break;
-        case kRunAheadRow: val("RUN-AHEAD", settings_.run_ahead ? "1 FRAME" : "OFF"); break;
+        case kRunAheadRow: val("RUN-AHEAD", settings_.run_ahead == 2 ? "AUTO" : settings_.run_ahead ? "1 FRAME" : "OFF"); break;
         case kPresentRow: {
             static const char* const kPresent[] = {"VSYNC", "IMMEDIATE", "MAILBOX"};
             val("PRESENT", kPresent[std::min(settings_.present, 2u)]);
@@ -709,7 +709,7 @@ std::string SystemMenu::help_of(int id) const {
                 default: return "OPPOSITE DIRECTIONS REACH THE GAME AS THEY ARE (LEAVE IT TO YOUR CONTROLLER).";
             }
         case kLatencyRow: return "LOW: THE CONTROLLERS ARE READ RIGHT BEFORE EACH FRAME.";
-        case kRunAheadRow: return "1 FRAME: ONE FRAME LESS OF DELAY OFFLINE, AT THE COST OF MORE CPU.";
+        case kRunAheadRow: return "1 FRAME: ONE FRAME LESS OF DELAY OFFLINE, AT THE COST OF MORE CPU. AUTO: TURNS ON ONLY IF THIS PC HAS ROOM.";
         case kPresentRow: return "VSYNC: NO TEARING. IMMEDIATE AND MAILBOX: LESS DELAY.";
         case kGpuRow: return "ON PCS WITH TWO: AUTO AND DEDICATED USE THE FAST ONE. USED THE NEXT TIME THE GAME STARTS.";
         case kVolumeRow: return "THE GAME'S VOLUME. F9 MUTES IT.";
@@ -1082,7 +1082,9 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
         case kRunAheadRow:
             // 9.8: solo OFF y 1. El nivel 2 da tirones entre rounds (la rafaga emula de golpe las cargas
             // del juego); vuelve cuando eso este resuelto.
-            settings_.run_ahead = settings_.run_ahead ? 0u : 1u;
+            // 0.9.23: OFF -> AUTO -> 1 FRAME (0, 2, 1).
+            settings_.run_ahead = step >= 0 ? (settings_.run_ahead == 0 ? 2u : settings_.run_ahead == 2 ? 1u : 0u)
+                                            : (settings_.run_ahead == 0 ? 1u : settings_.run_ahead == 1 ? 2u : 0u);
             break;
         case kPresentRow:
             settings_.present = cycle(settings_.present, 3);

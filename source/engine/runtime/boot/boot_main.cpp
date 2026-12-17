@@ -105,6 +105,53 @@ int kofxi_runahead_render_mode();  // -1 sin run-ahead, 0 no dibujar este render
 bool kofxi_runahead_take_present();  // presentar en este vblank (ultimo cuadro adelantado)
 bool kofxi_runahead_real_vblank();   // vblank real sin rafaga desde el anterior: presentarlo normal (10.5)
 void kofxi_runahead_tick(double work_ms);  // trabajo de un cuadro real con su rafaga (seguro automatico)
+
+// 0.9.23: RUN-AHEAD AUTO y el seguro del sonido. Viven aqui (no en kofxi_idle.cpp) porque no son simulacion:
+// solo deciden cuando pedir el run-ahead. AUTO empieza apagado y lo enciende cuando el PC demuestra margen (10 s
+// seguidos con el trabajo de cada cuadro bajo 16 ms y bajo 5 ms en promedio: con la rafaga el trabajo es mas o
+// menos el doble). Un corte de sonido con el run-ahead andando lo apaga dos minutos, en AUTO y en 1 FRAME.
+namespace ra_auto {
+unsigned user = 0;        // lo elegido en el menu: 0 OFF, 1 un cuadro, 2 AUTO
+unsigned n = 0, over = 0, hold = 0;
+double sum = 0;
+bool said = false;
+inline void apply(unsigned setting) {
+    user = std::min(setting, 2u);
+    n = over = hold = 0;
+    sum = 0;
+    kofxi_runahead_set(user == 1 ? 1u : 0u);
+}
+inline void tick(double work_ms) {
+    if (work_ms > 200.0) return;  // pausa (menu, ventana movida)
+    if (hold > 0) {
+        if (--hold == 0 && user == 1) kofxi_runahead_set(1);
+        return;
+    }
+    if (user != 2 || kofxi_runahead_active()) return;
+    ++n;
+    sum += work_ms;
+    if (work_ms > 16.0) ++over;
+    if (n < 600) return;
+    const double avg = sum / n;
+    if (avg < 5.0 && over == 0) {
+        kofxi_runahead_set(1);
+        std::fprintf(stderr, "kofxi run-ahead AUTO: se enciende (trabajo por cuadro prom %.1f ms)\n", avg);
+    } else if (!said) {
+        said = true;
+        std::fprintf(stderr, "kofxi run-ahead AUTO: sigue apagado (trabajo por cuadro prom %.1f ms, %u sobre 16 ms)\n", avg, over);
+    }
+    n = over = 0;
+    sum = 0;
+}
+inline void audio_short() {
+    if (!kofxi_runahead_active()) return;
+    kofxi_runahead_set(0);
+    hold = 7200;  // dos minutos
+    n = over = 0;
+    sum = 0;
+    std::fprintf(stderr, "kofxi run-ahead: corte de sonido; se apaga dos minutos\n");
+}
+}  // namespace ra_auto
 // Opt-in direct fight entry, run at the vblank boundary (register_devices.cpp).
 void kofxi_direct_entry_vblank(dream::System& sys);
 // State hashes are sampled synchronously at the VBlank-out boundary.
@@ -633,7 +680,8 @@ dream::render::SystemSettings load_settings(const std::string& path) {
         else if (key == "low_latency")
             s.low_latency = value != "off";
         else if (key == "run_ahead")
-            s.run_ahead = static_cast<unsigned>(std::clamp(std::atoi(value.c_str()), 0, 1));  // 9.8: 2 pasa a 1
+            s.run_ahead = value == "auto" ? 2u  // 0.9.23
+                                            : static_cast<unsigned>(std::clamp(std::atoi(value.c_str()), 0, 1));  // 9.8: 2 pasa a 1
         else if (key == "gpu")
             s.gpu = value == "integrated" ? 1u : value == "dedicated" ? 2u : 0u;
         else if (key == "overlay") {
@@ -816,7 +864,7 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
         << '\n';
     out << "fps=" << (s.show_fps ? "on" : "off") << '\n';
     out << "low_latency=" << (s.low_latency ? "on" : "off") << '\n';
-    out << "run_ahead=" << std::min(s.run_ahead, 2u) << '\n';
+    out << "run_ahead=" << (s.run_ahead == 2 ? std::string("auto") : std::to_string(std::min(s.run_ahead, 1u))) << '\n';
     if (s.overlay_set) out << "overlay=" << (s.overlay ? "on" : "off") << '\n';
     out << "gpu=" << (s.gpu == 1 ? "integrated" : s.gpu == 2 ? "dedicated" : "auto") << '\n';
     out << "window=" << (s.window_wide ? "16:9" : "4:3") << '\n';
@@ -1483,6 +1531,10 @@ struct Live {
     // que ese cuadro se entrego a la pantalla. No cuenta lo que tarda el juego en reaccionar ni el monitor.
     std::chrono::steady_clock::time_point pending_poll{}, frame_poll{};
     double lat_sum_ms = 0, lat_max_ms = 0, acquire_sum_ms = 0;
+    double lat_show_sum = 0, lat_shown_ms = 0;  // 0.9.23: lectura de input lag en pantalla
+    unsigned lat_show_n = 0;
+    std::uint64_t ra_starved_seen = 0;
+    bool ra_starved_known = false;
     std::uint64_t lat_n = 0;
     void mark_frame_input() noexcept { frame_poll = pending_poll; }
 
@@ -1910,8 +1962,21 @@ struct Live {
                 lat_sum_ms += ms;
                 lat_max_ms = std::max(lat_max_ms, ms);
                 ++lat_n;
+                // 0.9.23: la lectura en pantalla (FPS + STATS): promedio del ultimo segundo.
+                lat_show_sum += ms;
+                if (++lat_show_n >= 60) {
+                    lat_shown_ms = lat_show_sum / lat_show_n;
+                    lat_show_sum = 0;
+                    lat_show_n = 0;
+                }
             }
             frame_poll = {};
+        }
+        // 0.9.23: un corte de sonido con el run-ahead andando lo baja (el PC no alcanza).
+        if (g_live_sink) {
+            if (ra_starved_known && g_live_sink->starved > ra_starved_seen) ra_auto::audio_short();
+            ra_starved_seen = g_live_sink->starved;
+            ra_starved_known = true;
         }
         // Cada 30 s en startup.log: cuanto tarda lo que se leyo del control en llegar a la pantalla.
         if (presented % 1800 == 0 && lat_n) {
@@ -1920,7 +1985,7 @@ struct Live {
                         "INPUT LAG %s, PRESENT %s, RUN-AHEAD %u\n",
                         lat_sum_ms / static_cast<double>(lat_n), lat_max_ms, static_cast<unsigned long long>(lat_n),
                         acquire_sum_ms / 1800.0, settings.low_latency ? "LOW" : "CLASSIC",
-                        kModes[std::min(settings.present, 2u)], std::min(settings.run_ahead, 2u));
+                        kModes[std::min(settings.present, 2u)], kofxi_runahead_active() ? 1u : 0u);
             lat_sum_ms = lat_max_ms = 0;
             lat_n = 0;
         }
@@ -2092,7 +2157,7 @@ struct Live {
         static const char* const kPresent[] = {"vsync", "immediate", "mailbox"};
         static const char* const kSocd[] = {"neutral", "up priority", "last input", "off"};
         r += std::string("\nSettings: input lag ") + (settings.low_latency ? "low" : "classic") + ", run-ahead " +
-             (settings.run_ahead ? "1" : "off") + ", present " + kPresent[std::min(settings.present, 2u)] +
+             (settings.run_ahead == 2 ? "auto" : settings.run_ahead ? "1" : "off") + ", present " + kPresent[std::min(settings.present, 2u)] +
              ", opposite directions " + kSocd[std::min(settings.socd, 3u)];
         if (std::ifstream crash{"logs/crash.txt"}) {
             std::string line, what, version;
@@ -2661,7 +2726,7 @@ struct Live {
         settings = system.settings();
         settings_dirty = true;
         apply_cheats_from_settings(settings);
-        kofxi_runahead_set(settings.run_ahead);
+        ra_auto::apply(settings.run_ahead);
         kofxi_replay_set_record(settings.save_replays);
         presenter.sharp_plus = settings.sharp_plus;
         presenter.crt = settings.crt;
@@ -3280,7 +3345,7 @@ struct Live {
         const std::string fps = show_fps ? [&] {
             char b[32];
             std::snprintf(b, sizeof b, "%.0f FPS %.2fX", fps_shown, speed_shown);
-            return std::string(b);
+            return std::string(b) + lag_text();
         }() : std::string();
         // A la derecha entre CREDIT(S) y el anillo de P2; a la izquierda (cuando el nombre de P2 ocupa la
         // derecha) entre el anillo de P1 y CREDIT(S).
@@ -4331,6 +4396,7 @@ struct Live {
             char b[32];
             std::snprintf(b, sizeof b, "%.0f FPS %.2fX", fps_shown, speed_shown);
             data[0].foot.push_back({b, kHudGrey});
+            if (const std::string lag = lag_text(); !lag.empty()) data[0].foot.push_back({lag.substr(2), kHudGrey});
         }
         if (net) {
             std::string status, short_status;
@@ -4380,6 +4446,17 @@ struct Live {
         }
     }
 #endif
+
+    // 0.9.23: lectura de input lag junto a los FPS: lo que tarda en llegar a la pantalla lo que se leyo del control
+    // (este PC; no incluye los cuadros propios del juego ni el monitor). RA1: el run-ahead esta quitando un cuadro.
+    std::string lag_text() const {
+        if (lat_shown_ms <= 0) return {};
+        char b[40];
+        const unsigned ra = kofxi_runahead_active() ? 1u : 0u;
+        if (ra) std::snprintf(b, sizeof b, "  LAG %.0fMS RA%u", lat_shown_ms, ra);
+        else std::snprintf(b, sizeof b, "  LAG %.0fMS", lat_shown_ms);
+        return b;
+    }
 
     void draw_counter(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
         KofxiNetStatus ns;
@@ -5363,7 +5440,7 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
     }
     if (std::getenv("KOFXI_POINT_TEXTURES")) boot_settings.bilinear = false;
     apply_cheats_from_settings(boot_settings);
-    kofxi_runahead_set(boot_settings.run_ahead);
+    ra_auto::apply(boot_settings.run_ahead);
     // GPU elegida en SYSTEM (equipos con dos GPU). La variable KOFXI_GPU, si existe, gana.
     if (boot_settings.gpu != 0 && !std::getenv("KOFXI_GPU")) {
         const char* gpu = boot_settings.gpu == 1 ? "integrada" : "dedicada";
@@ -5995,6 +6072,7 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
                 // El arranque de la red a toda velocidad no cuenta (antes inflaba "sobre 16 ms" con ~150 cuadros).
                 if (ra_wake != std::chrono::steady_clock::time_point{} && !kofxi_net_fast_forward()) {
                     kofxi_runahead_tick(std::chrono::duration<double, std::milli>(now - ra_wake).count());
+                    ra_auto::tick(std::chrono::duration<double, std::milli>(now - ra_wake).count());  // 0.9.23
                     kofxi_prof_frame(sys.spg.frames(), std::chrono::duration<double, std::milli>(now - ra_wake).count());
                 }
                 ra_wake = std::chrono::steady_clock::now();

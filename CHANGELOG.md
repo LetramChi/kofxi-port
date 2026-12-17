@@ -4,6 +4,12 @@ What changed in each version of the KOF XI Atomiswave PC port. Downloads are on 
 
 Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. Version 0.9.13 follows 9.12.1.
 
+## 0.9.23 — 2026-12-17
+
+- **Run-Ahead AUTO.** **System → Run-Ahead** has a new **AUTO** value: it turns run-ahead on by itself only when this PC shows room for it, and off again when it does not. A cut in the sound now switches run-ahead off for two minutes in every mode.
+- **Input lag readout.** **FPS + Stats** also shows **LAG n MS**, the time from reading the controller to the picture on this PC, and **RA1** while run-ahead is taking a frame off.
+- Netplay only connects with another 0.9.23. The fight simulation is the same as 0.9.14–0.9.22, so replays from those versions play with no warning.
+
 ## 0.9.22 — 2026-12-17
 
 - **Reconnection.** When the connection drops for more than 12 seconds, both sides try to find each other again for 60 seconds, with no new code. If they do, the match starts again at character select with the score, the set and the streak as they were. Only the same opponent can come back: the key of the cut session is mixed into the new one.
