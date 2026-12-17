@@ -554,9 +554,21 @@ std::string match_code_of(const std::string& text) {
     return code.size() == 6 && letter ? code : std::string();
 }
 
+// 0.9.18: Steam Deck (SteamDeck=1 lo pone Steam; el fabricante de la placa es Valve).
+bool is_steam_deck() {
+    if (const char* e = std::getenv("SteamDeck"); e && std::string(e) == "1") return true;
+#ifdef __linux__
+    std::ifstream vendor("/sys/class/dmi/id/sys_vendor");
+    std::string v;
+    if (std::getline(vendor, v) && v.rfind("Valve", 0) == 0) return true;
+#endif
+    return false;
+}
+
 dream::render::SystemSettings load_settings(const std::string& path) {
     dream::render::SystemSettings s{};
     bool legacy_judge_p1 = false;
+    bool deck_menu_done = false;
     std::ifstream file;
     std::istringstream profile;
 #ifdef KOFXI_WINDOWS_UI
@@ -623,6 +635,8 @@ dream::render::SystemSettings load_settings(const std::string& path) {
             s.cheat_tag[1] = value == "on";
         else if (key == "cheat_p2_ko")
             s.cheat_p2_ko = value == "on";
+        else if (key == "menu_button_deck")
+            deck_menu_done = value == "1";
         else if (key == "menu_button")
             s.menu_button = value == "select_rb" ? 1u : value == "select_start" ? 2u : 0u;
         else if (key == "cheat_judge")
@@ -751,6 +765,9 @@ dream::render::SystemSettings load_settings(const std::string& path) {
     }
     if (legacy_judge_p1 && s.cheat_judge == 0) s.cheat_judge = 1;
     if (s.net_name.empty()) s.net_name = kofxi_net_default_name();  // el nombre del PC
+    // 0.9.18: en la Steam Deck el boton Steam (Guide) es de Steam: el menu abre con SELECT + START. Se aplica una
+    // vez (tambien sobre la configuracion de la 0.9.17, que guardaba GUIDE); despues vale lo que elija el jugador.
+    if (!deck_menu_done && is_steam_deck()) s.menu_button = 2;
     return s;
 }
 
@@ -779,6 +796,7 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
     out << "cheat_p2_ko=" << (s.cheat_p2_ko ? "on" : "off") << '\n';
     out << "cheat_judge=" << s.cheat_judge << '\n';
     out << "menu_button=" << (s.menu_button == 1 ? "select_rb" : s.menu_button == 2 ? "select_start" : "guide") << '\n';
+    if (is_steam_deck()) out << "menu_button_deck=1\n";
     out << "cheat_round_time=" << s.cheat_round_time << '\n';
     out << "cheat_p1_ko=" << (s.cheat_p1_ko ? "on" : "off") << '\n';
     out << "unlock_bosses=" << (s.unlock_bosses ? "on" : "off") << '\n';
