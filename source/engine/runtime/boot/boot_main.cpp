@@ -122,6 +122,8 @@ void kofxi_attach_input(dream::System& sys, dream::maple::Bus& maple,
 #include "dream/render/display_list.h"
 #include "dream/render/framebuffer.h"
 #include "dream/render/input_menu.h"
+#include "dream/render/socd.h"
+#include "kofxi_crash.h"
 #include "dream/render/overlay.h"
 #include "dream/render/screen_layout.h"
 #include "dream/render/vk/offscreen.h"
@@ -253,6 +255,29 @@ LONG WINAPI kofxi_crash_filter(EXCEPTION_POINTERS* info) {
     } else {
         std::fprintf(stderr, "crash: cannot write minidump %s (err %lu)\n", path,
                      static_cast<unsigned long>(::GetLastError()));
+    }
+    {   // 0.9.19: logs\\crash.txt, con lo mismo que en Linux y macOS (version, escena e inputs de la sesion).
+        char mod[MAX_PATH] = {};
+        char what[256];
+        std::snprintf(what, sizeof what, "exception 0x%08lx in %s+0x%llx",
+                      static_cast<unsigned long>(er->ExceptionCode),
+                      kofxi_module_name(er->ExceptionAddress, mod, sizeof mod),
+                      static_cast<unsigned long long>(kofxi_module_rva(er->ExceptionAddress)));
+        HANDLE t = ::CreateFileA("logs\\crash.txt", GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                 FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (t != INVALID_HANDLE_VALUE) {
+            kofxi::crash_write_report(
+                [](const char* text, std::size_t size, void* c) {
+                    DWORD done = 0;
+                    ::WriteFile(*static_cast<HANDLE*>(c), text, static_cast<DWORD>(size), &done, nullptr);
+                },
+                &t, what);
+            const char tail[] = "\nThe stack is in logs\\startup.log and logs\\crash.dmp.\n";
+            DWORD done = 0;
+            ::WriteFile(t, tail, sizeof tail - 1, &done, nullptr);
+            ::CloseHandle(t);
+            std::fprintf(stderr, "crash: details in logs\\crash.txt\n");
+        }
     }
     CONTEXT ctx = *info->ContextRecord;
     STACKFRAME64 frame{};
@@ -637,6 +662,8 @@ dream::render::SystemSettings load_settings(const std::string& path) {
             s.cheat_p2_ko = value == "on";
         else if (key == "menu_button_deck")
             deck_menu_done = value == "1";
+        else if (key == "socd")
+            s.socd = value == "up_priority" ? 1u : value == "last_input" ? 2u : value == "off" ? 3u : 0u;
         else if (key == "menu_button")
             s.menu_button = value == "select_rb" ? 1u : value == "select_start" ? 2u : 0u;
         else if (key == "cheat_judge")
@@ -797,6 +824,10 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
     out << "cheat_judge=" << s.cheat_judge << '\n';
     out << "menu_button=" << (s.menu_button == 1 ? "select_rb" : s.menu_button == 2 ? "select_start" : "guide") << '\n';
     if (is_steam_deck()) out << "menu_button_deck=1\n";
+    {
+        static const char* const kSocd[] = {"neutral", "up_priority", "last_input", "off"};
+        out << "socd=" << kSocd[std::min(s.socd, 3u)] << '\n';
+    }
     out << "cheat_round_time=" << s.cheat_round_time << '\n';
     out << "cheat_p1_ko=" << (s.cheat_p1_ko ? "on" : "off") << '\n';
     out << "unlock_bosses=" << (s.unlock_bosses ? "on" : "off") << '\n';
@@ -1946,8 +1977,12 @@ struct Live {
         }
     }
     std::chrono::steady_clock::time_point board_test_until{};  // F2 > System > BOARD TEST (9.9.1)
+    mutable dream::render::SocdState socd_state[2];
     void read_controls(dream::maple::ControllerState& pad, unsigned player = 0) const {
         read_controls_raw(pad, player);
+        if (player < 2)  // 0.9.19: CONTROLS > OPPOSITE DIRECTIONS, antes de que llegue al juego, a la red o a una repeticion
+            pad.buttons = static_cast<std::uint16_t>(
+                ~dream::render::socd_clean(static_cast<std::uint16_t>(~pad.buttons), settings.socd, socd_state[player]));
         if (player < 2 && input_gate[player]) {
             const auto held = static_cast<std::uint16_t>(~pad.buttons);
             input_gate[player] &= held;  // lo que se solto ya vuelve a contar
@@ -2018,6 +2053,50 @@ struct Live {
     std::chrono::steady_clock::time_point replay_msg_until{};
     std::string replay_msg;
     std::string copied_code;
+    // 0.9.19: SYSTEM > COPY REPORT. Lo justo para un reporte: version, sistema, GPU, ajustes que cambian el
+    // comportamiento, el ultimo cierre (logs/crash.txt) y el final de logs/startup.log, con la carpeta del usuario
+    // cambiada por ~ (no se manda el nombre del usuario).
+    std::string build_report() {
+        std::string r = "KOF XI report\nVersion: ";
+        r += kofxi::compat_id();
+#if defined(_WIN32)
+        r += "\nSystem: Windows";
+#elif defined(__APPLE__)
+        r += "\nSystem: macOS";
+#else
+        r += is_steam_deck() ? "\nSystem: Linux (Steam Deck)" : "\nSystem: Linux";
+        if (std::getenv("APPIMAGE")) r += ", AppImage";
+#endif
+        r += "\nGPU: " + window.context().caps().device_name;
+        static const char* const kPresent[] = {"vsync", "immediate", "mailbox"};
+        static const char* const kSocd[] = {"neutral", "up priority", "last input", "off"};
+        r += std::string("\nSettings: input lag ") + (settings.low_latency ? "low" : "classic") + ", run-ahead " +
+             (settings.run_ahead ? "1" : "off") + ", present " + kPresent[std::min(settings.present, 2u)] +
+             ", opposite directions " + kSocd[std::min(settings.socd, 3u)];
+        if (std::ifstream crash{"logs/crash.txt"}) {
+            std::string line, what, version;
+            while (std::getline(crash, line)) {
+                if (line.rfind("what: ", 0) == 0) what = line.substr(6);
+                if (line.rfind("version: ", 0) == 0) version = line.substr(9);
+                if (!what.empty() && !version.empty()) break;
+            }
+            std::error_code ec;
+            const auto when = std::filesystem::last_write_time("logs/crash.txt", ec);
+            const auto age = ec ? 0 : std::chrono::duration_cast<std::chrono::minutes>(
+                                          std::filesystem::file_time_type::clock::now() - when).count();
+            r += "\nLast crash: " + what + " (" + version + ", " + std::to_string(age / 60) + " h " +
+                 std::to_string(age % 60) + " min ago; logs/crash.txt)";
+        } else {
+            r += "\nLast crash: none";
+        }
+        r += "\n\nEnd of logs/startup.log:\n" + kofxi::log_tail("logs/startup.log", 40);
+        for (const char* var : {"HOME", "USERPROFILE"}) {
+            const char* home = std::getenv(var);
+            if (!home || std::strlen(home) < 4) continue;
+            for (std::size_t at = 0; (at = r.find(home, at)) != std::string::npos;) r.replace(at, std::strlen(home), "~");
+        }
+        return r;
+    }
     // Remapeo rapido en CONTROLLER TEST (fase 9.4): mantener START 2 s y luego pulsar, uno por uno,
     // A B C D E START COIN. Teclas van al teclado del jugador 1 y botones o ejes a su mando.
     int remap_step = -1;
@@ -2305,6 +2384,11 @@ struct Live {
                         page = g_update_info.page_url;
                     }
                     kofxi_update_open_page(page);
+                }
+                else if (action == dream::render::SystemMenu::Action::CopyReport) {
+                    window.set_clipboard(build_report());  // 0.9.19: SYSTEM > COPY REPORT
+                    show_note("REPORT COPIED: PASTE IT IN YOUR BUG REPORT", 3000);
+                    std::printf("system menu: COPY REPORT\n");
                 }
                 else if (action == dream::render::SystemMenu::Action::BoardTest) {
                     // 9.9.1: TEST de P1 apretado 0,4 s, como un toque de F3 (al salir, la placa reinicia).
@@ -6550,6 +6634,10 @@ int main(int argc, char** argv) {
     // nada en startup.log. Con una falla del programa se anota la direccion y se guarda logs\crash.dmp; con
     // una excepcion C++ sin atrapar, su texto. No hace nada mientras todo anda bien.
     if (!std::getenv("DREAM_CRASH_REPORT")) _putenv_s("DREAM_CRASH_REPORT", "logs\\crash.dmp");
+#endif
+#if defined(KOFXI_WINDOWS_UI)
+    // 0.9.19: tambien en Linux y macOS, el texto de una excepcion sin atrapar queda en el log (luego abort deja
+    // logs/crash.txt).
     std::set_terminate([] {
         try {
             if (const auto e = std::current_exception()) std::rethrow_exception(e);
@@ -6562,8 +6650,16 @@ int main(int argc, char** argv) {
         std::fflush(stderr);
         std::abort();
     });
+#endif
+#if defined(_WIN32) && defined(KOFXI_WINDOWS_UI)
     std::signal(SIGABRT, [](int) {
         std::fprintf(stderr, "abort: el programa se cerro con abort()\n");
+        if (std::FILE* f = std::fopen("logs\\crash.txt", "wb")) {  // 0.9.19
+            kofxi::crash_write_report(
+                [](const char* t, std::size_t n, void* c) { std::fwrite(t, 1, n, static_cast<std::FILE*>(c)); }, f,
+                "abort() (the program stopped itself; see logs\\startup.log)");
+            std::fclose(f);
+        }
         std::fflush(stderr);
         std::_Exit(3);
     });

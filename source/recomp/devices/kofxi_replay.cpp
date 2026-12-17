@@ -19,6 +19,7 @@
 #include "kofxi_cheats.h"
 #include "kofxi_deflate.h"
 #include "kofxi_input_snap.h"
+#include "kofxi_crash.h"
 #include "kofxi_net.h"
 #include "dream/runtime/system.h"
 #if __has_include("kofxi_compat_id.h")
@@ -860,6 +861,7 @@ void verify_close(bool ok, const std::string& what, std::uint32_t played) {
 
 void note_input(unsigned side, std::uint16_t buttons_active_low) {
     const auto held = static_cast<std::uint16_t>(~buttons_active_low);
+    kofxi::crash_note_input(side, held);  // 0.9.19: para logs/crash.txt
     auto& h = P.hist[side];
     if (!h.empty() && h.front().first == held) {
         ++h.front().second;
@@ -883,8 +885,9 @@ struct LiveHistory {
 } LH;
 
 void live_note(unsigned side, std::uint16_t buttons_active_low) {
-    if (!LH.on) return;
     const auto held = static_cast<std::uint16_t>(~buttons_active_low);
+    kofxi::crash_note_input(side, held);  // 0.9.19: para logs/crash.txt
+    if (!LH.on) return;
     auto& h = LH.hist[side];
     if (!h.empty() && h.front().first == held) {
         ++h.front().second;
@@ -1347,6 +1350,7 @@ void verify_step() {
 }  // namespace
 
 void kofxi_replay_frame_point(dream::System& sys) {
+    kofxi::crash_note_frame(kofxi_match_signature(sys.memory.ram()));  // 0.9.19: para logs/crash.txt
     live_merge();
     if (P.live && P.st == St::Pending) {
         if (P.f.inputs.size() < kLiveMargin && !P.live_ended) {
@@ -1852,6 +1856,7 @@ void kofxi_live_input_net(std::uint16_t p1, std::uint16_t p2, bool fight, bool c
     LH.cpu[1] = fight && cpu2;
     live_note(0, p1);
     live_note(1, p2);
+    kofxi::crash_note_frame(fight ? kSceneFight : 0u);  // en red: un cuadro confirmado
 }
 
 KofxiLiveInput kofxi_live_input() {

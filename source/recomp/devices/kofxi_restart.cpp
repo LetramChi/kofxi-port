@@ -1,5 +1,6 @@
 #include "kofxi_replay.h"
 #include "kofxi_restart.h"
+#include "kofxi_crash.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -171,6 +172,7 @@ bool restart_process() {
     // ellos (0.9.18): el AppImage monta el juego con un proceso aparte que lo sirve mientras siga
     // abierto un pipe heredado de este; si se cerraba tambien, el montaje desaparecia tras el relanzamiento
     // y la primera pagina de codigo que faltaba en memoria daba SIGBUS (Steam Deck, al empezar en red).
+    kofxi::log_finish();  // 0.9.19: con terminal, lo pendiente del log sale antes y la terminal vuelve a 1 y 2
     for (int fd = 3, last = static_cast<int>(::sysconf(_SC_OPEN_MAX)); fd < last && fd < 4096; ++fd) {
         struct stat st {};
         if (::fstat(fd, &st) == 0 && S_ISSOCK(st.st_mode)) ::fcntl(fd, F_SETFD, FD_CLOEXEC);

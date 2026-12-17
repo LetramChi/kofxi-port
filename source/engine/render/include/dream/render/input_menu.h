@@ -166,6 +166,8 @@ struct SystemSettings {
     // 0.9.17: con que se abre el menu desde el mando, ademas de Guide (que siempre lo abre): 0 solo GUIDE, 1 SELECT
     // + RB (el de antes), 2 SELECT + START (como el port PS2).
     unsigned menu_button = 0;
+    // 0.9.19: direcciones opuestas a la vez (socd.h): 0 NEUTRAL, 1 UP PRIORITY, 2 LAST INPUT, 3 OFF.
+    unsigned socd = 0;
     unsigned cheat_judge = 0;        // judgement fijo: 0 off, 1 gana P1 (+90), 2 empate (0), 3 gana P2 (-90)
     unsigned cheat_round_time = 0;   // tope del reloj de ronda en segundos; 0 = sin tope
     bool cheat_time_stop = false;    // reloj de ronda congelado (flag de debug Time Stop)
@@ -266,7 +268,8 @@ public:
                         NetStart, NetCancel, NetLeave, NetDelay, BackToControllers, ReplayPlay, BoardTest, Update,
                         OpenDownloadPage, JoinP2, RecRecord, RecPlay, RecClear,
                         TakeOver, TakeRetry, TakeResume, ReplayStop,
-                        Pause, FrameStep };  // 9.13: TRAINING > PAUSE / ONE FRAME ON
+                        Pause, FrameStep,  // 9.13: TRAINING > PAUSE / ONE FRAME ON
+                        CopyReport };      // 0.9.19: SYSTEM > COPY REPORT
     // Pagina REPLAYS (fase 11): una fila por repeticion, de 10 en 10.
     struct ReplayRow {
         std::string label, value, team1, team2;
@@ -494,7 +497,9 @@ private:
         kTrainStepRow,      // TRAINING > ONE FRAME ON (F12)
         kPracticeRow,       // PRACTICE en el inicio
         kTrainBoxSyncRow,   // 0.9.15: TRAINING > BOXES WITH PICTURE
-        kCtlMenuButtonRow   // 0.9.17: CONTROLS > MENU BUTTON
+        kCtlMenuButtonRow,  // 0.9.17: CONTROLS > MENU BUTTON
+        kCtlSocdRow,        // 0.9.19: CONTROLS > OPPOSITE DIRECTIONS (SOCD)
+        kCopyReportRow      // 0.9.19: SYSTEM > COPY REPORT
     };
     std::vector<ReplayRow> replays_;
     int replay_page_ = 0;

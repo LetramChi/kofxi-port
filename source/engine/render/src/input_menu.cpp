@@ -201,7 +201,7 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
             kScaleRow, kFilterRow, kTspFilterRow};
         return rows;
     }
-    if (page == kControlsPage) return {kCtlKeysRow, kCtlTestRow, kCtlMenuButtonRow};
+    if (page == kControlsPage) return {kCtlKeysRow, kCtlTestRow, kCtlMenuButtonRow, kCtlSocdRow};
     if (page == kReplaysPage) {
         std::vector<int> rows{kReplaySaveRow, kOvlReplayInfoRow, kGapRow};
         const int first = replay_page_ * kReplaysPerPage;
@@ -266,6 +266,8 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
                 kCheatTimeStop, kCheatSelectTime, kCheatJudge};
     // SYSTEM: lo que no es imagen ni controles (como SYSTEM en el port PS2).
     std::vector<int> rows{kLatencyRow, kRunAheadRow, kPresentRow, kGpuRow, kVolumeRow};
+    // 0.9.19: COPY REPORT, para pegar en un reporte de error (tambien en red).
+    rows.push_back(kCopyReportRow);
     // 9.9.1: el menu TEST de la placa sin tecla asignada (TEST ya no tiene tecla de fabrica). Sin red.
     if (net_.state == 0 && !launcher_) {
         rows.push_back(kGapRow);
@@ -501,6 +503,11 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
             val("MENU BUTTON", kMenuButton[std::min(settings_.menu_button, 2u)]);
             break;
         }
+        case kCtlSocdRow: {
+            static const char* const kSocd[] = {"NEUTRAL", "UP PRIORITY", "LAST INPUT", "OFF"};
+            val("OPPOSITE DIRECTIONS", kSocd[std::min(settings_.socd, 3u)]);
+            break;
+        }
         // --- SYSTEM ---
         case kLatencyRow: val("INPUT LAG", settings_.low_latency ? "LOW" : "CLASSIC"); break;
         case kRunAheadRow: val("RUN-AHEAD", settings_.run_ahead ? "1 FRAME" : "OFF"); break;
@@ -520,6 +527,7 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
                                  : std::to_string(std::min(settings_.master_volume, 10u) * 10) + "%", "F9");
             break;
         case kBoardTestRow: act(armed_ == kBoardTestRow ? "REALLY OPEN IT?" : "BOARD TEST"); break;
+        case kCopyReportRow: act("COPY REPORT"); break;
         // --- NETPLAY ---
         case kNetNameRow:
             act("NAME", name_edit_ && !name_p2_ ? edited(settings_.net_name, name_cursor_, '_')
@@ -679,11 +687,20 @@ std::string SystemMenu::help_of(int id) const {
         case kCtlKeysRow: return "GIVE EACH OF THE GAME'S BUTTONS THE KEYS AND CONTROLLER BUTTONS YOU WANT.";
         case kCtlTestRow: case kNetPadTestRow: return "WHAT REACHES THE GAME FROM YOUR CONTROLLER. HOLD ESC TO LEAVE.";
         case kCtlMenuButtonRow: return "HOW A CONTROLLER OPENS THIS MENU. GUIDE ALWAYS WORKS; SELECT + RB OR SELECT + START ADD A CHORD.";
+        case kCtlSocdRow:
+            switch (std::min(settings_.socd, 3u)) {
+                case 0: return "LEFT + RIGHT OR UP + DOWN HELD TOGETHER CANCEL OUT, AS ON AN ARCADE STICK.";
+                case 1: return "LEFT + RIGHT CANCEL OUT; UP + DOWN GIVES UP (THE USUAL HITBOX RULE).";
+                case 2: return "WHEN OPPOSITE DIRECTIONS ARE HELD, THE LAST ONE PRESSED WINS.";
+                default: return "OPPOSITE DIRECTIONS REACH THE GAME AS THEY ARE (LEAVE IT TO YOUR CONTROLLER).";
+            }
         case kLatencyRow: return "LOW: THE CONTROLLERS ARE READ RIGHT BEFORE EACH FRAME.";
         case kRunAheadRow: return "1 FRAME: ONE FRAME LESS OF DELAY OFFLINE, AT THE COST OF MORE CPU.";
         case kPresentRow: return "VSYNC: NO TEARING. IMMEDIATE AND MAILBOX: LESS DELAY.";
         case kGpuRow: return "ON PCS WITH TWO: AUTO AND DEDICATED USE THE FAST ONE. USED THE NEXT TIME THE GAME STARTS.";
         case kVolumeRow: return "THE GAME'S VOLUME. F9 MUTES IT.";
+        case kCopyReportRow:
+            return "COPIES A SHORT REPORT (VERSION, SYSTEM, GPU, LAST CRASH, END OF THE LOG) TO PASTE IN A BUG REPORT.";
         case kBoardTestRow:
             return armed_ == kBoardTestRow ? "ENTER AGAIN: OPENS THE ATOMISWAVE TEST MENU." : "THE ATOMISWAVE BOARD'S TEST MENU.";
         case kNetNameRow: return "YOUR NAME FOR THE OTHER PLAYER. TYPE IT, OR ENTER FOR THE CONTROLLER.";
@@ -1089,6 +1106,9 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
         case kCtlMenuButtonRow:
             settings_.menu_button = cycle(std::min(settings_.menu_button, 2u), 3);
             break;
+        case kCtlSocdRow:
+            settings_.socd = cycle(std::min(settings_.socd, 3u), 4);
+            break;
         case kCheatRoundTime: {
             static const unsigned kTimes[] = {0, 10, 20, 30, 60};
             unsigned idx = 0;
@@ -1200,6 +1220,7 @@ SystemMenu::Action SystemMenu::activate() {
     if (id == kTakeStopRow) return Action::ReplayStop;
     if (id == kTrainJoinRow) return Action::JoinP2;
     if (id == kTrainPauseRow) return Action::Pause;
+    if (id == kCopyReportRow) return Action::CopyReport;
     if (id == kTrainStepRow) return Action::FrameStep;
     if (id == kRecRecordRow) return Action::RecRecord;
     if (id == kRecPlayRow) return Action::RecPlay;
@@ -1298,6 +1319,7 @@ SystemMenu::Action SystemMenu::activate() {
         case kCheatCpuStop: settings_.cheat_cpu_stop = !settings_.cheat_cpu_stop; break;
         case kCheatJudge: settings_.cheat_judge = (settings_.cheat_judge + 1) % 4; break;
         case kCtlMenuButtonRow: settings_.menu_button = (std::min(settings_.menu_button, 2u) + 1) % 3; break;
+        case kCtlSocdRow: settings_.socd = (std::min(settings_.socd, 3u) + 1) % 4; break;
         case kCheatRoundTime: {
             static const unsigned kTimes[] = {0, 10, 20, 30, 60};
             unsigned idx = 0;

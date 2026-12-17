@@ -69,8 +69,8 @@ On other Linux PCs, and on Macs the ZIP does not cover, the game is built from t
 | Training | Tools to look at the game in any mode, offline and in replays (hidden in netplay), as in the KOF XI PS2 port: **Frame Meter** (F6), **Meter Position**, **Hitboxes** (F7), **Boxes With Picture**, **Speed**, **Pause** (F10) and **One Frame On** (F12). See [Training](#training). |
 | Practice | Offline only (hidden in netplay). **Join P2**, **Control** (swap sides), **Dummy** and **Recording** (see [Practice](#practice)), then **CPU STOP** (the CPU stands still) and life, super and TAG per player. While watching a replay it also offers **TAKE OVER**. |
 | Game | The rules of the match (before 9.13, **Cheats**): all bosses, duplicate characters, LDM with any character, stage, win limit, round time, **TIME STOP** (the round clock stands still), **SELECT TIME** (infinite time in character, leader and order select) and JUDGEMENT. Offline only. |
-| Controls | **Change Keys** opens the controllers screen: choose P1 or P2 and the device (each player's gamepad, or the keyboard), then **Test Controller**, **Quick Remap** (maps A–E, Start and Coin one by one), the buttons (Start, Coin, A–E, directions, Service, Test), dead zone and reset. **Test Controller** shows what reaches the game. |
-| System | **Input Lag** (low / classic), **Run-Ahead** (off / 1 frame, offline only), **Present** (vsync / immediate / mailbox), **Graphics Card** (auto / integrated / dedicated; at the next start), **Master Volume** (F9 mutes), and **Board Test** (the Atomiswave TEST menu; asks twice; leaving it restarts the game; offline only). |
+| Controls | **Change Keys** opens the controllers screen: choose P1 or P2 and the device (each player's gamepad, or the keyboard), then **Test Controller**, **Quick Remap** (maps A–E, Start and Coin one by one), the buttons (Start, Coin, A–E, directions, Service, Test), dead zone and reset. **Test Controller** shows what the controller sends. **Menu Button** and **Opposite Directions** (SOCD, see [below](#opposite-directions-socd)) are on this page too. |
+| System | **Input Lag** (low / classic), **Run-Ahead** (off / 1 frame, offline only), **Present** (vsync / immediate / mailbox), **Graphics Card** (auto / integrated / dedicated; at the next start), **Master Volume** (F9 mutes), **Copy Report** (see [Troubleshooting](#troubleshooting)) and **Board Test** (the Atomiswave TEST menu; asks twice; leaving it restarts the game; offline only). |
 | Netplay | Play against another PC on the local network or over the internet, or watch a match as a spectator (beta). **Netplay Info** holds what only matters online. See [Netplay](#netplay). |
 | Replays | With **Save Replays** on (off by default), every fight you play is saved by itself. Pick one to watch it. See [Replays](#replays). |
 | Update Game | Only when a newer version is published. Downloads and installs it, then restarts. See [Updating](#updating). |
@@ -108,6 +108,19 @@ Each F key that changes an option shows its name and new value at the top of the
 Before 9.13, F2 also opened the menu, F7 changed the player names, F8 the overlay and F10 the FPS line: those are now only in the menu (**On-screen Info → Players** and **FPS + Stats**, **Video → Overlay Beside the Picture**). A keyboard layout saved by an older version with the training buttons on F5 and F6 moves them by itself (Rec/Play to F4; Training Point stays on the left stick click, with F5 and F8 on the keyboard).
 
 Other keys: **Esc** goes back in menus, **Enter** confirms. While playing, **Esc** twice within 2 seconds closes the game (the first press only shows PRESS ESC AGAIN TO EXIT). The function keys are fixed, except F4, the default binding of Training Rec/Play.
+
+### Opposite directions (SOCD)
+
+A hitbox-style controller or a keyboard can press left and right (or up and down) at the same time, which an arcade stick cannot. **F1 → Controls → Opposite Directions** (since 0.9.19) decides what the game gets:
+
+| Value | Left + Right | Up + Down |
+|---|---|---|
+| **NEUTRAL** (default) | neither | neither |
+| **UP PRIORITY** | neither | up (the usual hitbox rule) |
+| **LAST INPUT** | the one pressed last | the one pressed last |
+| **OFF** | both, as before 0.9.19 | both |
+
+It applies to both players on this PC, before the input reaches the game, netplay, replays and the input history, so in netplay each player uses their own setting. If your controller already cleans SOCD (many hitbox firmwares do), any value gives the same result. **Test Controller** shows what the controller sends, before this step.
 
 ### Default buttons
 
@@ -370,12 +383,14 @@ When a newer version is published, the menu (**F1**) shows **UPDATE GAME** in th
 | `saves/` | Active port save memories, including `console.bin` and `aw_bios_flash.bin`. Keep this folder to preserve your profile. |
 | `saves_red/` | Copy of the host's save memories for the last netplay session. Created by netplay; it can be deleted. |
 | `overlays/` | PNG bezels/frames. The configuration selects one by its path. |
-| `logs/` | Last session report and startup messages (`startup.log`, and `startup-anterior.log` from the time before). Netplay sessions are kept in `logs/red`; the AppImage writes `appimage.log`. |
+| `logs/` | Last session report and startup messages (`startup.log`, and `startup-anterior.log` from the time before; on macOS and Linux too since 0.9.19). `crash.txt` (and `crash.dmp` on Windows) when the game closed by itself. Netplay sessions are kept in `logs/red`; the AppImage writes `appimage.log`. |
 | `backup/` | The files the last **UPDATE GAME** replaced, to go back to the previous version. |
 
 ## Troubleshooting
 
-**If the game closes by itself.** It writes `logs/crash.dmp` and a note in `logs/startup.log`. Send both files along with what you were doing.
+**If the game closes by itself.** It writes `logs/crash.txt` (since 0.9.19, on Windows, macOS and Linux) and a note in `logs/startup.log`; on Windows also `logs/crash.dmp`. `crash.txt` has the version, what failed, the scene and the last inputs of both players (on macOS and Linux also the stack). Send those files along with what you were doing.
+
+**Copy Report.** **F1 → System → Copy Report** copies a short report to the clipboard: the version, the system, the graphics card, the settings that change how the game behaves (input lag, run-ahead, present, opposite directions), the last crash and the end of `logs/startup.log`. Your user folder is replaced by `~`, so your user name is not included. Paste it in a GitHub issue or a message.
 
 **Logs.** `logs/startup.log` and `logs/last_session.log` describe the last run. Attach them to an issue together with what you were doing. For a netplay desync, send the `.log`, `.inputs` and `.trace` files of that session from both PCs (in `logs/red`).
 

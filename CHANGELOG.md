@@ -4,6 +4,14 @@ What changed in each version of the KOF XI Atomiswave PC port. Downloads are on 
 
 Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. Version 0.9.13 follows 9.12.1.
 
+## 0.9.19 — 2026-12-17
+
+- **Opposite directions (SOCD).** **Controls → Opposite Directions**: what the game gets when left + right or up + down are held together, as with a hitbox controller or a keyboard. **NEUTRAL** (default, like an arcade stick), **UP PRIORITY** (the usual hitbox rule), **LAST INPUT** or **OFF** (as before). Each PC uses its own setting, also in netplay.
+- **Crash report on every system.** If the game closes by itself it writes `logs/crash.txt` with the version, what failed, the scene and the last inputs of both players (on macOS and Linux also the stack). On macOS and Linux the console output is now kept in `logs/startup.log` too, as on Windows.
+- **Copy Report.** **System → Copy Report** copies a short report for a bug report: version, system, graphics card, the last crash and the end of the log, without your user name.
+- The messages shown while preparing the game from the ROM are in English, also in the Mac launcher (its readme is now `README_MAC.txt`).
+- Netplay only connects with another 0.9.19. The fight simulation is the same as 0.9.14–0.9.18, so replays from those versions play with no warning.
+
 ## 0.9.18 — 2026-12-16
 
 - **Steam Deck and Linux:** the AppImage no longer closes when a netplay session starts. Restarting into netplay closed the connection that keeps the AppImage mounted, and the game crashed (SIGBUS) the first time it needed code that was not in memory yet. Now only the network sockets are closed.

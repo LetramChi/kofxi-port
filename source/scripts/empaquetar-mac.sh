@@ -74,38 +74,41 @@ xattr -dr com.apple.quarantine . 2>/dev/null
 export SDL_VULKAN_LIBRARY="$PWD/lib/libvulkan.1.dylib"
 export VK_DRIVER_FILES="$PWD/vulkan/icd.d/MoltenVK_icd.json"
 export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
-fail() { echo "$1"; [ -t 0 ] && read -r -p "Pulsa Enter para cerrar."; exit 1; }
+fail() { echo "$1"; [ -t 0 ] && read -r -p "Press Enter to close."; exit 1; }
 if [ ! -f data/prepared.flag ]; then
     rom=""
     if [ ! -f roms/kofxi.zip ] && [ ! -f kofxi.zip ]; then
-        rom="$(osascript -e 'POSIX path of (choose file with prompt "Selecciona tu kofxi.zip (set de Atomiswave)")' 2>/dev/null)"
-        [ -n "$rom" ] || fail "Copia tu kofxi.zip en la carpeta roms y abre KOF_XI.command otra vez."
+        rom="$(osascript -e 'POSIX path of (choose file with prompt "Select your kofxi.zip (Atomiswave set)")' 2>/dev/null)"
+        [ -n "$rom" ] || fail "Copy your kofxi.zip into the roms folder and open KOF_XI.command again."
     fi
-    ./kofxi_preparar ${rom:+"$rom"} || fail "No se pudo preparar el juego desde esa ROM."
+    ./kofxi_preparar ${rom:+"$rom"} || fail "Could not prepare the game from that ROM."
 fi
-./kofxi_boot "$@" || fail "El juego se cerro con un error (copia el texto de esta ventana para reportarlo)."
+./kofxi_boot "$@" || fail "The game closed with an error. Use F1 > System > Copy Report next time, or send logs/startup.log and logs/crash.txt."
 LANZADOR
 chmod +x "$KIT/KOF_XI.command"
 
-cat > "$KIT/LEEME.txt" <<LEEME
-KOF XI $VERSION para Mac (Apple Silicon, macOS $(otool -l "$KIT/kofxi_boot" | awk '$1=="minos"{print $2; exit}') o posterior)
-Version de compatibilidad en red: $COMPAT
+cat > "$KIT/README_MAC.txt" <<README
+KOF XI $VERSION for Mac (Apple Silicon, macOS $(otool -l "$KIT/kofxi_boot" | awk '$1=="minos"{print $2; exit}') or later)
+Netplay compatibility version: $COMPAT
 
-1. Descomprime la carpeta, por ejemplo en Documentos.
-2. Copia tu kofxi.zip en la carpeta roms (o eligelo cuando lo pida).
-3. Doble clic en KOF_XI.command.
+1. Unzip the folder, for example into Documents.
+2. Copy your kofxi.zip into the roms folder (or choose it when asked).
+3. Double-click KOF_XI.command.
 
-La primera vez macOS lo bloquea porque no esta firmado con una cuenta de Apple:
-Ajustes del Sistema > Privacidad y seguridad > "Abrir igualmente", y abre KOF_XI.command otra vez.
-El lanzador permite despues el resto de la carpeta. Si macOS sigue bloqueando otros archivos (por
-ejemplo las librerias de lib), abre Terminal, escribe
+The first time, macOS blocks it because it is not signed with an Apple account:
+System Settings > Privacy & Security > "Open Anyway", then open KOF_XI.command again.
+The launcher then allows the rest of the folder. If macOS still blocks other files (for
+example the libraries in lib), open Terminal, type
     xattr -dr com.apple.quarantine
-deja un espacio, arrastra la carpeta del juego a la ventana y pulsa Enter. Hazlo solo con un zip
-bajado de los releases del proyecto.
+followed by a space, drag the game folder into the window and press Enter. Only do this with a
+zip downloaded from the project's releases.
 
-UPDATE GAME no funciona en Mac: para actualizar, descarga el zip nuevo y copia tus carpetas
-roms, data, config, saves y replays.
-LEEME
+UPDATE GAME does not work on a Mac: to update, download the new zip and copy your folders
+roms, data, config, saves and replays into it.
+
+If the game closes by itself, send logs/startup.log and logs/crash.txt (or use F1 > System >
+Copy Report). The full manual is docs/MANUAL.md.
+README
 
 (cd "$OUT" && ditto -c -k --norsrc --keepParent "$NAME" "$NAME.zip")
 # Archivo aparte: el actualizador de Windows toma el primer hash de SHA256.txt.

@@ -544,11 +544,26 @@ debug-flags-scan:
 
 # Simulacion de las repeticiones (fase 11), nativa y sin datos del juego.
 replay-sim-test:
-	mkdir -p build/replay-sim
+	mkdir -p build/replay-sim/compat
+	python3 recomp/cmake_compat_id.py . build/replay-sim/compat/kofxi_compat_id.h 0.0.0
 	cc -O2 -w -Irecomp/third_party/miniz_kofxi -Irecomp/devices -c recomp/devices/kofxi_deflate.c -o build/replay-sim/deflate.o
-	c++ -std=c++20 -O1 -Irecomp/tests/replay_sim -Irecomp/devices -Iengine/runtime/include recomp/tests/test_replay_sim.cpp recomp/devices/kofxi_replay.cpp build/replay-sim/deflate.o -o build/replay-sim/test -lpthread
+	c++ -std=c++20 -O1 -Irecomp/tests/replay_sim -Irecomp/devices -Iengine/runtime/include -Ibuild/replay-sim/compat recomp/tests/test_replay_sim.cpp recomp/devices/kofxi_replay.cpp recomp/devices/kofxi_crash.cpp build/replay-sim/deflate.o -o build/replay-sim/test -lpthread
 	cd build/replay-sim && ./test
 .PHONY: replay-sim-test
+
+# Informe de cierre (0.9.19, Linux y macOS): logs/startup.log y logs/crash.txt con la falla y los inputs.
+crash-test:
+	rm -rf build/crash-test && mkdir -p build/crash-test/compat
+	python3 recomp/cmake_compat_id.py . build/crash-test/compat/kofxi_compat_id.h 0.0.0
+	c++ -std=c++20 -O1 -g -Irecomp/devices -Ibuild/crash-test/compat recomp/tests/crash_test.cpp recomp/devices/kofxi_crash.cpp \
+	  -lpthread -o build/crash-test/test
+	cd build/crash-test && mkdir -p a b c && (cd a && ../test exit) && (cd b && ../test segv; true) && (cd c && ../test abort; true) && \
+	  grep -q "hola desde stdout" a/logs/startup.log && grep -q "hola desde stderr" a/logs/startup.log && \
+	  grep -q "what: SIGSEGV" b/logs/crash.txt && grep -q "^frame: 100" b/logs/crash.txt && \
+	  grep -q "^70 0040 0004 00000303" b/logs/crash.txt && grep -q "stack (newest first)" b/logs/crash.txt && \
+	  grep -q "crash: SIGSEGV" b/logs/startup.log && grep -q "what: SIGABRT" c/logs/crash.txt && \
+	  echo "cierre: log y crash.txt ok" && cat b/logs/crash.txt | head -12
+.PHONY: crash-test
 
 # Registro de cuadros (investigacion del medidor de cuadros): clasificacion y resumen con RAM sintetica.
 framedata-test:

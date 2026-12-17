@@ -14,7 +14,7 @@ int main(int argc, char** argv) {
     const fs::path source = argc > 1 ? fs::path(argv[1]) : kofxi_prepare_find_rom(root);
     if (source.empty() && !kofxi_prepare_needed(root)) return 0;
     if (source.empty()) {
-        std::fprintf(stderr, "No se encontro kofxi.zip. Copialo en la carpeta roms.\n");
+        std::fprintf(stderr, "kofxi.zip was not found. Copy it into the roms folder.\n");
         return 2;
     }
     std::string error;

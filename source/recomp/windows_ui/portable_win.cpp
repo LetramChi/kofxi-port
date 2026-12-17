@@ -3,6 +3,7 @@
 #include "portable_profile.h"
 #include "../devices/kofxi_net_lobby.h"
 #include "../devices/kofxi_prepare.h"
+#include "../devices/kofxi_crash.h"
 
 #ifdef _WIN32
 #include "kofxi_default_toml.h"
@@ -105,7 +106,7 @@ struct PrepareWindow {
         RegisterClassW(&wc);
         const int w = 460, h = 130;
         const int x = (GetSystemMetrics(SM_CXSCREEN) - w) / 2, y = (GetSystemMetrics(SM_CYSCREEN) - h) / 2;
-        wnd = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, L"KOF XI - Preparando el juego",
+        wnd = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, L"KOF XI - Preparing the game",
                               WS_POPUP | WS_CAPTION | WS_VISIBLE, x, y, w, h, nullptr, nullptr, wc.hInstance, nullptr);
         label = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_CENTER, 10, 22, w - 20, 60, wnd,
                                 nullptr, wc.hInstance, nullptr);
@@ -138,10 +139,10 @@ bool first_time_preparation(std::vector<std::string>& args) {
     if (rom.empty()) rom = kofxi_prepare_find_rom(root);
     if (rom.empty() &&
         MessageBoxW(nullptr,
-                    widen("Primera vez: hay que preparar el juego desde tu ROM de KOF XI "
-                          "(kofxi.zip, el set de Atomiswave).\n\n"
-                          "Elige el archivo en la ventana siguiente. Toma unos segundos y solo se hace una vez.\n\n"
-                          "También puedes dejar kofxi.zip en la carpeta roms, junto al juego.").c_str(),
+                    widen("First time: the game has to be prepared from your KOF XI ROM "
+                          "(kofxi.zip, the Atomiswave set).\n\n"
+                          "Choose the file in the next window. It takes a few seconds and is only done once.\n\n"
+                          "You can also put kofxi.zip in the roms folder, next to the game.").c_str(),
                     L"KOF XI", MB_OKCANCEL | MB_ICONINFORMATION) != IDOK)
         return false;
     // Si el archivo elegido no sirve, se puede elegir otro sin cerrar el juego.
@@ -150,10 +151,10 @@ bool first_time_preparation(std::vector<std::string>& args) {
         wchar_t file[1024] = L"kofxi.zip";
         OPENFILENAMEW ofn{};
         ofn.lStructSize = sizeof(ofn);
-        ofn.lpstrFilter = L"ROM de KOF XI (kofxi.zip)\0*.zip;*.fmem1\0Todos los archivos\0*.*\0";
+        ofn.lpstrFilter = L"KOF XI ROM (kofxi.zip)\0*.zip;*.fmem1\0All files\0*.*\0";
         ofn.lpstrFile = file;
         ofn.nMaxFile = 1024;
-        ofn.lpstrTitle = L"Selecciona kofxi.zip";
+        ofn.lpstrTitle = L"Select kofxi.zip";
         ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
         if (!GetOpenFileNameW(&ofn)) return false;
         rom = fs::path(file);
@@ -170,10 +171,10 @@ bool first_time_preparation(std::vector<std::string>& args) {
         PrepareWindow window;
         {
             const auto u = rom.filename().u8string();
-            window.set("Preparando desde " + std::string(u.begin(), u.end()) + "...");
+            window.set("Preparing from " + std::string(u.begin(), u.end()) + "...");
         }
         ok = kofxi_prepare(rom, root, error, &log, [&](int step, int total, const std::string& line) {
-            window.set(line + "\n\n" + std::to_string(step) + " de " + std::to_string(total));
+            window.set(line + "\n\n" + std::to_string(step) + " of " + std::to_string(total));
         });
     }
     for (const auto& l : log) std::fprintf(stderr, "preparacion: %s\n", l.c_str());
@@ -181,9 +182,9 @@ bool first_time_preparation(std::vector<std::string>& args) {
                  std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count());
     if (ok) return true;
     std::fprintf(stderr, "preparacion: ERROR %s\n", error.c_str());
-    const std::string text = "No se pudo preparar el juego.\n\n" + error +
-                             "\n\nSe necesita kofxi.zip, el set de Atomiswave que usan Flycast y MAME."
-                             "\n\n¿Quieres elegir otro archivo?";
+    const std::string text = "The game could not be prepared.\n\n" + error +
+                             "\n\nIt needs kofxi.zip, the Atomiswave set used by Flycast and MAME."
+                             "\n\nDo you want to choose another file?";
     if (MessageBoxW(nullptr, widen(text).c_str(), L"KOF XI", MB_YESNO | MB_ICONWARNING) != IDYES) return false;
     rom.clear();
     log.clear();
@@ -206,10 +207,16 @@ fs::path kit_root() {
     const auto full = fs::canonical(path.c_str(), ec);
     return ec ? fs::path{} : full.parent_path();
 }
-// La salida ya va a la terminal (o a donde la redirija quien lanza el juego).
-void configure_console(bool, bool) {
+// La salida va a la terminal (o a donde la redirija quien lanza el juego). 0.9.19: al jugar (sin --config) queda
+// tambien en logs/startup.log, como en Windows; el anterior pasa a startup-anterior.log y un proceso relanzado por
+// la red sigue en el mismo archivo. Si el juego se cae, logs/crash.txt.
+void configure_console(bool, bool portable) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::setvbuf(stderr, nullptr, _IONBF, 0);
+    if (!portable) return;
+    const char* restarts = std::getenv("KOFXI_RESTART_COUNT");
+    kofxi::log_start(restarts && std::atoi(restarts) > 0);
+    kofxi::crash_install("logs");
 }
 void put_env(const char* key, const char* value) { ::setenv(key, value, 1); }
 #endif
@@ -252,8 +259,8 @@ bool prepare_windows_launch(std::vector<std::string>& args) {
         if (!ok) {
             std::fprintf(stderr, "No se pudo crear config/kofxi.toml.\n");
             MessageBoxW(nullptr,
-                        L"No se pudo crear config\\kofxi.toml. Revisa que la carpeta del juego no sea de solo "
-                        L"lectura (por ejemplo, Archivos de programa).",
+                        L"Could not create config\\kofxi.toml. Check that the game folder is not read-only "
+                        L"(for example, Program Files).",
                         L"KOF XI", MB_OK | MB_ICONERROR);
             return false;
         }
@@ -264,7 +271,7 @@ bool prepare_windows_launch(std::vector<std::string>& args) {
     // macOS y Linux: los datos los prepara ./preparar.sh; config/kofxi.toml viene en el kit.
     for (const char* file : {"config/kofxi.toml", "data/prepared.flag"}) {
         if (!fs::is_regular_file(file)) {
-            std::fprintf(stderr, "Falta %s. Prepara los datos con ./preparar.sh <kofxi.zip>.\n", file);
+            std::fprintf(stderr, "%s is missing. Prepare the data with ./preparar.sh <kofxi.zip>.\n", file);
             return false;
         }
     }
