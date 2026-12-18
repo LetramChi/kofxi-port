@@ -274,7 +274,7 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
     }
     if (page == kCheatsPage)
         // GAME: las reglas de la partida (las ayudas de pelea estan en TRAINING).
-        return {kUnlockBossesRow, kSameCharsRow, kCheatLdmAny, kStageRow, kVsLimitRow, kCheatRoundTime,
+        return {kFreePlayRow, kUnlockBossesRow, kSameCharsRow, kCheatLdmAny, kStageRow, kVsLimitRow, kCheatRoundTime,
                 kCheatTimeStop, kCheatSelectTime, kCheatJudge};
     // SYSTEM: lo que no es imagen ni controles (como SYSTEM en el port PS2).
     std::vector<int> rows{kLatencyRow, kRunAheadRow, kPresentRow, kGpuRow, kVolumeRow};
@@ -491,6 +491,7 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
         case kRecPlayRow: act("PLAY", rec_slots_[std::min(settings_.rec_slot, 3u)] ? "" : "SLOT EMPTY", "F4"); break;
         case kRecClearRow: act(armed_ == kRecClearRow ? "REALLY CLEAR?" : "CLEAR SLOT"); break;
         // --- GAME ---
+        case kFreePlayRow: val("FREE PLAY", onoff(settings_.free_play)); break;
         case kUnlockBossesRow: val("ALL BOSSES", onoff(settings_.unlock_bosses)); break;
         case kSameCharsRow: val("SAME CHARS", onoff(settings_.same_chars)); break;
         case kCheatLdmAny: val("LDM ANY CHAR", onoff(settings_.cheat_ldm_any)); break;
@@ -710,6 +711,7 @@ std::string SystemMenu::help_of(int id) const {
         case kRecRecordRow: return "YOU MOVE THE DUMMY. TRAINING REC/PLAY STOPS IT.";
         case kRecPlayRow: return "THE DUMMY PLAYS THE SLOT.";
         case kRecClearRow: return armed_ == kRecClearRow ? "ENTER AGAIN: THE SLOT IS EMPTIED." : "EMPTIES THE SLOT.";
+        case kFreePlayRow: return "NO COINS: START PLAYS, AS WITH FREE PLAY IN THE BOARD'S TEST MENU. NOT IN NETPLAY (ARCADE RULES THERE).";
         case kUnlockBossesRow: return "THE BOSSES ON THE CHARACTER SELECT.";
         case kSameCharsRow: return "BOTH TEAMS CAN PICK THE SAME CHARACTERS.";
         case kCheatLdmAny: return "LEADER DESPERATION MOVE WITH ANY CHARACTER, NOT ONLY THE LEADER.";
@@ -1127,6 +1129,9 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
             settings_.master_volume = static_cast<unsigned>(
                 std::clamp(static_cast<int>(settings_.master_volume) + step, 0, 10));
             break;
+        case kFreePlayRow:
+            settings_.free_play = !settings_.free_play;
+            break;
         case kUnlockBossesRow:
             settings_.unlock_bosses = !settings_.unlock_bosses;
             break;
@@ -1406,6 +1411,7 @@ SystemMenu::Action SystemMenu::activate() {
     }
     armed_ = -1;
     switch (id) {
+        case kFreePlayRow: settings_.free_play = !settings_.free_play; break;
         case kUnlockBossesRow: settings_.unlock_bosses = !settings_.unlock_bosses; break;
         case kSameCharsRow: settings_.same_chars = !settings_.same_chars; break;
         case kStageRow: settings_.cheat_stage = (settings_.cheat_stage + 1) % 10; break;

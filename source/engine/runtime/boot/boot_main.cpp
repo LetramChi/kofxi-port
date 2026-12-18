@@ -748,6 +748,8 @@ dream::render::SystemSettings load_settings(const std::string& path) {
             s.cheat_p1_ko = value == "on";
         else if (key == "unlock_bosses")
             s.unlock_bosses = value == "on";
+        else if (key == "free_play")  // 0.9.24
+            s.free_play = value == "on";
         else if (key == "cheat_vs_limit")
             s.cheat_vs_limit = static_cast<unsigned>(std::min(5ul, std::strtoul(value.c_str(), nullptr, 10)));
         else if (key == "cheat_stage")
@@ -928,6 +930,7 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
     out << "cheat_round_time=" << s.cheat_round_time << '\n';
     out << "cheat_p1_ko=" << (s.cheat_p1_ko ? "on" : "off") << '\n';
     out << "unlock_bosses=" << (s.unlock_bosses ? "on" : "off") << '\n';
+    out << "free_play=" << (s.free_play ? "on" : "off") << '\n';
     out << "cheat_stage=" << s.cheat_stage << '\n';
     out << "cheat_vs_limit=" << s.cheat_vs_limit << '\n';
     out << "same_chars=" << (s.same_chars ? "on" : "off") << '\n';
@@ -6410,6 +6413,25 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
             if (!net_running) kofxi_replay_vblank_p1(sys.spg.frames(), pad_ptr->state.buttons);
             if (net_running && (live->menu.is_open() || live->system.is_open()))
                 pad_ptr->state.buttons = 0xFFFFu;
+            // 0.9.24 (fase 4 del SDK): GAME > FREE PLAY, sin red. Es lo que hace sxCreditSetType(1) de la placa
+            // (sx_Credit): el tipo de credito en sxCredit (0x8C38C538) y en sxSetting (0x8C38C5B0); con 1 la placa
+            // no cuenta monedas y Start siempre alcanza. Se escribe solo si cambio (al encenderlo o si el juego lo
+            // vuelve a leer del respaldo), nunca en red ni mientras se ve una repeticion. Al apagarlo vuelve a 0 una vez.
+            if (!net_running && !kofxi_replay_status().playing) {
+                static bool free_play_was = false;
+                unsigned char* ram = sys.memory.ram();
+                const bool want = live->settings.free_play;
+                if (want && (ram[0x38C538] != 1 || ram[0x38C5B0] != 1)) {
+                    ram[0x38C538] = 1;
+                    ram[0x38C5B0] = 1;
+                    std::printf("free play: on\n");
+                } else if (!want && free_play_was && (ram[0x38C538] == 1 || ram[0x38C5B0] == 1)) {
+                    ram[0x38C538] = 0;
+                    ram[0x38C5B0] = 0;
+                    std::printf("free play: off\n");
+                }
+                free_play_was = want;
+            }
             // 0.9.24 (fase 3): KOFXI_INPUT_AUDIT=1 mide en cuantos cuadros el juego ve cada golpe. Sin red ni
             // run-ahead (sus cuadros adelantados confundirian la cuenta). Solo lee la RAM.
             if (!net_running && !kofxi_runahead_active() && kofxi_input_audit_enabled())

@@ -149,6 +149,7 @@ struct SystemSettings {
     // Desbloquea todos los luchadores (time release + jefes), como el port AllFighters de Darksoft.
     // Se aplica en el runtime del juego; off por defecto.
     bool unlock_bosses = false;
+    bool free_play = false;          // 0.9.24: GAME > FREE PLAY (la placa en juego libre, solo sin red)
     // Etapa forzada: 0 = automatica, 1..9 = 00_CAMBODIA .. 08_BOSS2 (byte 0x8C2179A0).
     unsigned cheat_stage = 0;
     // Límite de victorias del versus (byte 0x8C369E13): 0 = el de los ajustes del juego, 1..5 = SIN LIMITE, 10, 20, 30
@@ -531,7 +532,8 @@ private:
         kNetPhrasesRow,     // 0.9.24: NETPLAY > QUICK CHAT MESSAGES (abre la pagina)
         kPhrase0Row,        // 0.9.24: las 8 frases (kPhrase0Row + i)
         kPhrase7Row = kPhrase0Row + 7,
-        kPhrasesResetRow    // 0.9.24: RESET MESSAGES
+        kPhrasesResetRow,   // 0.9.24: RESET MESSAGES
+        kFreePlayRow        // 0.9.24: GAME > FREE PLAY
     };
     std::vector<ReplayRow> replays_;
     int replay_page_ = 0;

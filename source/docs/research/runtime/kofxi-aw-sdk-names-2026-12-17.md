@@ -95,3 +95,12 @@ el port fija un golpe hasta que la placa lo registra y hasta que el personaje em
 `KOFXI_INPUT_AUDIT=1` (sin red y con RUN-AHEAD en OFF) deja `logs/input_audit.txt` al salir, con cada golpe dado
 desde neutro y un resumen (mediana, minimo y maximo). Con ese numero se decide el tope de RUN-AHEAD: hoy es 1
 cuadro; si el juego tarda 2 o mas cuadros en reaccionar, un tope de 2 seguiria sin ser mas rapido que la placa.
+
+## Fase 4: Free Play sin red
+
+`sxCreditSetType(1)` de sx_Credit pone el tipo de credito en `sxCredit.type` (0x8C38C538) y `sxSetting.type`
+(0x8C38C5B0); con 1, sxCreditCoinIn y sxCreditService no cuentan, y sxCreditUse, sxCreditIsReady y sxCreditHas
+devuelven 1 (Start siempre alcanza). GAME > FREE PLAY (apagado de fabrica) escribe esos dos bytes desde boot_main en el
+vblank, sin red y fuera de las repeticiones, solo cuando no tienen el valor pedido. No toca KOFXI_SIM_ID ni el
+formato de las repeticiones. Sin probar en el juego real (aqui no arranca): falta ver que el titulo diga FREE PLAY y
+que P2 entre solo con Start.
