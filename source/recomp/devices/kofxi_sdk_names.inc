@@ -20,6 +20,7 @@
 //   sx_Int: 7 exact names (module 8 functions, 6 translated)
 //   sx_LongBook: 11 names (2 exact, the rest in source order)
 //   sx_MemoryTest: 4 names (3 exact, the rest in source order)
+//   sx_NetworkSettings: no address in KOF XI yet
 //   sx_Output: 8 exact names (module 8 functions, 7 translated)
 //   sx_SM_System: 7 names (6 exact, the rest in source order)
 //   sx_SoundTest: 9 exact names (module 9 functions, 8 translated)

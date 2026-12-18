@@ -59,6 +59,53 @@ def gen_entries(gen_dir):
     return sorted(entries)
 
 
+def kofxi_build(src):
+    """El fuente tal como lo compila KOF XI: desde aw-sdk_9 los .c traen variantes de otros juegos en bloques
+    #if (SXD_GAME_FOTNS, SXD_GAME_ISUKA, SXD_SYSTEMX, SXD_SX_2003...). En la build de KOF XI no se define ninguna
+    macro SXD_; el resto de las condiciones se toman por ciertas (salvo un #if 0)."""
+    def cond(expr):
+        e = expr.split("//")[0].strip()
+        e = re.sub(r"defined\s*\(\s*(\w+)\s*\)|defined\s+(\w+)",
+                   lambda m: "False" if (m.group(1) or m.group(2)).startswith("SXD_") else "True", e)
+        e = e.replace("&&", " and ").replace("||", " or ")
+        e = re.sub(r"!(?!=)", " not ", e)
+        e = re.sub(r"\bSXD_\w+\b", "0", e)
+        try:
+            return bool(eval(e, {"__builtins__": {}}, {"True": True, "False": False}))
+        except Exception:
+            return True
+    out, stack = [], []  # stack: (activo, ya hubo una rama cierta, padre activo)
+    active = True
+    for line in src.splitlines():
+        d = line.strip()
+        m = re.match(r"#\s*(ifdef|ifndef|if|elif|else|endif)\b\s*(.*)", d)
+        if not m:
+            if active:
+                out.append(line)
+            continue
+        kind, rest = m.group(1), m.group(2)
+        if kind in ("ifdef", "ifndef", "if"):
+            if kind == "if":
+                c = cond(rest)
+            else:
+                name = rest.split()[0] if rest.split() else ""
+                c = (not name.startswith("SXD_")) if kind == "ifdef" else name.startswith("SXD_")
+            stack.append((active, c))
+            active = active and c
+        elif kind == "elif" and stack:
+            parent, taken = stack[-1]
+            c = not taken and cond(rest)
+            stack[-1] = (parent, taken or c)
+            active = parent and c
+        elif kind == "else" and stack:
+            parent, taken = stack[-1]
+            stack[-1] = (parent, True)
+            active = parent and not taken
+        elif kind == "endif" and stack:
+            active = stack.pop()[0]
+    return "\n".join(out)
+
+
 def sx_modules(sdk):
     """(nombre, base, tamano, [funciones en orden], {nombre: direccion}) de cada src/lib/sx/*.c."""
     out = []
@@ -76,7 +123,7 @@ def sx_modules(sdk):
             if m.group(1) in ("XI",):
                 continue
             points[m.group(1)] = int(m.group(2), 16)
-        body = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+        body = re.sub(r"/\*.*?\*/", "", kofxi_build(src), flags=re.S)
         funcs = re.findall(r"^(?:static\s+)?[A-Za-z_][\w\s\*]*?\b(\w+)\s*\([^;{)]*\)\s*\{?\s*$", body, re.M)
         funcs = [f for f in funcs if f not in ("if", "while", "for", "switch", "return")]
         out.append((name[:-2], int(base.group(1), 16) if base and size else None,
