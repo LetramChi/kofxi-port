@@ -10,6 +10,7 @@
 #include <functional>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <thread>
 #include <csignal>
 #include <cstdio>
@@ -3531,19 +3532,35 @@ struct Live {
         }
         t = t * t * (3 - 2 * t);  // suave al empezar y al terminar
         const KofxiNetStatus& ns = endset_last;
+        // 0.9.25 (animacion B): segundos desde que se abrio, para lo que se mueve.
+        const float el = std::chrono::duration<float>(now - endset_in).count();
         auto fade = [t](std::uint32_t c) {
             const auto a = static_cast<std::uint32_t>(static_cast<float>(c >> 24) * t);
             return (c & 0x00FFFFFFu) | (a << 24);
         };
         const unsigned s = std::max(1u, hud_scale(w)), big = 2 * s;
         const int si = static_cast<int>(s);
-        // Fondo: el juego oscurecido con el tono de los paneles (negro azulado).
+        // Fondo: el juego oscurecido con el tono de los paneles (negro azulado) y franjas diagonales tenues que se
+        // desplazan despacio (en escalones de 2 px de la escala, para no dibujar una linea por pixel).
         fill_rect(px, w, w, h, 0, 0, static_cast<int>(w), static_cast<int>(h), fade(0xB00A0A12u));
+        {
+            const int period = 48 * si, band = 14 * si, step = 2 * si;
+            const int shift = static_cast<int>(std::fmod(el * 18.0f * static_cast<float>(si), static_cast<float>(period)));
+            for (int yy = 0; yy < static_cast<int>(h); yy += step)
+                for (int x0 = -period + ((yy + shift) % period); x0 < static_cast<int>(w); x0 += period)
+                    fill_rect(px, w, w, h, x0, yy, band, step, fade(0x142D8BEEu));
+        }
         const int bw = std::min(static_cast<int>(w) - 8 * si, gx(w, 460)), bh = gy(h, 170);
         const int bx = (static_cast<int>(w) - bw) / 2;
         const int by = (static_cast<int>(h) - bh) / 2 + static_cast<int>((1.0f - t) * static_cast<float>(gy(h, 24)));
         fill_rect(px, w, w, h, bx, by, bw, bh, fade(0xE0141418u));
         fill_rect(px, w, w, h, bx, by, bw, 3 * si, fade(dream::render::kUiOrange));
+        {   // brillo que cruza la banda naranja cada 2,5 s
+            const int seg = bw / 6;
+            const int sx = bx - seg + static_cast<int>(std::fmod(el, 2.5f) / 2.5f * static_cast<float>(bw + seg));
+            const int x0 = std::max(sx, bx), x1 = std::min(sx + seg, bx + bw);
+            if (x1 > x0) fill_rect(px, w, w, h, x0, by, x1 - x0, 3 * si, fade(0xB0B4E6FFu));
+        }
         const int lh = static_cast<int>(text_height(s)) + 3 * si, blh = static_cast<int>(text_height(big)) + 3 * si;
         auto center = [&](int y, const std::string& text, std::uint32_t ink, unsigned sc) {
             draw_text(px, w, w, h, static_cast<int>(w) / 2 - static_cast<int>(text_width(text, sc)) / 2, y, text,
@@ -3557,7 +3574,11 @@ struct Live {
         center(y, "SET OVER", dream::render::kUiOrange, big);
         y += blh + si;
         const std::string& winner = ns.endset_winner == 0 ? n1 : n2;
-        center(y, winner + " WINS " + ft_text(ns.endset_set_ft), ns.endset_winner == 0 ? kHudRed : kHudBlue, big);
+        {   // el nombre del ganador entra un poco mas grande y se asienta (0,2 s despues de abrirse)
+            const unsigned wsc = el > 0.15f && el < 0.4f ? big + s : big;
+            const int lift = wsc > big ? static_cast<int>(text_height(wsc) - text_height(big)) / 2 : 0;
+            if (el > 0.15f) center(y - lift, winner + " WINS " + ft_text(ns.endset_set_ft), ns.endset_winner == 0 ? kHudRed : kHudBlue, wsc);
+        }
         y += blh;
         center(y, n1 + "   " + std::to_string(ns.endset_score[0]) + " - " + std::to_string(ns.endset_score[1]) + "   " + n2,
                kHudWhite, s);
@@ -3570,8 +3591,13 @@ struct Live {
             int x = static_cast<int>(w) / 2 - (lw + n * (box + gap)) / 2;
             draw_text(px, w, w, h, x, y, label, TextStyle{fade(kHudGrey), 0, s});
             x += lw;
-            for (int i = 0; i < n; ++i, x += box + gap)
-                fill_rect(px, w, w, h, x, y - si, box, box, fade(ns.endset_hist[i] == 0 ? kHudRed : kHudBlue));
+            for (int i = 0; i < n; ++i, x += box + gap) {  // aparecen de a uno, creciendo desde el centro
+                const float k = std::clamp((el - 0.35f - 0.08f * static_cast<float>(i)) / 0.12f, 0.0f, 1.0f);
+                const int bs = static_cast<int>(static_cast<float>(box) * k);
+                if (bs > 0)
+                    fill_rect(px, w, w, h, x + (box - bs) / 2, y - si + (box - bs) / 2, bs, bs,
+                              fade(ns.endset_hist[i] == 0 ? kHudRed : kHudBlue));
+            }
             y += lh + si;
         }
         if (ns.streak[0] >= 2 || ns.streak[1] >= 2) {
@@ -3607,8 +3633,11 @@ struct Live {
         const std::string keys = "A / ENTER: NEW SET    B / ESC: LEAVE    LEFT / RIGHT: FORMAT";
         draw_text(px, w, w, h, bx + 6 * si, by + bh - lh - 2 * si, keys, TextStyle{fade(kHudGrey), 0, s});
         const std::string secs = std::to_string(ns.endset_left);
-        draw_text(px, w, w, h, bx + bw - 6 * si - static_cast<int>(text_width(secs, big)), by + 7 * si, secs,
-                  TextStyle{fade(ns.endset_left <= 3 ? kHudRed : kHudWhite), 0, big});
+        // Los ultimos 3 s late: un poco mas grande al empezar cada segundo.
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000;
+        const unsigned csc = ns.endset_left <= 3 && ms < 160 ? big + s : big;
+        draw_text(px, w, w, h, bx + bw - 6 * si - static_cast<int>(text_width(secs, csc)), by + 7 * si - (csc > big ? si : 0), secs,
+                  TextStyle{fade(ns.endset_left <= 3 ? kHudRed : kHudWhite), 0, csc});
         return true;
     }
 
