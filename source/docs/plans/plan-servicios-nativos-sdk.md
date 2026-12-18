@@ -148,6 +148,10 @@ varias veces.
 - Sonda: `KOFXI_LOAD_LOG=1` deja `logs/load_log.txt` con cada lectura (cuadro, cuadros que tarda, fad, tamano, si
   habia pelea). Lee la tabla de archivos de sxFs (`sxFsFile`, puntero en 0x8C148148; `sxFsMaxOpen` en 0x8C148138,
   de los literales de `sxFsGetStat`). Solo lee la RAM; no cambia `KOFXI_SIM_ID`.
+- 2026-12-18: el log pone el nombre de cada archivo, del directorio que `gdFsInit2` deja en RAM (`gdFsDmyWork` en
+  0x8C134ADC, `dirrec` en +0x1044, entradas de 56 bytes {fad, fsize, fname[48]}); si la lectura empieza a mitad de un
+  archivo se anota `NOMBRE (+sectores)`. Prueba sin ROM: `make sdk-test` (RAM sintetica). Paquete de prueba para
+  Tortita: 0.9.25-test1 (sin los nombres; el siguiente los trae).
 - Decision pendiente de una sesion real (demo, seleccion, 3 peleas, Training): si ninguna lectura cae en pelea y las
   cargas largas estan entre peleas, conviene la lectura al instante en una version propia (carga mas rapida); si hay
   lecturas en pelea, se mantiene el ritmo y S2 se limita a nombrar los archivos en el log.

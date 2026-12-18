@@ -579,6 +579,8 @@ sdk-test:
 	mkdir -p build/sdk-test
 	c++ -std=c++20 -O1 -g -Wall -Wextra -Irecomp/devices recomp/tests/sdk_test.cpp recomp/devices/kofxi_sdk.cpp -o build/sdk-test/test
 	cd build/sdk-test && ./test
+	c++ -std=c++20 -O1 -g -Wall -Wextra -Irecomp/devices recomp/tests/load_log_test.cpp recomp/devices/kofxi_sdk_loads.cpp -o build/sdk-test/loads
+	cd build/sdk-test && rm -rf logs && ./loads
 .PHONY: sdk-test
 
 # Registro de cuadros (investigacion del medidor de cuadros): clasificacion y resumen con RAM sintetica.
