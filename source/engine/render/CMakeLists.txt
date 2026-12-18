@@ -14,6 +14,7 @@ add_library(dream_render STATIC
   src/overlay.cpp
   src/input.cpp
   src/input_menu.cpp
+  src/pad_slots.cpp
 )
 target_include_directories(dream_render PUBLIC include)
 target_link_libraries(dream_render PUBLIC dream::runtime)

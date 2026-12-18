@@ -4,9 +4,11 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "dream/render/input.h"
+#include "dream/render/pad_slots.h"
 #include "dream/render/vk/context.h"
 #include "dream/render/vk/resources.h"
 
@@ -207,9 +209,13 @@ public:
     // fully up is most of why a driving game needs a pad.
     float pad_value(PadControl c, unsigned player = 0) const noexcept;
 
-    // "KEYBOARD" first, then one row per connected pad. Rebuilt on hot-plug.
+    // "KEYBOARD", then the P1 and P2 gamepads ("" when that player has none). Rebuilt on hot-plug.
     const std::vector<std::string>& devices() const noexcept { return devices_; }
     bool gamepad_connected() const noexcept { return !pads_.empty(); }
+    // 0.9.25: mandos estables (pad_slots.h). SWAP CONTROLLERS cambia el mando de P1 por el de P2.
+    void swap_pads();
+    // Aviso en pantalla de lo ultimo que paso con los mandos ("P1 CONTROLLER DISCONNECTED"...), una vez.
+    std::string take_pad_notice() { return std::exchange(pad_notice_, std::string()); }
 
     // Rebinding: the next physical input becomes a Binding rather than reaching the game. Escape
     // cancels. While capturing, pad_held() reports nothing, so the key being bound cannot also be
@@ -313,9 +319,13 @@ private:
     float ramp2_[kPadControlCount]{};
     std::uint64_t last_poll_ns_ = 0;
 
-    std::vector<SDL_Gamepad*> pads_;
+    std::vector<SDL_Gamepad*> pads_;  // todos los mandos conectados
+    std::array<SDL_Gamepad*, 2> player_pad_{};  // 0.9.25: el de P1 y el de P2 (PadSlots), o nullptr
+    PadSlots slots_;
+    std::string pad_notice_;
     std::vector<std::string> devices_;
-    void refresh_devices();
+    void refresh_devices(bool notify = false);
+    void apply_slots(bool notify);
     VkPresentModeKHR choose_present_mode() const;
 
     bool capturing_ = false, captured_ = false, capture_cancelled_ = false;

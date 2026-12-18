@@ -1847,6 +1847,8 @@ struct Live {
             const bool replay_msg_on = !replay_msg.empty() && std::chrono::steady_clock::now() < replay_msg_until;
             const bool replay_vis = ui_ok && (replay_st.playing || replay_msg_on);
             const bool quit_vis = ui_ok && window.quit_prompt();  // 9.9b: "PRESS ESC AGAIN TO EXIT"
+            // 0.9.25: mandos estables: aviso cuando el mando de un jugador se desconecta o vuelve.
+            if (std::string pad_note = window.take_pad_notice(); !pad_note.empty()) show_note(pad_note, 3000);
             if (!g_note_text.empty() && std::chrono::steady_clock::now() >= g_note_until) g_note_text.clear();
             const bool note_vis = ui_ok && !g_note_text.empty() && !menu.is_open() && !system.is_open();
             ui_visible = false;
@@ -2729,6 +2731,7 @@ struct Live {
         // The device row counts what is actually plugged in, so the selector wraps over the
         // keyboard and however many pads are connected right now.
         const unsigned devices = static_cast<unsigned>(window.devices().size());
+        menu.set_devices(window.devices());  // 0.9.25: un mando que se conecta o se va con la pantalla abierta
         if (window.pressed(Control::Left))
             menu.adjust(-1, devices);
         if (window.pressed(Control::Right))
@@ -2737,6 +2740,12 @@ struct Live {
             const auto act = menu.activate();
             if (act == dream::render::InputMenu::Action::Close) {
                 close_menu();
+                return;
+            }
+            if (act == dream::render::InputMenu::Action::SwapPads) {  // 0.9.25
+                window.swap_pads();
+                menu.set_devices(window.devices());
+                show_note("CONTROLLERS SWAPPED: P1 <> P2", 2000);
                 return;
             }
             if (act == dream::render::InputMenu::Action::OpenPadTest ||

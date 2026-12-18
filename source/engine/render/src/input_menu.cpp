@@ -17,14 +17,18 @@ using u32 = std::uint32_t;
 void InputMenu::open(const Bindings& b, const std::vector<std::string>& devices) {
     bindings_ = b;
     player_ = 0;
-    // devices[0] es el teclado; devices[1] y [2], los mandos de P1 y P2 si estan conectados.
-    pad_connected_[0] = devices.size() > 1;
-    pad_connected_[1] = devices.size() > 2;
+    set_devices(devices);
     device_ = pad_connected_[0] ? 1 : 0;
     open_ = true;
     awaiting_ = false;
     dirty_ = false;
     row_ = kRemapRow;  // fase 10.5: abrir y Enter configura el mando de una vez
+}
+
+void InputMenu::set_devices(const std::vector<std::string>& devices) {
+    // devices[0] es el teclado; devices[1] y [2], los mandos de P1 y P2 ("" si ese jugador no tiene).
+    pad_connected_[0] = devices.size() > 1 && !devices[1].empty();
+    pad_connected_[1] = devices.size() > 2 && !devices[2].empty();
 }
 
 DeviceBindings& InputMenu::editing() {
@@ -108,6 +112,8 @@ InputMenu::Action InputMenu::activate() {
         return Action::OpenPadTest;
     if (row_ == remap_row())
         return Action::QuickRemap;
+    if (row_ == kSwapRow)
+        return Action::SwapPads;
     if (row_ == reset_row()) {
         // Only this device's set, so resetting the keyboard cannot silently discard a pad layout
         // somebody spent longer on.
@@ -1702,8 +1708,8 @@ void InputMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height,
 
     const std::string device_name =
         device_ == 0 ? std::string("KEYBOARD")
-                     : (player_ + 1 < devices.size() ? devices[player_ + 1]
-                                                     : std::string("GAMEPAD ") + (player_ == 0 ? "1" : "2"));
+                     : (player_ + 1 < devices.size() && !devices[player_ + 1].empty() ? devices[player_ + 1]
+                                                                                       : std::string("NO GAMEPAD"));
     f.text(f.u(pad), f.u(top), 2 * f.us, "CONTROLS > CONTROLLERS", kMTitle);
 
     // Las filas, con sus separaciones (-1). Cada fila: etiqueta, valor, si el valor cambia con izq./der.
@@ -1711,6 +1717,7 @@ void InputMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height,
     std::vector<Item> items;
     items.push_back({kPlayerRow, "PLAYER", player_ == 0 ? "1" : "2", true});
     items.push_back({kDeviceRow, "DEVICE", device_name, true});
+    items.push_back({kSwapRow, "SWAP CONTROLLERS", "P1 <> P2", false});
     items.push_back({kDeadzoneRow, "DEAD ZONE", std::to_string(bindings_.deadzone_percent) + "%", true});
     items.push_back({kRampRow, "TRIGGER RAMP", bindings_.trigger_ramp ? "ON" : "OFF", true});
     items.push_back({kTestRow, "TEST CONTROLLER", "", false});
@@ -1793,6 +1800,7 @@ void InputMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height,
                                        : "PRESS THE GAMEPAD BUTTON FOR THIS ONE. DEL CLEARS IT, ESC CANCELS.";
     else if (r == kPlayerRow) help = "WHICH PLAYER THESE CONTROLS ARE FOR.";
     else if (r == kDeviceRow) help = "THE KEYBOARD OR THIS PLAYER'S GAMEPAD: EACH ONE KEEPS ITS OWN BUTTONS.";
+    else if (r == kSwapRow) help = "SWAPS THE P1 AND P2 GAMEPADS. A GAMEPAD THAT RECONNECTS KEEPS ITS PLAYER.";
     else if (r == kDeadzoneRow) help = "HOW FAR THE STICK MOVES BEFORE IT COUNTS AS A DIRECTION.";
     else if (r == kRampRow) help = "ANALOG TRIGGERS PRESS THE BUTTON AT HALF WAY. OFF: ONLY WHEN FULLY PRESSED.";
     else if (r == kTestRow) help = "SEE EVERY BUTTON AS THE GAME GETS IT, FOR THIS PLAYER.";

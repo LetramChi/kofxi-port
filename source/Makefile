@@ -609,8 +609,8 @@ update-test:
 system-menu-test:
 	mkdir -p build/system-menu-test
 	c++ -std=c++20 -O1 -DKOFXI_WINDOWS_UI=1 -Iengine/render/include -Iengine/runtime/include -Iengine/third_party/doctest \
-	  engine/render/src/input_menu.cpp engine/render/src/overlay.cpp engine/render/src/input.cpp \
-	  recomp/tests/test_main.cpp recomp/tests/test_system_menu.cpp recomp/tests/test_controllers_order.cpp \
+	  engine/render/src/input_menu.cpp engine/render/src/overlay.cpp engine/render/src/input.cpp engine/render/src/pad_slots.cpp \
+	  recomp/tests/test_main.cpp recomp/tests/test_system_menu.cpp recomp/tests/test_controllers_order.cpp recomp/tests/test_pad_slots.cpp \
 	  recomp/tests/test_screen_layout.cpp \
 	  -o build/system-menu-test/test
 	build/system-menu-test/test

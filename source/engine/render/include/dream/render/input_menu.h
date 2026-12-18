@@ -45,11 +45,13 @@ class InputMenu {
 public:
     // OpenPadTest / QuickRemap: abrir TEST CONTROLLER para el jugador elegido (fase 10.4), con el
     // remapeo rapido empezado en el segundo caso.
-    enum class Action { None, Close, Save, OpenPadTest, QuickRemap };
+    enum class Action { None, Close, Save, OpenPadTest, QuickRemap, SwapPads };  // SwapPads: 0.9.25
 
-    // `devices` es window.devices(): KEYBOARD y luego un mando por jugador. Si el jugador tiene mando,
-    // DEVICE empieza en el mando (fase 10.5).
+    // `devices` es window.devices(): KEYBOARD y luego el mando de P1 y el de P2 ("" si no tiene). Si el jugador tiene
+    // mando, DEVICE empieza en el mando (fase 10.5).
     void open(const Bindings& b, const std::vector<std::string>& devices = {});
+    // 0.9.25: despues de SWAP CONTROLLERS o de conectar o desconectar un mando con la pantalla abierta.
+    void set_devices(const std::vector<std::string>& devices);
     void close() { open_ = false; }
     bool is_open() const noexcept { return open_; }
 
@@ -86,7 +88,7 @@ public:
 private:
     // Filas de arriba (con TEST CONTROLLER y QUICK REMAP a mano, fase 10.5), una por control, y abajo
     // RESET y BACK.
-    enum Row : int { kPlayerRow = 0, kDeviceRow, kDeadzoneRow, kRampRow, kTestRow, kRemapRow, kFirstBinding };
+    enum Row : int { kPlayerRow = 0, kDeviceRow, kSwapRow, kDeadzoneRow, kRampRow, kTestRow, kRemapRow, kFirstBinding };
     int binding_count() const {
         int n = 0;
         for (unsigned i = 0; i < kPadControlCount; ++i)

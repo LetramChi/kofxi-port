@@ -524,8 +524,8 @@ void Window::apply_windowed_shape() {
 
 bool Window::desktop_button(SDL_Gamepad* g, int code) const {
     if (code == SDL_GAMEPAD_BUTTON_BACK) return false;
-    for (std::size_t i = 0; i < arcade_buttons_.size() && i < pads_.size(); ++i) {
-        if (pads_[i] != g) continue;
+    for (std::size_t i = 0; i < arcade_buttons_.size(); ++i) {
+        if (!g || player_pad_[i] != g) continue;
         const auto& pad = arcade_buttons_[i];
         if ((code == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER && pad.block_shoulder) ||
             (code == SDL_GAMEPAD_BUTTON_START && pad.block_start)) return false;
@@ -539,27 +539,75 @@ bool Window::desktop_key(const bool* keys, int code) const {
 }
 #endif
 
-void Window::refresh_devices() {
-#ifdef KOFXI_WINDOWS_UI
-    arcade_buttons_ = {};
-#endif
+namespace {
+// 0.9.25: identidad de un mando, la misma si se desconecta y vuelve. El numero de serie si lo informa; si no, el handle
+// de Steam Input (mandos de Steam, Steam Deck); si no, el modelo (GUID de SDL, que ya incluye fabricante, producto y
+// bus) con su nombre. La ruta del dispositivo no sirve: en Linux cambia en cada conexion (/dev/input/eventN).
+std::string pad_identity(SDL_Gamepad* g) {
+    if (const char* serial = SDL_GetGamepadSerial(g); serial && *serial) return std::string("serial:") + serial;
+    if (const Uint64 steam = SDL_GetGamepadSteamHandle(g)) return "steam:" + std::to_string(steam);
+    char guid[64] = {};
+    SDL_GUIDToString(SDL_GetGamepadGUIDForID(SDL_GetGamepadID(g)), guid, static_cast<int>(sizeof guid));
+    const char* name = SDL_GetGamepadName(g);
+    return std::string("model:") + guid + ":" + (name ? name : "");
+}
+
+std::string upper(std::string s) {
+    for (char& c : s)
+        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    return s;
+}
+}  // namespace
+
+void Window::refresh_devices(bool notify) {
     for (SDL_Gamepad* g : pads_)
         if (g)
             SDL_CloseGamepad(g);
     pads_.clear();
-    devices_.clear();
-    devices_.push_back("KEYBOARD");
     int count = 0;
     if (SDL_JoystickID* ids = SDL_GetGamepads(&count)) {
-        for (int i = 0; i < count; ++i) {
-            if (SDL_Gamepad* g = SDL_OpenGamepad(ids[i])) {
-                pads_.push_back(g);
-                const char* name = SDL_GetGamepadName(g);
-                devices_.push_back(name && *name ? name : "GAMEPAD");
-            }
-        }
+        for (int i = 0; i < count; ++i)
+            if (SDL_Gamepad* g = SDL_OpenGamepad(ids[i])) pads_.push_back(g);
         SDL_free(ids);
     }
+    apply_slots(notify);
+}
+
+void Window::apply_slots(bool notify) {
+#ifdef KOFXI_WINDOWS_UI
+    arcade_buttons_ = {};
+#endif
+    std::vector<PadSlots::Pad> list;
+    for (SDL_Gamepad* g : pads_) list.push_back({pad_identity(g), static_cast<unsigned>(SDL_GetGamepadID(g))});
+    const auto at = slots_.assign(list);
+    devices_.assign(1, "KEYBOARD");
+    for (unsigned p = 0; p < PadSlots::kSlots; ++p) {
+        player_pad_[p] = at[p] == PadSlots::kNone ? nullptr : pads_[static_cast<std::size_t>(at[p])];
+        const char* name = player_pad_[p] ? SDL_GetGamepadName(player_pad_[p]) : nullptr;
+        devices_.push_back(player_pad_[p] ? (name && *name ? name : "GAMEPAD") : "");
+        const char* what = nullptr;
+        switch (slots_.changes()[p]) {
+            case PadSlots::Change::Connected: what = "connected"; break;
+            case PadSlots::Change::Reconnected: what = "reconnected"; break;
+            case PadSlots::Change::Disconnected: what = "disconnected"; break;
+            default: break;
+        }
+        if (!what) continue;
+        // En el log siempre (para revisar una partida en red); en pantalla, solo lo que pasa con el juego andando.
+        std::fprintf(stderr, "mando P%u %s: %s (%s)\n", p + 1, what, devices_.back().empty() ? "-" : devices_.back().c_str(),
+                     slots_.id(p).c_str());
+        if (notify) {
+            std::string line = "P" + std::to_string(p + 1) + " CONTROLLER " + upper(what);
+            if (slots_.changes()[p] == PadSlots::Change::Connected) line += ": " + upper(devices_.back());
+            pad_notice_ = pad_notice_.empty() ? line : pad_notice_ + "   " + line;
+        }
+    }
+}
+
+void Window::swap_pads() {
+    slots_.swap();
+    apply_slots(false);
+    std::fprintf(stderr, "mandos: P1 y P2 cambiados (SWAP CONTROLLERS)\n");
 }
 
 void Window::set_bindings(const Bindings& b) {
@@ -733,8 +781,8 @@ bool Window::poll() {
             const unsigned code = ev.gbutton.button;
             if (code == SDL_GAMEPAD_BUTTON_BACK || code == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER ||
                 code == SDL_GAMEPAD_BUTTON_START) {
-                for (std::size_t p = 0; p < arcade_buttons_.size() && p < pads_.size(); ++p) {
-                    if (SDL_GetGamepadID(pads_[p]) != ev.gbutton.which) continue;
+                for (std::size_t p = 0; p < arcade_buttons_.size(); ++p) {
+                    if (!player_pad_[p] || SDL_GetGamepadID(player_pad_[p]) != ev.gbutton.which) continue;
                     auto key = code == SDL_GAMEPAD_BUTTON_BACK ? Pad::Button::Back :
                                code == SDL_GAMEPAD_BUTTON_START ? Pad::Button::Start : Pad::Button::Shoulder;
                     const auto action = arcade_buttons_[p].change(key, ev.gbutton.down, escape_quits_, menu_chord_);
@@ -771,7 +819,7 @@ bool Window::poll() {
                                  ev.type == SDL_EVENT_GAMEPAD_ADDED ? "conectado" : "desconectado",
                                  pad_name ? pad_name : "(sin nombre)");
                 }
-                refresh_devices();
+                refresh_devices(true);
                 for (unsigned i = 0; i < kPadControlCount; ++i) {
                     pad_held_[i] = false;
                     pad_pressed_[i] = false;
@@ -857,7 +905,7 @@ bool Window::poll() {
     // now, and a key pressed and released between two polls should not be missed or repeated.
     const bool* keys = SDL_GetKeyboardState(nullptr);
     // 0.9.24: rueda de frases rapidas (ver set_quick_wheel). Antes que las monedas: el boton de la rueda no pone.
-    SDL_Gamepad* const wheel_pad = (wheel_button_ >= 0 && !pads_.empty()) ? pads_[0] : nullptr;
+    SDL_Gamepad* const wheel_pad = wheel_button_ >= 0 ? player_pad_[0] : nullptr;
     {
         const bool down = wheel_pad && !capturing_ &&
                           SDL_GetGamepadButton(wheel_pad, static_cast<SDL_GamepadButton>(wheel_button_));
@@ -986,7 +1034,7 @@ bool Window::poll() {
         if (!capturing_) {
             if (!text_mode_ && key_[i].source == BindSource::Key && game_key(key_[i].code))
                 digital_on = true;
-            SDL_Gamepad* g = pads_.empty() ? nullptr : pads_[0];
+            SDL_Gamepad* g = player_pad_[0];  // 0.9.25: el mando de P1 (PadSlots), no el primero conectado
             if (g && (wheel_open_ || wheel_hold_)) g = nullptr;  // 0.9.24: eligiendo en la rueda, el mando no juega
             if (g) {
                 if (gpad_[i].source == BindSource::Button && g == wheel_pad && gpad_[i].code == wheel_button_) {
@@ -1039,7 +1087,7 @@ bool Window::poll() {
         if (!capturing_) {
             if (!text_mode_ && key2_[i].source == BindSource::Key && game_key(key2_[i].code))
                 digital2 = true;
-            SDL_Gamepad* g2 = pads_.size() < 2 ? nullptr : pads_[1];
+            SDL_Gamepad* g2 = player_pad_[1];
             if (g2) {
                 if (gpad2_[i].source == BindSource::Button)
                     digital2 = digital2 || button_down(g2, gpad2_[i].code);
@@ -1351,6 +1399,7 @@ void Window::destroy() {
         if (g)
             SDL_CloseGamepad(g);
     pads_.clear();
+    player_pad_ = {};
     devices_.clear();
     if (window_) {
         SDL_DestroyWindow(window_);
