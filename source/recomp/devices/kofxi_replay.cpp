@@ -50,7 +50,13 @@ constexpr std::uint32_t kFormat = 2;  // 0.9.16: + fotos de la memoria (se leen 
 constexpr std::size_t kRamSize = 16u << 20;
 constexpr std::uint32_t kMarkEvery = 300;      // 0.9.16: un estado en memoria cada 5 s para ir atras
 constexpr std::uint32_t kNoSeek = 0xFFFFFFFFu;
-constexpr std::size_t kKeep = 50;                      // repeticiones que se conservan (9.9.1: 100 -> 50, ~4-8 MB cada una)
+// 0.9.25: set de la pelea en red que va a empezar (kofxi_replay_net_set_tag).
+struct SetTag {
+    std::uint32_t id = 0;
+    unsigned ft = 0, fight = 0, s0 = 0, s1 = 0;
+} g_set_tag;
+// 0.9.25: se conservan las ultimas 100 peleas o 20 sets (lo que se alcance primero), sin cortar nunca un set.
+constexpr std::size_t kKeepFights = 100, kKeepSets = 20;
 constexpr std::uint32_t kMaxFrames = 60u * 60u * 20u;  // una pelea de mas de 20 minutos no se graba
 constexpr std::uint32_t kSceneFight = 0x0303u;
 constexpr std::size_t kRoundClock = 0x27CB78u;  // u16, 99 al empezar cada round
@@ -468,7 +474,24 @@ void prune() {
     for (const auto& e : fs::directory_iterator(C.dir, ec))
         if (e.is_regular_file(ec) && e.path().extension() == ".kxr") files.push_back(e.path());
     std::sort(files.begin(), files.end(), [](const fs::path& a, const fs::path& b) { return a.filename() > b.filename(); });
-    for (std::size_t i = kKeep; i < files.size(); ++i) fs::remove(files[i], ec);
+    // 0.9.25: de la mas nueva a la mas vieja: un set que ya se conserva se conserva entero; lo demas mientras no se
+    // pasen las 100 peleas ni los 20 sets.
+    std::vector<std::string> kept_sets;
+    std::size_t fights = 0;
+    bool full = false;
+    for (const auto& p : files) {
+        KofxiReplayFile f;
+        std::string error;
+        const std::string set = kofxi_replay_read_file(p.string(), f, true, error) ? meta_of(f, "set") : std::string();
+        const bool known = !set.empty() && std::find(kept_sets.begin(), kept_sets.end(), set) != kept_sets.end();
+        if (!known && (full || fights >= kKeepFights || (!set.empty() && kept_sets.size() >= kKeepSets))) {
+            full = true;
+            fs::remove(p, ec);
+            continue;
+        }
+        if (!set.empty() && !known) kept_sets.push_back(set);
+        ++fights;
+    }
 }
 
 // Comprime y escribe en otro hilo: el juego sigue mientras tanto.
@@ -1474,6 +1497,13 @@ void kofxi_replay_net_begin(dream::System& sys, int frame, std::uint32_t trace_a
               {"side", std::to_string(my_side + 1)},
               {"version", C.version},
               {"sim", KOFXI_SIM_ID}};
+    if (g_set_tag.id) {  // 0.9.25: el set de esta pelea
+        f.meta.emplace_back("set", std::to_string(g_set_tag.id));
+        f.meta.emplace_back("set_ft", std::to_string(g_set_tag.ft));
+        f.meta.emplace_back("set_fight", std::to_string(g_set_tag.fight));
+        f.meta.emplace_back("set_score", std::to_string(g_set_tag.s0) + "-" + std::to_string(g_set_tag.s1));
+        g_set_tag = {};
+    }
     f.f0 = frame;
     NR.f = std::move(f);
     NR.from = frame;
@@ -1485,6 +1515,10 @@ void kofxi_replay_net_begin(dream::System& sys, int frame, std::uint32_t trace_a
     NR.on = true;
     NR.ended = false;
     ++g_rec_id;  // aviso REC (0.9.16)
+}
+
+void kofxi_replay_net_set_tag(std::uint32_t set_id, unsigned ft, unsigned fight, unsigned score_p1, unsigned score_p2) {
+    g_set_tag = {set_id, ft, fight, score_p1, score_p2};
 }
 
 void kofxi_replay_net_key(dream::System& sys, int frame, std::uint32_t trace_before) {
@@ -1584,6 +1618,10 @@ std::vector<KofxiReplayEntry> kofxi_replay_list() {
         e.version = meta_of(f, "version");
         e.winner = std::atoi(meta_of(f, "winner").c_str());
         e.frames = static_cast<std::uint32_t>(std::strtoul(meta_of(f, "frames").c_str(), nullptr, 10));
+        e.set_id = static_cast<std::uint32_t>(std::strtoul(meta_of(f, "set").c_str(), nullptr, 10));  // 0.9.25
+        e.set_ft = static_cast<unsigned>(std::atoi(meta_of(f, "set_ft").c_str()));
+        e.set_fight = static_cast<unsigned>(std::atoi(meta_of(f, "set_fight").c_str()));
+        std::sscanf(meta_of(f, "set_score").c_str(), "%u-%u", &e.set_score[0], &e.set_score[1]);
         out.push_back(std::move(e));
     }
     return out;

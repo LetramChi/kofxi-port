@@ -9,6 +9,7 @@
 
 void kofxi_live_input_net(std::uint16_t, std::uint16_t, bool, bool, bool) {}
 void kofxi_replay_net_begin(dream::System&, int, std::uint32_t, unsigned, const std::string&, const std::string&) {}
+void kofxi_replay_net_set_tag(std::uint32_t, unsigned, unsigned, unsigned, unsigned) {}
 void kofxi_replay_net_end(int) {}
 bool kofxi_replay_net_pending(int&, int&) { return false; }
 bool kofxi_replay_fighters_present(const unsigned char*) { return false; }

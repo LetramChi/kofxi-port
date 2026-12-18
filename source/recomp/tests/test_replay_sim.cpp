@@ -93,7 +93,11 @@ int net_test(bool corrupt_start) {
         rec.push_back(in);
         const unsigned scene = rd(S.memory.r.data(), 0x27CB64, 2);
         static unsigned prev = 0;
-        if (scene == 0x0303 && prev != 0x0303) { start = f; kofxi_replay_net_begin(S, f, trace[f - 1], 0, "PABLO", "TORTITA"); }
+        if (scene == 0x0303 && prev != 0x0303) {
+            start = f;
+            kofxi_replay_net_set_tag(12345u, 5, 3, 2, 0);  // 0.9.25: tercera pelea de un FT5 que va 2 - 0
+            kofxi_replay_net_begin(S, f, trace[f - 1], 0, "PABLO", "TORTITA");
+        }
         if (scene != 0x0303 && prev == 0x0303) { end = f; kofxi_replay_net_end(f); }
         prev = scene;
         int rf, rt;
@@ -112,7 +116,14 @@ int net_test(bool corrupt_start) {
     auto list = kofxi_replay_list();
     std::printf("red%s: inicio %d fin %d, repeticiones %zu", corrupt_start ? " (inicio corregido)" : "", start, end, list.size());
     if (list.empty()) { std::printf("\n"); return corrupt_start ? 0 : 1; }
-    std::printf("  %s %s VS %s %u cuadros\n", list[0].kind.c_str(), list[0].p1.c_str(), list[0].p2.c_str(), list[0].frames);
+    std::printf("  %s %s VS %s %u cuadros, set %u FT%u pelea %u %u-%u\n", list[0].kind.c_str(), list[0].p1.c_str(),
+                list[0].p2.c_str(), list[0].frames, list[0].set_id, list[0].set_ft, list[0].set_fight, list[0].set_score[0],
+                list[0].set_score[1]);
+    if (!corrupt_start && (list[0].set_id != 12345u || list[0].set_ft != 5 || list[0].set_fight != 3 ||
+                           list[0].set_score[0] != 2 || list[0].set_score[1] != 0)) {
+        std::printf("FALLA: la repeticion no guardo su set\n");
+        return 1;
+    }
     // reproducir sin red: el juego lee g_kofxi_net_inputs (los pone la repeticion en el punto de cuadro)
     std::string err;
     kofxi_replay_play(list[0].path, err);

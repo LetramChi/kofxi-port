@@ -25,6 +25,10 @@ struct KofxiReplayEntry {
     std::string version;
     std::uint32_t frames = 0;
     int winner = 0;  // 0.9.16: 1 o 2; 0 si no se sabe (repeticiones anteriores)
+    // 0.9.25: peleas en red de un set (o de una sesion casual): el mismo set_id en todas, el formato (0 casual), el
+    // numero de pelea y el marcador antes de ella. set_id 0: sin set (sin red o repeticiones anteriores).
+    std::uint32_t set_id = 0;
+    unsigned set_ft = 0, set_fight = 0, set_score[2] = {0, 0};
 };
 
 struct KofxiReplayStatus {
@@ -79,6 +83,9 @@ void kofxi_replay_vblank_p1(std::uint64_t vblank, std::uint16_t& buttons);
 void kofxi_replay_net_begin(dream::System& sys, int frame, std::uint32_t trace_at_start, unsigned my_side,
                             const std::string& name_p1, const std::string& name_p2);
 void kofxi_replay_net_end(int frame);
+// 0.9.25: el set de la pelea que va a empezar (antes de kofxi_replay_net_begin): identificador, formato (0 casual),
+// numero de pelea en el set y marcador antes de ella.
+void kofxi_replay_net_set_tag(std::uint32_t set_id, unsigned ft, unsigned fight, unsigned score_p1, unsigned score_p2);
 // Pelea terminada (o sesion cortada) esperando a que se confirmen sus cuadros: [from, to].
 bool kofxi_replay_net_pending(int& from, int& to);
 // Entradas confirmadas (p1 | p2 << 16) y huellas desde `from` hasta `to`.

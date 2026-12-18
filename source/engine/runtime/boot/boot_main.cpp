@@ -2494,6 +2494,7 @@ struct Live {
             replay_was_playing = true;
             if (!system.is_open() && !menu.is_open()) {
                 if (!kofxi_replay_in_takeover() && (window.pressed(Control::Back) || window.pressed(Control::B))) {
+                    replay_set_queue.clear();  // 0.9.25: salir de una pelea corta tambien el resto del set
                     if (kofxi_replay_verifying()) kofxi_replay_verify_abort();
                     else kofxi_replay_stop();
                     return;
@@ -2513,6 +2514,17 @@ struct Live {
                 if (window.pressed(Control::RightTrigger) || window.pressed(Control::Y)) kofxi_replay_skip_round();
                 if (window.pressed(Control::LeftTrigger)) kofxi_replay_restart();
                 return;
+            }
+        } else if (replay_was_playing && !replay_set_queue.empty()) {
+            // 0.9.25: set entero: termino una pelea, va la siguiente (Esc o B durante la repeticion corta el set).
+            const int next = replay_set_queue.front();
+            replay_set_queue.erase(replay_set_queue.begin());
+            std::string why;
+            if (next >= 0 && next < static_cast<int>(replay_list.size()) &&
+                kofxi_replay_play(replay_list[static_cast<std::size_t>(next)].path, why)) {
+                replay_set_note(replay_list[static_cast<std::size_t>(next)]);
+            } else {
+                replay_set_queue.clear();
             }
         } else if (replay_was_playing) {
             replay_was_playing = false;
@@ -2707,9 +2719,21 @@ struct Live {
                 else if (action == dream::render::SystemMenu::Action::ReplayPlay) {
                     const int pick = system.replay_pick();
                     std::string why;
-                    if (pick >= 0 && pick < static_cast<int>(replay_list.size()) &&
-                        kofxi_replay_play(replay_list[static_cast<std::size_t>(pick)].path, why)) {
+                    replay_set_queue.clear();
+                    int entry = -1;
+                    if (pick >= 0 && pick < static_cast<int>(replay_rows.size())) {
+                        const auto& ref = replay_rows[static_cast<std::size_t>(pick)];
+                        if (!ref.set.empty()) {  // 0.9.25: el set entero, pelea tras pelea
+                            entry = ref.set.front();
+                            replay_set_queue.assign(ref.set.begin() + 1, ref.set.end());
+                        } else {
+                            entry = ref.entry;
+                        }
+                    }
+                    if (entry >= 0 && entry < static_cast<int>(replay_list.size()) &&
+                        kofxi_replay_play(replay_list[static_cast<std::size_t>(entry)].path, why)) {
                         replay_back_to_list = pick;
+                        if (!replay_set_queue.empty()) replay_set_note(replay_list[static_cast<std::size_t>(entry)]);
                         close_system();
                     } else {
                         system.set_replay_note(why.empty() ? "THIS REPLAY IS GONE" : why);
@@ -2794,14 +2818,23 @@ struct Live {
     }
 
     // Fase 11: la lista de repeticiones se lee al abrir el menu (solo las cabeceras).
+    // 0.9.25: las peleas en red de un mismo set (o de una sesion casual) van juntas: primero una fila del set, que
+    // reproduce todas sus peleas seguidas, y debajo cada pelea, que se puede ver sola.
     std::vector<KofxiReplayEntry> replay_list;
+    struct ReplayRowRef {
+        int entry = -1;             // una pelea
+        std::vector<int> set;       // un set: sus peleas en orden
+    };
+    std::vector<ReplayRowRef> replay_rows;
+    std::vector<int> replay_set_queue;  // peleas del set que faltan por ver
     void refresh_replays() {
         replay_list = kofxi_replay_list();
+        replay_rows.clear();
         std::vector<dream::render::SystemMenu::ReplayRow> rows;
         auto cut = [](std::string t, std::size_t n) { return t.size() > n ? t.substr(0, n) : t; };
-        for (const auto& e : replay_list) {
+        auto fight_row = [&](const KofxiReplayEntry& e, const std::string& label) {
             dream::render::SystemMenu::ReplayRow r;
-            r.label = e.when + " " + e.kind;
+            r.label = label;
             // 0.9.16: con la duracion de la pelea al final ("P1 VS CPU   2:22").
             char dur[16];
             std::snprintf(dur, sizeof dur, "   %u:%02u", e.frames / 3600u, (e.frames / 60u) % 60u);
@@ -2809,9 +2842,56 @@ struct Live {
             r.team1 = cut(e.team1, 36);
             r.team2 = cut(e.team2, 36);
             r.winner = e.winner;
+            return r;
+        };
+        std::vector<std::uint32_t> done_sets;
+        for (int i = 0; i < static_cast<int>(replay_list.size()); ++i) {
+            const auto& e = replay_list[static_cast<std::size_t>(i)];
+            if (!e.set_id) {
+                rows.push_back(fight_row(e, e.when + " " + e.kind));
+                replay_rows.push_back({i, {}});
+                continue;
+            }
+            if (std::find(done_sets.begin(), done_sets.end(), e.set_id) != done_sets.end()) continue;
+            done_sets.push_back(e.set_id);
+            std::vector<int> group;
+            for (int j = 0; j < static_cast<int>(replay_list.size()); ++j)
+                if (replay_list[static_cast<std::size_t>(j)].set_id == e.set_id) group.push_back(j);
+            // De la primera pelea a la ultima (la lista viene de la mas nueva a la mas vieja).
+            std::stable_sort(group.begin(), group.end(), [&](int x, int y) {
+                const auto &ex = replay_list[static_cast<std::size_t>(x)], &ey = replay_list[static_cast<std::size_t>(y)];
+                return ex.set_fight != ey.set_fight ? ex.set_fight < ey.set_fight : x > y;
+            });
+            const auto& first = replay_list[static_cast<std::size_t>(group.front())];
+            const auto& last = replay_list[static_cast<std::size_t>(group.back())];
+            unsigned score[2] = {last.set_score[0], last.set_score[1]};
+            if (last.winner == 1 || last.winner == 2) ++score[last.winner - 1];
+            const unsigned ft = first.set_ft;
+            const bool complete = ft && std::max(score[0], score[1]) >= ft;
+            dream::render::SystemMenu::ReplayRow r;
+            r.label = first.when + (ft ? " SET" : " SESSION");
+            r.value = (ft ? "FT" + std::to_string(ft) + " " : std::string()) + std::to_string(score[0]) + "-" +
+                      std::to_string(score[1]) + " " + cut(first.p1, 8) + " VS " + cut(first.p2, 8);
+            r.team1 = std::to_string(group.size()) + (group.size() == 1 ? " FIGHT" : " FIGHTS") + ". ENTER PLAYS THEM ALL";
+            r.team2 = complete ? (score[0] > score[1] ? first.p1 : first.p2) + " WINS THE SET"
+                               : ft ? std::string("UNFINISHED SET") : std::string("CASUAL SESSION");
+            r.winner = complete ? (score[0] > score[1] ? 1 : 2) : 0;
             rows.push_back(std::move(r));
+            replay_rows.push_back({-1, group});
+            for (const int j : group) {
+                const auto& f = replay_list[static_cast<std::size_t>(j)];
+                rows.push_back(fight_row(f, "  FIGHT " + std::to_string(f.set_fight ? f.set_fight : 1)));
+                replay_rows.push_back({j, {}});
+            }
         }
         system.set_replays(std::move(rows));
+    }
+    // 0.9.25: cartel entre las peleas de un set ("FIGHT 3   2 - 0").
+    void replay_set_note(const KofxiReplayEntry& e) {
+        if (!e.set_id) return;
+        show_note((e.set_ft ? "FT" + std::to_string(e.set_ft) + "  " : std::string()) + "FIGHT " + std::to_string(e.set_fight) +
+                      "   " + std::to_string(e.set_score[0]) + " - " + std::to_string(e.set_score[1]),
+                  2500);
     }
     // 9.13: el puntero del raton en las coordenadas en que se dibuja el menu (la capa de la interfaz es
     // el cuadro 4:3 centrado en la ventana).

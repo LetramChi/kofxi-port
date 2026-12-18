@@ -263,6 +263,9 @@ struct Net {
     // para el siguiente; decide el anfitrion (paquete 'V' con la decision final) y el invitado la sigue, asi los dos
     // terminan igual. 10 s sin que los dos confirmen el mismo formato: se termina.
     std::vector<int> set_hist;  // ganador de cada pelea del set en curso (0 = P1, 1 = P2)
+    // 0.9.25: identificador del set en curso para las repeticiones (igual en los dos PCs). Sale de la clave de la
+    // sesion y de los sets jugados; la reconexion lo trae en carry (el mismo set sigue en otra sesion). 0 = por armar.
+    std::uint32_t set_id = 0;
     bool es_open = false;
     unsigned char es_round = 0;  // sets jugados al abrirse: identifica la votacion
     unsigned char es_choice = 0, es_ft = 0, es_seq = 0;            // propio: 0 nada, 1 NEW SET, 2 LEAVE
@@ -811,8 +814,11 @@ void init() {
         else if (k == "mtok") N.match_token = v;
         else if (k == "key") { key_hex = v; N.key_hex = v; }  // N.key_hex: para la reconexion (0.9.22)
         else if (k == "carry") {  // 0.9.22: wins0.wins1.set0.set1.sets0.sets1.racha0.racha1 de la sesion cortada
-            unsigned n[8] = {};
-            if (std::sscanf(v.c_str(), "%u.%u.%u.%u.%u.%u.%u.%u", &n[0], &n[1], &n[2], &n[3], &n[4], &n[5], &n[6], &n[7]) == 8)
+            unsigned n[9] = {};
+            const int got = std::sscanf(v.c_str(), "%u.%u.%u.%u.%u.%u.%u.%u.%u", &n[0], &n[1], &n[2], &n[3], &n[4], &n[5],
+                                        &n[6], &n[7], &n[8]);
+            if (got == 9) N.set_id = n[8];  // 0.9.25: el set que seguia (0: uno nuevo)
+            if (got >= 8)
                 for (int i = 0; i < 2; ++i) {
                     N.wins[i] = std::min(n[i], 9999u);
                     N.set_wins[i] = std::min(n[2 + i], 99u);
@@ -1604,6 +1610,7 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
                                        N.set_wins[0], N.set_wins[1], N.sets[0], N.sets[1]);
                                 N.set_wins[0] = N.set_wins[1] = 0;
                                 endset_open(w, N.event_score, N.ft);  // 0.9.25: SET OVER: NEW SET o LEAVE
+                                N.set_id = 0;  // el proximo set es otro grupo en las repeticiones
                             }
                             ++N.event_id;
                         }
@@ -1672,6 +1679,14 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
                         N.replay_wait = false;
                         const std::string& n1 = N.player == 0 ? N.my_name : N.peer_name;
                         const std::string& n2 = N.player == 0 ? N.peer_name : N.my_name;
+                        if (!N.set_id) {  // 0.9.25: el set de esta pelea (o la sesion, en casual)
+                            std::uint32_t h = 2166136261u;
+                            for (char ch : N.key_hex) h = (h ^ static_cast<unsigned char>(ch)) * 16777619u;
+                            h ^= (N.sets[0] + N.sets[1] + 1u) * 2654435761u;
+                            N.set_id = h ? h : 1u;
+                        }
+                        kofxi_replay_net_set_tag(N.set_id, N.ft, N.set_wins[0] + N.set_wins[1] + 1u, N.ft ? N.set_wins[0] : N.wins[0],
+                                                 N.ft ? N.set_wins[1] : N.wins[1]);
                         kofxi_replay_net_begin(sys, a.frame, t_before, static_cast<unsigned>(N.player), n1, n2);
                     }
                     kofxi_replay_net_key(sys, a.frame, t_before);
@@ -1892,8 +1907,8 @@ bool kofxi_net_resume_info(std::string& key_hex, std::string& peer, std::string&
     key_hex = N.key_hex;
     peer = N.peer;
     char t[96];
-    std::snprintf(t, sizeof t, "%u.%u.%u.%u.%u.%u.%u.%u", N.wins[0], N.wins[1], N.set_wins[0], N.set_wins[1], N.sets[0],
-                  N.sets[1], N.streak[0], N.streak[1]);
+    std::snprintf(t, sizeof t, "%u.%u.%u.%u.%u.%u.%u.%u.%u", N.wins[0], N.wins[1], N.set_wins[0], N.set_wins[1], N.sets[0],
+                  N.sets[1], N.streak[0], N.streak[1], static_cast<unsigned>(N.set_id));
     carry = t;
     return true;
 }
