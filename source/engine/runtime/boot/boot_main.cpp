@@ -166,6 +166,7 @@ void kofxi_attach_input(dream::System& sys, dream::maple::Bus& maple,
 #include "kofxi_crash.h"  // 0.9.19 / 0.9.24: tambien sin ventana (print_guest_backtrace, salida)
 #include "kofxi_names.h"
 #include "kofxi_input_audit.h"
+#include "kofxi_sdk.h"
 #ifdef DREAM_WITH_RENDERER
 #include <thread>
 #include <SDL3/SDL.h>
@@ -6477,24 +6478,68 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
             if (!net_running) kofxi_replay_vblank_p1(sys.spg.frames(), pad_ptr->state.buttons);
             if (net_running && (live->menu.is_open() || live->system.is_open()))
                 pad_ptr->state.buttons = 0xFFFFu;
-            // 0.9.24 (fase 4 del SDK): GAME > FREE PLAY, sin red. Es lo que hace sxCreditSetType(1) de la placa
-            // (sx_Credit): el tipo de credito en sxCredit (0x8C38C538) y en sxSetting (0x8C38C5B0); con 1 la placa
-            // no cuenta monedas y Start siempre alcanza. Se escribe solo si cambio (al encenderlo o si el juego lo
-            // vuelve a leer del respaldo), nunca en red ni mientras se ve una repeticion. Al apagarlo vuelve a 0 una vez.
+            // 0.9.25 (S1 del plan de servicios nativos): GAME > ARCADE BOARD, sin red y fuera de las repeticiones.
+            // Free Play, sonido de la demo y estereo viven en la placa: SX_SYSTEM_SETTING (0x8C38C5B0) y
+            // SX_SYSTEM_CONFIG (0x8C38C6D4) en la RAM, y sus registros SXA_CREDIT_CONF / SXA_SYSTEM_SETTING en la
+            // SRAM de respaldo (kofxi_sdk, verificado contra la ROM con kofxi_verify_sdk_backup). Un cambio en el
+            // menu se escribe en los dos lados, como lo haria el menu de TEST; un cambio hecho en el menu de TEST se
+            // adopta en el menu del port. A los 5 s (el juego ya cargo su respaldo) se aplica el Free Play guardado
+            // en kofxi.toml si la placa no lo tiene (lo que dejaba la 0.9.24).
             if (!net_running && !kofxi_replay_status().playing) {
-                static bool free_play_was = false;
+                struct BoardView {
+                    bool free_play, attract, stereo;
+                    bool operator==(const BoardView&) const = default;
+                };
+                static bool known = false;
+                static BoardView applied{};
                 unsigned char* ram = sys.memory.ram();
-                const bool want = live->settings.free_play;
-                if (want && (ram[0x38C538] != 1 || ram[0x38C5B0] != 1)) {
-                    ram[0x38C538] = 1;
-                    ram[0x38C5B0] = 1;
-                    std::printf("free play: on\n");
-                } else if (!want && free_play_was && (ram[0x38C538] == 1 || ram[0x38C5B0] == 1)) {
-                    ram[0x38C538] = 0;
-                    ram[0x38C5B0] = 0;
-                    std::printf("free play: off\n");
+                unsigned char* sram = sys.memory.flash();
+                auto& st = live->settings;
+                auto from_board = [&] {
+                    const auto set = kofxi::sdk::read_setting(ram);
+                    const auto cfg = kofxi::sdk::read_config(ram);
+                    return BoardView{set.type == 1, cfg.advertise == 0, cfg.audio == 1};
+                };
+                if (sys.spg.frames() < 300) known = false;  // sesion nueva o reinicio: el juego vuelve a cargar su respaldo
+                if (!known && sys.spg.frames() >= 300) {
+                    known = true;
+                    applied = from_board();
+                    st.board_attract_sound = applied.attract;
+                    st.board_stereo = applied.stereo;
+                    st.board_known = true;
+                    std::printf("arcade board: free play %s, attract sound %s, %s\n", applied.free_play ? "on" : "off",
+                                applied.attract ? "on" : "off", applied.stereo ? "stereo" : "mono");
+                    if (!st.free_play) st.free_play = applied.free_play;  // el de la placa manda si el toml no lo pide
                 }
-                free_play_was = want;
+                if (known) {
+                    const BoardView want{st.free_play, st.board_attract_sound, st.board_stereo};
+                    if (!(want == applied)) {
+                        // Cambio desde el menu del port: a la RAM y al respaldo de la placa.
+                        if (want.free_play != applied.free_play) {
+                            auto set = kofxi::sdk::read_setting(ram);
+                            set.type = want.free_play ? 1 : 0;
+                            kofxi::sdk::write_setting(ram, set);
+                            kofxi::sdk::save_setting(sram, set);
+                            std::printf("arcade board: free play %s (saved)\n", want.free_play ? "on" : "off");
+                        }
+                        if (want.attract != applied.attract || want.stereo != applied.stereo) {
+                            auto cfg = kofxi::sdk::read_config(ram);
+                            cfg.advertise = want.attract ? 0 : 1;
+                            cfg.audio = want.stereo ? 1 : 0;
+                            kofxi::sdk::write_config(ram, cfg);
+                            kofxi::sdk::save_config(sram, cfg);
+                            std::printf("arcade board: attract sound %s, %s (saved)\n", want.attract ? "on" : "off",
+                                        want.stereo ? "stereo" : "mono");
+                        }
+                        applied = want;
+                    } else if (const BoardView now = from_board(); !(now == applied)) {
+                        // Cambio desde el menu de TEST de la placa: el menu del port lo muestra.
+                        applied = now;
+                        st.free_play = now.free_play;
+                        st.board_attract_sound = now.attract;
+                        st.board_stereo = now.stereo;
+                    }
+                }
             }
             // 0.9.24 (fase 3): KOFXI_INPUT_AUDIT=1 mide en cuantos cuadros el juego ve cada golpe. Sin red ni
             // run-ahead (sus cuadros adelantados confundirian la cuenta). Solo lee la RAM.

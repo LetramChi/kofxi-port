@@ -150,6 +150,11 @@ struct SystemSettings {
     // Se aplica en el runtime del juego; off por defecto.
     bool unlock_bosses = false;
     bool free_play = false;          // 0.9.24: GAME > FREE PLAY (la placa en juego libre, solo sin red)
+    // 0.9.25 (S1): GAME > ARCADE BOARD. Reflejan la placa (respaldo SXA_SYSTEM_SETTING); no van al archivo: el port
+    // los carga del juego al abrir el menu y, al cambiarlos, los escribe en la RAM y en el respaldo de la placa.
+    bool board_attract_sound = true;  // advertise 0
+    bool board_stereo = true;         // audio 1
+    bool board_known = false;         // los valores de arriba vienen de la placa (el juego ya cargo su respaldo)
     // Etapa forzada: 0 = automatica, 1..9 = 00_CAMBODIA .. 08_BOSS2 (byte 0x8C2179A0).
     unsigned cheat_stage = 0;
     // Límite de victorias del versus (byte 0x8C369E13): 0 = el de los ajustes del juego, 1..5 = SIN LIMITE, 10, 20, 30
@@ -423,7 +428,7 @@ private:
     enum Page : int { kHomePage, kSystemPage, kCheatsPage, kNetplayPage, kPadTestPage, kOverlayPage, kReplaysPage,
                       kTrainingPage, kNetInfoPage, kDummyPage, kRecordPage,
                       kVideoPage, kControlsPage,
-                      kPracticePage, kPhrasesPage };  // 9.13: PRACTICE (muneco, grabacion y ayudas; propio de este port)  // 9.13: VIDEO y CONTROLS, como en el port PS2
+                      kPracticePage, kPhrasesPage, kBoardPage };  // 9.13: PRACTICE (muneco, grabacion y ayudas; propio de este port)  // 9.13: VIDEO y CONTROLS, como en el port PS2
     static constexpr int kReplaysPerPage = 10;
     int replay_pages() const noexcept {
         return std::max(1, (static_cast<int>(replays_.size()) + kReplaysPerPage - 1) / kReplaysPerPage);
@@ -533,7 +538,10 @@ private:
         kPhrase0Row,        // 0.9.24: las 8 frases (kPhrase0Row + i)
         kPhrase7Row = kPhrase0Row + 7,
         kPhrasesResetRow,   // 0.9.24: RESET MESSAGES
-        kFreePlayRow        // 0.9.24: GAME > FREE PLAY
+        kFreePlayRow,       // 0.9.24: GAME > FREE PLAY (desde 0.9.25 en GAME > ARCADE BOARD)
+        kBoardPageRow,      // 0.9.25: GAME > ARCADE BOARD (abre la pagina)
+        kBoardAttractRow,   // 0.9.25: ATTRACT SOUND
+        kBoardStereoRow     // 0.9.25: AUDIO (STEREO / MONO)
     };
     std::vector<ReplayRow> replays_;
     int replay_page_ = 0;

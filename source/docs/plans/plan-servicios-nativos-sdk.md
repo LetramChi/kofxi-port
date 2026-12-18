@@ -1,6 +1,6 @@
 # Plan: servicios nativos con el SDK de Atomiswave (paso 2 hacia retirar DreamRecomp)
 
-Fecha: 2026-12-18. Estado: propuesto. Frente lateral del [plan maestro](plan-maestro-decomp-port.md); no abre una
+Fecha: 2026-12-18. Estado: S0 y S1 hechos en la rama dev-0.9.25 (ver al final); S2 a S5 pendientes. Frente lateral del [plan maestro](plan-maestro-decomp-port.md); no abre una
 hoja de ruta propia ni cierra paquetes P o C.
 
 ## Objetivo
@@ -112,3 +112,28 @@ varias veces.
 - **Traductor:** sigue para el codigo de SNK y las bibliotecas de video y sonido.
 - **Runtime:** ya sin cartucho, monedas ni (tal vez) Maple; sigue emulando PVR, AICA, memoria e interrupciones.
   Eso es el paso 4 (Ninja/Kamui y sonido nativos) y la decompilacion del codigo del juego (H2).
+
+## Estado
+
+### S0 (2026-12-18): hecho
+
+- `recomp/devices/kofxi_sdk.{h,cpp}` (fuera de `KOFXI_SIM_ID`): direcciones de `sxCredit`, `sxSetting`
+  (0x8C38C5B0) y `sxConfig` (0x8C38C6D4, del literal de `sxConfigGetPtr`); `sxSramCrc`; los registros de respaldo
+  `SXA_CREDIT_CONF` (SRAM 0x120, 40 bytes) y `SXA_SYSTEM_SETTING` (0x240, 32 bytes) como los arman
+  `sxBackupSaveSetting` y `sxBackupSaveConfig`, y su lectura como `sxBackupLoad*`/`Restore*` (la segunda copia del
+  setting se busca 88 bytes despues, igual que la placa).
+- `recomp/tools/verify_sdk_backup.cpp` (`kofxi_verify_sdk_backup`, con `DREAM_DEV_INTERPRETER`): corre en el
+  interprete las rutinas de la ROM (`sxSramMakeCrcTable`, `sxBackupSaveSetting`, `sxBackupLoadSetting`,
+  `sxBackupSaveConfig`, `sxBackupLoadConfig`) y compara con kofxi_sdk en los dos sentidos, mas un registro roto que
+  las dos rechazan. Resultado con `kofxi_payload.bin`: `PASS: 8 casos`. Uso:
+  `kofxi_verify_sdk_backup recomp/games/kofxi/extracted/kofxi_payload.bin`.
+
+### S1 (2026-12-18): hecho, sin probar en el juego real
+
+- **GAME > ARCADE BOARD**: FREE PLAY (antes en GAME), ATTRACT SOUND y AUDIO. A los 5 s de cada arranque sin red el
+  port lee la placa (RAM) y muestra sus valores; un cambio en el menu se escribe en la RAM y en la SRAM de respaldo
+  con kofxi_sdk; un cambio hecho en el menu de TEST se adopta. Nunca en red ni durante una repeticion. Free Play de
+  kofxi.toml (0.9.24) se lleva a la placa una vez si ella no lo tiene.
+- No cambia `KOFXI_SIM_ID` (33e1d20a). Prueba de menu en `test_system_menu.cpp`.
+- Falta en el juego real: que FREE PLAY quede tras reiniciar, que el menu de TEST muestre lo mismo y que ATTRACT
+  SOUND y AUDIO se apliquen (AUDIO al arrancar de nuevo).

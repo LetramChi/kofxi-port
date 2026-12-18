@@ -785,3 +785,35 @@ TEST_CASE("0.9.24: QUICK CHAT MESSAGES are typed per direction and RESET MESSAGE
     CHECK(menu.current_label() == "QUICK CHAT MESSAGES");
     CHECK(menu.dirty());
 }
+
+TEST_CASE("0.9.25: GAME > ARCADE BOARD holds free play and, once the board is known, attract sound and audio") {
+    SystemMenu menu;
+    SystemSettings s;
+    menu.open(s);
+    go(menu, "GAME");
+    pick(menu, "ARCADE BOARD");
+    CHECK(menu.activate() == SystemMenu::Action::None);
+    CHECK(menu.current_label() == "FREE PLAY");
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.settings().free_play);
+    menu.move(1);
+    CHECK(menu.current_label() == "ATTRACT SOUND");
+    menu.activate();  // sin datos de la placa no cambia
+    CHECK(menu.settings().board_attract_sound);
+    draw_ok(menu);
+    CHECK(menu.back() == SystemMenu::Action::None);
+    CHECK(menu.current_label() == "ARCADE BOARD");
+
+    SystemMenu known;
+    s.board_known = true;
+    known.open(s);
+    go(known, "GAME");
+    pick(known, "ARCADE BOARD");
+    known.activate();
+    pick(known, "AUDIO");
+    known.activate();
+    CHECK_FALSE(known.settings().board_stereo);
+    pick(known, "ATTRACT SOUND");
+    known.activate();
+    CHECK_FALSE(known.settings().board_attract_sound);
+}

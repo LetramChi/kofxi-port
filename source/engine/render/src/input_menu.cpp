@@ -217,6 +217,8 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
     if (page == kOverlayPage)
         // COMBO DAMAGE no va: en este port es parte del juego y siempre se ve (9.9.3).
         return {kOvlPlayersRow, kOvlP2NameRow, kOvlTeamsRow, kOvlInputsRow, kGapRow, kOvlStatsRow};
+    if (page == kBoardPage)  // 0.9.25: GAME > ARCADE BOARD
+        return {kFreePlayRow, kBoardAttractRow, kBoardStereoRow};
     if (page == kPhrasesPage)  // 0.9.24: NETPLAY > QUICK CHAT MESSAGES
         return {kPhrase0Row, kPhrase0Row + 1, kPhrase0Row + 2, kPhrase0Row + 3, kPhrase0Row + 4, kPhrase0Row + 5,
                 kPhrase0Row + 6, kPhrase7Row, kGapRow, kPhrasesResetRow};
@@ -274,7 +276,7 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
     }
     if (page == kCheatsPage)
         // GAME: las reglas de la partida (las ayudas de pelea estan en TRAINING).
-        return {kFreePlayRow, kUnlockBossesRow, kSameCharsRow, kCheatLdmAny, kStageRow, kVsLimitRow, kCheatRoundTime,
+        return {kBoardPageRow, kUnlockBossesRow, kSameCharsRow, kCheatLdmAny, kStageRow, kVsLimitRow, kCheatRoundTime,
                 kCheatTimeStop, kCheatSelectTime, kCheatJudge};
     // SYSTEM: lo que no es imagen ni controles (como SYSTEM en el port PS2).
     std::vector<int> rows{kLatencyRow, kRunAheadRow, kPresentRow, kGpuRow, kVolumeRow};
@@ -309,7 +311,7 @@ int SystemMenu::home_row_of(Page page) const {
         case kOverlayPage: return kInfoRow;
         case kTrainingPage: return kTrainingRow;
         case kPracticePage: case kDummyPage: case kRecordPage: return kPracticeRow;
-        case kCheatsPage: return kCheatsRow;
+        case kCheatsPage: case kBoardPage: return kCheatsRow;
         case kControlsPage: return kControllersRow;
         case kSystemPage: return kSystemRow;
         case kNetplayPage: case kNetInfoPage: case kPhrasesPage: return kNetplayRow;
@@ -492,6 +494,9 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
         case kRecClearRow: act(armed_ == kRecClearRow ? "REALLY CLEAR?" : "CLEAR SLOT"); break;
         // --- GAME ---
         case kFreePlayRow: val("FREE PLAY", onoff(settings_.free_play)); break;
+        case kBoardPageRow: act("ARCADE BOARD", ">"); break;
+        case kBoardAttractRow: val("ATTRACT SOUND", settings_.board_known ? onoff(settings_.board_attract_sound) : "-"); break;
+        case kBoardStereoRow: val("AUDIO", settings_.board_known ? (settings_.board_stereo ? "STEREO" : "MONO") : "-"); break;
         case kUnlockBossesRow: val("ALL BOSSES", onoff(settings_.unlock_bosses)); break;
         case kSameCharsRow: val("SAME CHARS", onoff(settings_.same_chars)); break;
         case kCheatLdmAny: val("LDM ANY CHAR", onoff(settings_.cheat_ldm_any)); break;
@@ -711,7 +716,10 @@ std::string SystemMenu::help_of(int id) const {
         case kRecRecordRow: return "YOU MOVE THE DUMMY. TRAINING REC/PLAY STOPS IT.";
         case kRecPlayRow: return "THE DUMMY PLAYS THE SLOT.";
         case kRecClearRow: return armed_ == kRecClearRow ? "ENTER AGAIN: THE SLOT IS EMPTIED." : "EMPTIES THE SLOT.";
-        case kFreePlayRow: return "NO COINS: START PLAYS, AS WITH FREE PLAY IN THE BOARD'S TEST MENU. NOT IN NETPLAY (ARCADE RULES THERE).";
+        case kFreePlayRow: return "NO COINS: START PLAYS. SAVED IN THE BOARD, AS FREE PLAY IN ITS TEST MENU. NOT IN NETPLAY (ARCADE RULES THERE).";
+        case kBoardPageRow: return "THE ARCADE BOARD'S OWN SETTINGS (AS IN ITS TEST MENU), SAVED IN ITS BACKUP. NOT IN NETPLAY.";
+        case kBoardAttractRow: return "SOUND DURING THE DEMO SCREENS. SAVED IN THE BOARD; MAY NEED A RESTART.";
+        case kBoardStereoRow: return "STEREO OR MONO, AS IN THE BOARD'S SYSTEM SETTINGS. SAVED IN THE BOARD; APPLIES ON THE NEXT START.";
         case kUnlockBossesRow: return "THE BOSSES ON THE CHARACTER SELECT.";
         case kSameCharsRow: return "BOTH TEAMS CAN PICK THE SAME CHARACTERS.";
         case kCheatLdmAny: return "LEADER DESPERATION MOVE WITH ANY CHARACTER, NOT ONLY THE LEADER.";
@@ -969,7 +977,7 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
     }
     if (!describe(id).has_value) {
         if (delta < 0) return back();
-        if (id == kTrainDummyPageRow || id == kTrainRecPageRow || id == kNetOverlayRow || id == kNetPhrasesRow) return activate();
+        if (id == kTrainDummyPageRow || id == kTrainRecPageRow || id == kNetOverlayRow || id == kNetPhrasesRow || id == kBoardPageRow) return activate();
         return Action::None;
     }
     if (id >= kPhrase0Row && id <= kPhrase7Row) return delta < 0 ? back() : Action::None;  // 0.9.24: se escriben
@@ -1132,6 +1140,12 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
         case kFreePlayRow:
             settings_.free_play = !settings_.free_play;
             break;
+        case kBoardAttractRow:
+            if (settings_.board_known) settings_.board_attract_sound = !settings_.board_attract_sound;
+            break;
+        case kBoardStereoRow:
+            if (settings_.board_known) settings_.board_stereo = !settings_.board_stereo;
+            break;
         case kUnlockBossesRow:
             settings_.unlock_bosses = !settings_.unlock_bosses;
             break;
@@ -1284,6 +1298,11 @@ SystemMenu::Action SystemMenu::activate() {
         if (!settings_.net_host && settings_.net_address.empty()) return Action::None;
         return Action::NetStart;
     }
+    if (id == kBoardPageRow) {  // 0.9.25: GAME > ARCADE BOARD
+        page_ = kBoardPage;
+        row_ = 0;
+        return Action::None;
+    }
     if (id == kNetOverlayRow) {  // NETPLAY INFO
         page_ = kNetInfoPage;
         row_ = 0;
@@ -1412,6 +1431,8 @@ SystemMenu::Action SystemMenu::activate() {
     armed_ = -1;
     switch (id) {
         case kFreePlayRow: settings_.free_play = !settings_.free_play; break;
+        case kBoardAttractRow: if (settings_.board_known) settings_.board_attract_sound = !settings_.board_attract_sound; break;
+        case kBoardStereoRow: if (settings_.board_known) settings_.board_stereo = !settings_.board_stereo; break;
         case kUnlockBossesRow: settings_.unlock_bosses = !settings_.unlock_bosses; break;
         case kSameCharsRow: settings_.same_chars = !settings_.same_chars; break;
         case kStageRow: settings_.cheat_stage = (settings_.cheat_stage + 1) % 10; break;
@@ -1494,6 +1515,10 @@ SystemMenu::Action SystemMenu::back() {
     }
     if (page_ == kNetInfoPage) {
         focus(kNetplayPage, kNetOverlayRow);
+        return Action::None;
+    }
+    if (page_ == kBoardPage) {  // 0.9.25
+        focus(kCheatsPage, kBoardPageRow);
         return Action::None;
     }
     if (page_ == kPhrasesPage) {  // 0.9.24
@@ -1804,7 +1829,7 @@ bool SystemMenu::select_at(int x, int y) {
         if (code <= -1000) {  // una fila de la columna izquierda
             const int index = -1000 - code;
             if (page_ != kHomePage) {
-                if (page_ == kDummyPage || page_ == kRecordPage || page_ == kNetInfoPage || page_ == kPhrasesPage) back();
+                if (page_ == kDummyPage || page_ == kRecordPage || page_ == kNetInfoPage || page_ == kPhrasesPage || page_ == kBoardPage) back();
                 back();
             }
             if (index != row_) armed_ = -1;
@@ -1934,6 +1959,7 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
                            : right_page == kSystemPage   ? "SYSTEM"
                            : right_page == kNetInfoPage  ? "NETPLAY > INFO"
                            : right_page == kPhrasesPage  ? "NETPLAY > QUICK CHAT"
+                           : right_page == kBoardPage    ? "GAME > ARCADE BOARD"
                            : right_page == kReplaysPage  ? "REPLAYS"
                                                          : "NETPLAY";
         text(u(rx), u(top), 2 * us, name, preview ? kMDim : kMTitle);
