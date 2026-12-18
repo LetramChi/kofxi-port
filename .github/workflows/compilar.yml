@@ -5,7 +5,7 @@ name: Compilar
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'dev-*']  # dev-*: la version siguiente mientras main queda en la publicada
   pull_request:
   workflow_dispatch:
 
@@ -40,7 +40,7 @@ jobs:
         # se pusieron al dia con los cambios de KOF XI (menus, controles, discos de Dreamcast).
         run: ctest --output-on-failure --timeout 300 -E "render.unit|translator.programs|dcdisc.pytest"
       - name: Pruebas del menu F2, la ventana, la actualizacion, las repeticiones, los espectadores y el medidor de cuadros
-        run: make system-menu-test update-test replay-sim-test spectate-test framedata-test crash-test names-test
+        run: make system-menu-test update-test replay-sim-test spectate-test framedata-test crash-test names-test sdk-test
       - name: Red (dos copias con lag y perdida, rollback, desync provocado, chat, sala) y puerto del router simulado
         run: make lobby-test portmap-test
 
@@ -70,7 +70,7 @@ jobs:
         # support disabling primitive restart"). Pendiente de revisar.
         run: ctest --output-on-failure --timeout 300 -E "render.unit|translator.programs|dcdisc.pytest|kofxi.texture_cache"
       - name: Pruebas del menu F2, la ventana, la actualizacion, las repeticiones, los espectadores y el medidor de cuadros
-        run: make system-menu-test update-test replay-sim-test spectate-test framedata-test crash-test names-test
+        run: make system-menu-test update-test replay-sim-test spectate-test framedata-test crash-test names-test sdk-test
       - name: Revisar el script del paquete
         run: bash -n scripts/empaquetar-mac.sh
 

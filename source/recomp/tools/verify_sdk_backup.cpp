@@ -47,8 +47,17 @@ void check(bool ok, const char* what) {
 
 }  // namespace
 
+static void print_hex(const char* what, const std::uint8_t* p, std::size_t n) {
+    std::printf("%s:", what);
+    for (std::size_t i = 0; i < n; ++i) std::printf("%s0x%02x", i == 0 ? "\n    " : i % 8 ? ", " : ",\n    ", p[i]);
+    std::printf("\n");
+}
+
 int main(int argc, char** argv) try {
-    if (argc != 2) throw std::runtime_error("uso: kofxi_verify_sdk_backup <ax3201p01.fmem1.dec>");
+    // --dump: imprime los registros que escribe la ROM (free play y una configuracion) para la referencia de
+    // recomp/tests/sdk_test.cpp, que corre sin la ROM.
+    const bool dump = argc == 3 && std::strcmp(argv[2], "--dump") == 0;
+    if (argc != 2 && !dump) throw std::runtime_error("uso: kofxi_verify_sdk_backup <ax3201p01.fmem1.dec> [--dump]");
     std::ifstream f(argv[1], std::ios::binary);
     const std::vector<char> image(std::istreambuf_iterator<char>(f), {});
     check(image.size() >= 0xC0000 && image.size() <= dream::mem::DcMemory::kRamSize - 0x10000u, "imagen invalida");
@@ -92,6 +101,7 @@ int main(int argc, char** argv) try {
         sdk::SystemSetting back{};
         check(sdk::parse_setting_record(sram + sdk::kSramSetting, back), "la placa escribio un registro que kofxi_sdk no lee");
         check(std::memcmp(&back, &s, sizeof s) == 0, "datos del setting distintos");
+        if (dump && &s == &settings[1]) print_hex("setting free play", sram + sdk::kSramSetting, sdk::kSettingRecord);
         check(sdk::parse_setting_record(sram + sdk::kSramSetting + sdk::kSettingRecord, back), "segunda copia ilegible");
         // Al reves: lo de kofxi_sdk lo lee la rutina original.
         std::memcpy(sram, mine, 0x400);
@@ -120,6 +130,7 @@ int main(int argc, char** argv) try {
         sdk::SystemConfig back{};
         check(sdk::parse_config_record(sram + sdk::kSramConfig, back), "la placa escribio una configuracion que kofxi_sdk no lee");
         check(std::memcmp(&back, &c, sizeof c) == 0, "datos de la configuracion distintos");
+        if (dump && &c == &configs[1]) print_hex("config", sram + sdk::kSramConfig, sdk::kConfigRecord);
         std::uint8_t mine[0x400];
         std::memset(mine, 0x55, sizeof mine);
         sdk::save_config(mine, c);

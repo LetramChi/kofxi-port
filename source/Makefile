@@ -574,6 +574,13 @@ names-test:
 	cd build/names-test && ./test
 .PHONY: names-test
 
+# Placa Atomiswave en nativo (0.9.25, kofxi_sdk): registros de respaldo contra la referencia de la ROM, sin la ROM.
+sdk-test:
+	mkdir -p build/sdk-test
+	c++ -std=c++20 -O1 -g -Wall -Wextra -Irecomp/devices recomp/tests/sdk_test.cpp recomp/devices/kofxi_sdk.cpp -o build/sdk-test/test
+	cd build/sdk-test && ./test
+.PHONY: sdk-test
+
 # Registro de cuadros (investigacion del medidor de cuadros): clasificacion y resumen con RAM sintetica.
 framedata-test:
 	mkdir -p build/framedata
