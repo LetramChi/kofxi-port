@@ -72,6 +72,11 @@ Quinta corrida (SDK con `sg_syRtc` y `syIntChkScif` de la placa, y `sy_g2_write`
 2855 nombres. `sg_syRtc` (el reloj, 0x8C039E40) queda como modulo sin nombres por rutina: aw_symbols.tsv aun no lo
 trae y el orden del fuente no coincide con las entradas traducidas.
 
+Sexta corrida (SDK con `symng`, `sg_exck` casi igual y `syChain` en curso): 889 modulos y zonas, 2858 nombres. Para
+los modulos de shinobi_aw sin direcciones exactas se nombra al menos la primera funcion del fuente, que SHC deja al
+inicio del modulo (symng: sylMngLockCs, que en 0x8C022BEC lee SR como un bloqueo; sg_syRtc: syRtcInit; sg_exck:
+syExtChkInit).
+
 ## Fase 3: cuando el juego lee los controles (sx_Input)
 
 Hallazgos (estaticos, con el codigo de sx_Input del SDK, el desensamblado del programa y el codigo traducido):

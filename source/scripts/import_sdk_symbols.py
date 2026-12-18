@@ -209,6 +209,10 @@ def main():
                 for e, fn in zip(inside, funcs):
                     symbols.setdefault(e, (fn, lib_aw, name))
                 report.append(f"{name}: {len(funcs)} names ({len(known)} exact, the rest in source order)")
+            elif not known and funcs and start in inside:
+                # Sin direcciones exactas: al menos la primera funcion del fuente, que SHC deja al inicio del modulo.
+                symbols.setdefault(start, (funcs[0], lib_aw, name))
+                report.append(f"{name}: first function only ({funcs[0]})")
             else:
                 report.append(f"{name}: {len(known)} exact names")
 
