@@ -2176,12 +2176,16 @@ struct Live {
     // 0.9.24: linea de chat como en Fightcade (T o Tab, escribir, Enter). El juego sigue y el control juega; el
     // teclado escribe. Mientras esta abierta se ven las ultimas lineas de la sesion (chat_history).
     bool chat_typing = false;
+    bool chat_from_pad = false;  // 0.9.25: abierta desde la rueda (A): sin teclado fisico, se cierra sola si no se usa
+    std::chrono::steady_clock::time_point chat_last_key{};
     std::string chat_draft;
     std::deque<KofxiChatLine> chat_history;
     std::string chat_note;  // aviso corto debajo de la linea (chat apagado del rival, etc.)
     std::chrono::steady_clock::time_point chat_note_until{};
-    void chat_open() {
+    void chat_open(bool from_pad = false) {
         chat_typing = true;
+        chat_from_pad = from_pad;
+        chat_last_key = std::chrono::steady_clock::now();
         chat_draft.clear();
         window.set_text_mode(true);
         kofxi_net_chat_state(true, !settings.net_chat);
@@ -2200,6 +2204,12 @@ struct Live {
             chat_close();
             return;
         }
+        if (!window.typed().empty()) chat_last_key = std::chrono::steady_clock::now();
+        // 0.9.25: abierta con el mando (Steam Deck, sin teclado fisico) y sin escribir nada en 30 s: se cierra.
+        if (chat_from_pad && std::chrono::steady_clock::now() - chat_last_key > std::chrono::seconds(30)) {
+            chat_close();
+            return;
+        }
         for (const char c : window.typed()) {
             if (c == '\r') {
                 if (!chat_draft.empty()) kofxi_net_chat_send(chat_draft);
@@ -2215,7 +2225,7 @@ struct Live {
                 continue;
             }
             if (c == '\x16' || c == '|') continue;  // Ctrl+V: lo pegado sigue como texto normal
-            if (chat_draft.size() < 48 && c >= 32 && c < 127 && !(c == ' ' && chat_draft.empty())) chat_draft += c;
+            if (chat_draft.size() < kKofxiChatMax && c >= 32 && c < 127 && !(c == ' ' && chat_draft.empty())) chat_draft += c;
         }
     }
     unsigned fight_event_seen = 0;
@@ -2415,6 +2425,9 @@ struct Live {
             window.set_quick_wheel(on ? kWheelButton[settings.net_wheel % 4] : -1);
             const int pick = window.take_quick_wheel();
             if (on && pick >= 0 && pick < 8) kofxi_net_chat_send(dream::render::quick_phrase(settings, static_cast<unsigned>(pick)));
+            // 0.9.25: A con la rueda abierta: escribir un mensaje (en la Steam Deck abre su teclado en pantalla).
+            if (window.take_quick_wheel_type() && on && !chat_typing) chat_open(true);
+            window.set_screen_keyboard(chat_typing);  // solo la linea de chat: en el menu se edita con el mando
         }
         if (chat_typing) {  // 0.9.24: el teclado es del chat hasta Enter o Esc
             chat_pump_typing();
@@ -3353,41 +3366,95 @@ struct Live {
         for (auto& l : kofxi_net_chat_take()) {
             chat_history.push_back(l);
             while (chat_history.size() > 30) chat_history.pop_front();
-            if (settings.net_chat || l.side < 0) chat_lines.push_back({std::move(l), now + std::chrono::seconds(8)});
+            // 0.9.25: 8 s, y uno mas por cada 12 letras pasadas las 36 (un mensaje de 100 queda unos 13 s).
+            const auto secs = 8 + (l.text.size() > 36 ? static_cast<int>((l.text.size() - 36) / 12) : 0);
+            if (settings.net_chat || l.side < 0) chat_lines.push_back({std::move(l), now + std::chrono::seconds(secs)});
         }
         while (!chat_lines.empty() && (chat_lines.front().until < now || chat_lines.size() > 4)) chat_lines.pop_front();
         if (ns.remote_gone) chat_lines.clear();
         const int clh = static_cast<int>(text_height(s)) + static_cast<int>(2 * s);
         const int cx = gx(w, 54);
         auto chat_row = [&](int y, const std::string& who, std::uint32_t who_color, const std::string& text,
-                            std::uint32_t text_color) {
-            const int tw = static_cast<int>(text_width(who + text, s));
+                            std::uint32_t text_color, int indent = 0) {
+            const int tw = static_cast<int>(text_width(who + text, s)) + indent;
             fill_rect(px, w, w, h, cx - static_cast<int>(2 * s), y - static_cast<int>(s), tw + static_cast<int>(4 * s), clh,
                       0xC0141414u);
             if (!who.empty()) draw_text(px, w, w, h, cx, y, who, TextStyle{who_color, 0, s});
-            draw_text(px, w, w, h, cx + static_cast<int>(text_width(who, s)), y, text, TextStyle{text_color, 0, s});
+            draw_text(px, w, w, h, cx + indent + static_cast<int>(text_width(who, s)), y, text, TextStyle{text_color, 0, s});
         };
         auto who_of = [](const KofxiChatLine& l) {
             return l.side < 0 ? std::string() : (l.name.empty() ? std::string(l.side == 0 ? "P1" : "P2") : l.name) + ": ";
+        };
+        // 0.9.25: los mensajes largos (hasta 100) se parten en varias filas, por palabras, sin pasar de ~60% del ancho;
+        // las filas siguientes van debajo del texto, no del nombre.
+        const int chat_max_w = std::max(static_cast<int>(text_width("0123456789012345678901234567890", s)),
+                                        static_cast<int>(w) * 6 / 10 - cx);
+        auto wrap = [&](const std::string& who, const std::string& text) {
+            std::vector<std::string> rows;
+            const int room = std::max(static_cast<int>(text_width("0000000000", s)),
+                                      chat_max_w - static_cast<int>(text_width(who, s)));
+            std::string cur;
+            std::size_t i = 0;
+            while (i < text.size()) {
+                std::size_t j = text.find(' ', i);
+                if (j == std::string::npos) j = text.size();
+                std::string word = text.substr(i, j - i);
+                const std::string trial = cur.empty() ? word : cur + " " + word;
+                if (static_cast<int>(text_width(trial, s)) <= room) {
+                    cur = trial;
+                } else {
+                    if (!cur.empty()) rows.push_back(cur);
+                    // Una palabra mas larga que la fila se corta donde no cabe.
+                    while (static_cast<int>(text_width(word, s)) > room && word.size() > 1) {
+                        std::size_t k = word.size();
+                        while (k > 1 && static_cast<int>(text_width(word.substr(0, k), s)) > room) --k;
+                        rows.push_back(word.substr(0, k));
+                        word = word.substr(k);
+                    }
+                    cur = word;
+                }
+                i = j + 1;
+            }
+            if (!cur.empty() || rows.empty()) rows.push_back(cur);
+            return rows;
+        };
+        // Dibuja un mensaje desde la fila `y` hacia abajo; devuelve cuantas filas uso.
+        auto chat_msg = [&](int y, const std::string& who, std::uint32_t who_color, const std::string& text,
+                            std::uint32_t text_color) {
+            const auto rows = wrap(who, text);
+            const int indent = static_cast<int>(text_width(who, s));
+            for (std::size_t r = 0; r < rows.size(); ++r)
+                chat_row(y + static_cast<int>(r) * clh, r == 0 ? who : std::string(), who_color, rows[r], text_color,
+                         r == 0 ? 0 : indent);
+            return static_cast<int>(rows.size());
         };
         if (chat_typing) {
             // 0.9.24: la linea que se escribe, y encima las ultimas 8 de la sesion (sin plazo).
             int y = gy(h, 372);
             const bool blink = (std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() / 400) % 2 == 0;
-            chat_row(y, "SAY: ", kHudYellow, chat_draft + (blink ? "_" : " "), kHudWhite);
+            const std::string draft_shown = chat_draft + (blink ? "_" : " ");
+            const int draft_rows = static_cast<int>(wrap("SAY: ", draft_shown).size());
+            y -= (draft_rows - 1) * clh;  // la linea crece hacia arriba: las ayudas quedan en su sitio
+            chat_msg(y, "SAY: ", kHudYellow, draft_shown, kHudWhite);
+            const int line_top = y;
+            y += (draft_rows - 1) * clh;
             std::vector<std::pair<std::string, std::uint32_t>> notes;
             if (ns.peer_chat_off) notes.push_back({"THE OTHER PLAYER HAS CHAT OFF", kHudGrey});
-            notes.push_back({"ENTER: SEND   ESC: CLOSE", kHudGrey});
+            notes.push_back({std::to_string(chat_draft.size()) + "/" + std::to_string(kKofxiChatMax) +
+                                 (chat_from_pad ? "   ENTER: SEND (EMPTY: CLOSE)" : "   ENTER: SEND   ESC: CLOSE"),
+                             kHudGrey});
             for (const auto& n : notes) {
                 y += clh;
                 chat_row(y, "", 0, n.first, n.second);
             }
-            int top = gy(h, 372) - clh;
-            const std::size_t first = chat_history.size() > 8 ? chat_history.size() - 8 : 0;
-            for (std::size_t i = chat_history.size(); i-- > first;) {
+            int bottom = line_top;  // el historial termina justo arriba de la linea
+            int shown_rows = 0;
+            for (std::size_t i = chat_history.size(); i-- > 0 && shown_rows < 10;) {
                 const auto& c = chat_history[i];
-                chat_row(top, who_of(c), c.side == 0 ? kHudRed : kHudBlue, c.text, c.side < 0 ? kHudGrey : kHudWhite);
-                top -= clh;
+                const int rows = static_cast<int>(wrap(who_of(c), c.text).size());
+                bottom -= rows * clh;
+                chat_msg(bottom, who_of(c), c.side == 0 ? kHudRed : kHudBlue, c.text, c.side < 0 ? kHudGrey : kHudWhite);
+                shown_rows += rows;
             }
         } else {
             std::vector<std::pair<std::string, std::uint32_t>> notes;
@@ -3425,15 +3492,12 @@ struct Live {
                       TextStyle{kHudGrey, 0, s});
         }
         if (!chat_typing && !chat_lines.empty()) {
-            const int lh = static_cast<int>(text_height(s)) + static_cast<int>(2 * s);
-            int y = gy(h, 372) - lh * static_cast<int>(chat_lines.size());
-            const int x = gx(w, 54);
-            for (const auto& c : chat_lines) {
-                (void)x;
-                chat_row(y, who_of(c.line), c.line.side == 0 ? kHudRed : kHudBlue, c.line.text,
-                         c.line.side < 0 ? kHudGrey : kHudWhite);
-                y += lh;
-            }
+            int total = 0;
+            for (const auto& c : chat_lines) total += static_cast<int>(wrap(who_of(c.line), c.line.text).size());
+            int y = gy(h, 372) - clh * total;
+            for (const auto& c : chat_lines)
+                y += clh * chat_msg(y, who_of(c.line), c.line.side == 0 ? kHudRed : kHudBlue, c.line.text,
+                                    c.line.side < 0 ? kHudGrey : kHudWhite);
         }
         if (ns.event_id < fight_event_seen) fight_event_seen = ns.event_id;  // sesion nueva
         if (ns.event_id != fight_event_seen) {

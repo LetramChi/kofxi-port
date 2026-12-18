@@ -143,6 +143,10 @@ public:
     bool text_mode() const noexcept { return text_mode_; }
     // T abre el chat salvo que T sea un boton del juego en el teclado de algun jugador (Tab siempre lo abre).
     bool chat_key_t() const noexcept { return chat_t_free_; }
+    // 0.9.25: teclado en pantalla. En la Steam Deck (SteamDeck=1) la entrada de texto solo esta activa mientras se
+    // escribe (linea de chat, filas de texto del menu): asi SDL abre el teclado de Steam justo ahi y no al arrancar.
+    // En los demas sistemas no hace nada (la entrada de texto queda siempre activa, como antes).
+    void set_screen_keyboard(bool on) noexcept;
     // 0.9.24: rueda de frases rapidas con el mando de este PC (el primero). `button`: boton de SDL que se mantiene
     // (SDL_GamepadButton), o -1 fuera de una partida en red. Mantenido 0,3 s sin tocar otro boton abre la rueda; la
     // palanca o la cruceta eligen (0 arriba, 1 arriba-derecha... en sentido horario; -1 al centro) y al soltar se
@@ -154,6 +158,12 @@ public:
     int take_quick_wheel() noexcept {
         const int r = wheel_result_;
         wheel_result_ = -1;
+        return r;
+    }
+    // 0.9.25: con la rueda abierta, A (el boton de abajo) pide escribir un mensaje en vez de elegir una frase.
+    bool take_quick_wheel_type() noexcept {
+        const bool r = wheel_type_;
+        wheel_type_ = false;
         return r;
     }
     // 9.13: el raton, para el menu (como el del port PS2). Posicion en pixeles de la ventana (los del
@@ -271,7 +281,10 @@ private:
     bool wheel_down_ = false, wheel_open_ = false, wheel_spoiled_ = false;
     std::uint64_t wheel_since_ns_ = 0;
     int wheel_dir_ = -1, wheel_result_ = -1;
-    unsigned wheel_tap_polls_ = 0;  // toque corto del boton de la rueda: llega al juego unos cuadros
+    unsigned wheel_tap_polls_ = 0;
+    bool wheel_type_ = false, wheel_south_was_ = false, wheel_hold_ = false;
+    bool deck_ = false, screen_keyboard_ = false;  // 0.9.25
+    bool drop_t_ = false;  // la T que abrio el chat no se escribe  // toque corto del boton de la rueda: llega al juego unos cuadros
     int mouse_x_ = -1, mouse_y_ = -1, mouse_wheel_ = 0;
     bool mouse_moved_ = false, mouse_click_[3] = {false, false, false};
     bool running_ = true;

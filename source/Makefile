@@ -662,6 +662,8 @@ net-harness-test:
 	  grep -h "partida cifrada" logs/red/*.log | head -1 && grep -h "retraso automatico" logs/red/*.log && \
 	  test "$$(grep -c '^chat: P2 .*HELLO [123] FROM P2?' p0.out)" = 3 && test "$$(grep -c '^chat: P1 .*HELLO [123] FROM P1?' p1.out)" = 3 && \
 	  test "$$(grep '^chat: P2' p0.out | grep -o 'HELLO [123]' | tr -dc '123')" = 123 && echo "chat: 3 lineas de cada lado, una vez y en orden" && \
+	  test "$$(grep -o 'LONG P2 [A-Z]*' p0.out | head -1 | wc -c)" = 101 && test "$$(grep -o 'LONG P1 [A-Z]*' p1.out | head -1 | wc -c)" = 101 && \
+	  echo "chat: linea de 100 caracteres entera en los dos lados" && \
 	  grep -q '^chat-state: peer typing' p1.out && grep -q '^chat-state: peer stopped' p1.out && \
 	  grep -q '^chat-state: peer chat off' p0.out && ! grep -q '^chat-state: peer typing' p0.out && \
 	  echo "chat: escribiendo y chat apagado llegan al otro lado" && \

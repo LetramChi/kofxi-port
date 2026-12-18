@@ -4,6 +4,13 @@ What changed in each version of the KOF XI Atomiswave PC port. Downloads are on 
 
 Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. Version 0.9.13 follows 9.12.1.
 
+## 0.9.25 — unreleased
+
+- **Longer chat messages.** Up to 100 characters (before 48). Long messages wrap over several lines on screen and stay a little longer; the chat line shows how many characters you have used.
+- **Chat on the Steam Deck.** With the quick chat wheel open (hold SELECT), press **A** to write a message: on the Steam Deck the Steam on-screen keyboard opens. **Enter** sends it; Enter on an empty line closes it, and it closes by itself after 30 seconds without typing. The Steam keyboard no longer pops up when the game starts.
+- The chat line now takes letters, digits and signs as text, with your keyboard layout (and from the Steam keyboard).
+- **Crash report:** more names from the Atomiswave SDK (Shinobi interrupt chain, timer, RTC, cartridge file system).
+
 ## 0.9.24 — 2026-12-17
 
 - **Chat as in Fightcade.** **T** (or **Tab**) opens a chat line over the game, **Enter** sends, **Esc** closes. It no longer opens the menu over the game, and your gamepad keeps playing while you type. The last messages of the session show while the line is open, **IS TYPING...** shows when the other player is writing, **NOT DELIVERED** marks a message that did not get through, and the other player is told if you have chat off. Every message is saved in `logs/red/chat_history.txt`.

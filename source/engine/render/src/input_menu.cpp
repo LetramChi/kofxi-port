@@ -1537,7 +1537,7 @@ void SystemMenu::type_text(const std::string& text) {
         for (char c : text) {
             if (c == '\x16') continue;
             if (c == '\b') { if (!chat_text_.empty()) chat_text_.pop_back(); }
-            else if (c >= 32 && c < 127 && chat_text_.size() < 48 && !(c == ' ' && chat_text_.empty())) chat_text_ += c;
+            else if (c >= 32 && c < 127 && chat_text_.size() < 100 && !(c == ' ' && chat_text_.empty())) chat_text_ += c;
         }
         return;
     }

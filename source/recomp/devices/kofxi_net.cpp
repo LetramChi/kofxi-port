@@ -356,7 +356,7 @@ void send_control(char type, unsigned char value);
 
 std::string chat_clean(const unsigned char* t, std::size_t n) {
     std::string out;
-    for (std::size_t i = 0; i < n && out.size() < 48; ++i) {
+    for (std::size_t i = 0; i < n && out.size() < kKofxiChatMax; ++i) {
         unsigned char c = t[i];
         if (c >= 'a' && c <= 'z') c = static_cast<unsigned char>(c - 'a' + 'A');
         if (c >= 32 && c < 127 && !(c == ' ' && out.empty())) out += static_cast<char>(c);
@@ -517,7 +517,7 @@ void chat_pump() {
         return;
     }
     const std::string& t = N.chat_out.front();
-    char pkt[7 + 48];
+    char pkt[7 + kKofxiChatMax];
     std::memcpy(pkt, kControlMagic, 4);
     pkt[4] = 'T';
     pkt[5] = static_cast<char>(N.chat_seq);

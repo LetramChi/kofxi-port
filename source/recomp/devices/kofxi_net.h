@@ -92,7 +92,9 @@ bool kofxi_net_resume_info(std::string& key_hex, std::string& peer, std::string&
 // quitara la sesion nueva) y suelta el puerto UDP para la sala.
 void kofxi_net_finish_for_resume();
 
-// 0.9.20: chat de la partida (cifrado como el resto; los espectadores no lo reciben). Hasta 48 caracteres ASCII.
+// 0.9.20: chat de la partida (cifrado como el resto; los espectadores no lo reciben). Hasta kKofxiChatMax caracteres
+// ASCII (0.9.25: 100; antes 48).
+constexpr unsigned kKofxiChatMax = 100;
 struct KofxiChatLine {
     int side = 0;        // 0 P1, 1 P2: quien lo escribio
     std::string name, text;

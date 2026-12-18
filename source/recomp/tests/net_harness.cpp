@@ -129,6 +129,10 @@ int main(int argc, char** argv) {
                 if (!chat_sent && G.frame >= 300 && !kofxi_net_resim()) {
                     chat_sent = true;
                     for (int i = 1; i <= 3; ++i) kofxi_net_chat_send("hello " + std::to_string(i) + " from p" + std::to_string(g_player + 1) + "?");
+                    // 0.9.25: una linea larga (100 caracteres) tiene que llegar entera.
+                    std::string longline = "long p" + std::to_string(g_player + 1) + " ";
+                    while (longline.size() < 100) longline += static_cast<char>('a' + longline.size() % 26);
+                    kofxi_net_chat_send(longline);
                 }
                 for (const auto& l : kofxi_net_chat_take()) {
                     std::printf("chat: P%d %s: %s\n", l.side + 1, l.name.c_str(), l.text.c_str());

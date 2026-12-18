@@ -142,7 +142,9 @@ bool Window::create(const char* title, int width, int height, bool want_validati
     if (const char* v = std::getenv("KOFXI_OLD_SWAPCHAIN"); v && *v == '0') reuse_old_swapchain_ = false;
     // Texto de verdad segun la distribucion del teclado (fase 9.4b): la '|' sale en una tecla distinta en
     // cada pais (sola, con Mayus o con AltGr) y por codigo de tecla no siempre se reconoce.
-    SDL_StartTextInput(window_);
+    // 0.9.25: en la Steam Deck, solo mientras se escribe (set_screen_keyboard): si no, Steam abre su teclado al arrancar.
+    if (const char* deck = std::getenv("SteamDeck"); deck && std::strcmp(deck, "1") == 0) deck_ = true;
+    if (!deck_) SDL_StartTextInput(window_);
 
     std::uint32_t ext_count = 0;
     const char* const* sdl_exts = SDL_Vulkan_GetInstanceExtensions(&ext_count);
@@ -642,8 +644,21 @@ bool Window::poll() {
     while (SDL_PollEvent(&ev)) {
         // '|' para "EQUIPO | NOMBRE": llega como texto, sea cual sea la tecla en ese teclado.
         if (ev.type == SDL_EVENT_TEXT_INPUT && !capturing_ && ev.text.text) {
-            for (const char* c = ev.text.text; *c; ++c)
-                if (*c == '|' || *c == '?' || *c == '!' || *c == '\'') typed_ += *c;  // ? ! ' para el chat (0.9.20)
+            for (const char* c = ev.text.text; *c; ++c) {
+                if (text_mode_) {
+                    // 0.9.25: en la linea de chat todo lo imprimible llega por aqui (con la distribucion del teclado, y
+                    // tambien desde el teclado en pantalla de Steam, que puede mandar solo texto), en mayusculas.
+                    const unsigned char u = static_cast<unsigned char>(*c);
+                    if (drop_t_ && (u == 't' || u == 'T')) {  // la T que abrio la linea llego tarde como texto
+                        drop_t_ = false;
+                        continue;
+                    }
+                    drop_t_ = false;
+                    if (u >= 32 && u < 127 && u != '|') typed_ += static_cast<char>(u >= 'a' && u <= 'z' ? u - 32 : u);
+                } else if (*c == '|' || *c == '?' || *c == '!' || *c == '\'') {
+                    typed_ += *c;  // ? ! ' para el chat (0.9.20)
+                }
+            }
             // 0.9.24: la letra con tilde o la ene (teclado en castellano) pasa como su letra sin tilde: la fuente
             // del juego solo tiene mayusculas sin tilde. Las letras comunes ya llegan por la tecla, mas abajo.
             static const struct { const char* utf8; char base; } kAccents[] = {
@@ -675,7 +690,9 @@ bool Window::poll() {
                 }
                 continue;
             }
-            if (k >= SDLK_0 && k <= SDLK_9 && !(ev.key.mod & SDL_KMOD_SHIFT)) typed_ += static_cast<char>('0' + (k - SDLK_0));
+            if (text_mode_) {  // 0.9.25: las letras llegan como texto (arriba); por tecla solo el retroceso
+                if (k == SDLK_BACKSPACE) typed_ += '\b';
+            } else if (k >= SDLK_0 && k <= SDLK_9 && !(ev.key.mod & SDL_KMOD_SHIFT)) typed_ += static_cast<char>('0' + (k - SDLK_0));
             else if (k >= SDLK_KP_1 && k <= SDLK_KP_9) typed_ += static_cast<char>('1' + (k - SDLK_KP_1));
             else if (k == SDLK_KP_0) typed_ += '0';
             else if (k == SDLK_PERIOD || k == SDLK_KP_PERIOD || k == SDLK_COMMA) typed_ += '.';
@@ -865,6 +882,17 @@ bool Window::poll() {
             if (wheel_button_ == SDL_GAMEPAD_BUTTON_BACK && !arcade_buttons_.empty()) arcade_buttons_[0].used = true;
 #endif
         }
+        {
+            const bool south = wheel_pad && SDL_GetGamepadButton(wheel_pad, SDL_GAMEPAD_BUTTON_SOUTH);
+            if (wheel_open_ && south && !wheel_south_was_) {  // 0.9.25: A en la rueda: escribir un mensaje
+                wheel_type_ = true;
+                wheel_open_ = false;
+                wheel_spoiled_ = true;  // al soltar SELECT no se manda frase ni moneda
+                wheel_hold_ = true;     // y el mando sigue sin jugar hasta soltarlo (la A no golpea)
+                wheel_dir_ = -1;
+            }
+            wheel_south_was_ = south;
+        }
         if (wheel_open_ && wheel_pad) {
             float dx = 0, dy = 0;
             if (SDL_GetGamepadButton(wheel_pad, SDL_GAMEPAD_BUTTON_DPAD_LEFT)) dx -= 1;
@@ -885,6 +913,7 @@ bool Window::poll() {
             }
         }
         if (wheel_tap_polls_ > 0) --wheel_tap_polls_;
+        if (!down && !wheel_south_was_) wheel_hold_ = false;  // SELECT y A sueltos: el mando vuelve a jugar
         if (!down && wheel_down_) {
             wheel_down_ = false;
             if (!wheel_open_ && !wheel_spoiled_) wheel_tap_polls_ = 4;  // toque corto: llega al juego ahora (moneda)
@@ -958,7 +987,7 @@ bool Window::poll() {
             if (!text_mode_ && key_[i].source == BindSource::Key && game_key(key_[i].code))
                 digital_on = true;
             SDL_Gamepad* g = pads_.empty() ? nullptr : pads_[0];
-            if (g && wheel_open_) g = nullptr;  // 0.9.24: eligiendo en la rueda, el mando no juega
+            if (g && (wheel_open_ || wheel_hold_)) g = nullptr;  // 0.9.24: eligiendo en la rueda, el mando no juega
             if (g) {
                 if (gpad_[i].source == BindSource::Button && g == wheel_pad && gpad_[i].code == wheel_button_) {
                     // 0.9.24: el boton de la rueda llega al juego solo como toque corto, al soltarlo (si es la
@@ -1048,9 +1077,21 @@ void Window::set_quick_wheel(int button) noexcept {
     wheel_down_ = wheel_open_ = wheel_spoiled_ = false;
     wheel_dir_ = wheel_result_ = -1;
     wheel_tap_polls_ = 0;
+    wheel_type_ = wheel_hold_ = false;
+}
+
+void Window::set_screen_keyboard(bool on) noexcept {
+    if (!deck_ || !window_ || on == screen_keyboard_) return;
+    screen_keyboard_ = on;
+    if (on) SDL_StartTextInput(window_);
+    else SDL_StopTextInput(window_);
 }
 
 void Window::set_text_mode(bool on) noexcept {
+    if (on && !text_mode_) {
+        const bool* keys = SDL_GetKeyboardState(nullptr);
+        drop_t_ = keys && keys[SDL_SCANCODE_T];
+    }
     if (text_mode_ && !on) {
         int n = 0;
         const bool* keys = SDL_GetKeyboardState(&n);
