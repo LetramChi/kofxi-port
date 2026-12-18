@@ -96,7 +96,8 @@ def main():
     modules = []   # (addr, size, lib, module, code)
     mod_rows = []
     for r in read_tsv(os.path.join(game, "modules.tsv")):
-        if r["verdict"] not in ("exact", "near"):
+        # twin: dos modulos de la biblioteca con los mismos bytes; va con los dos nombres ("a | b") y sin rutinas.
+        if r["verdict"] not in ("exact", "near", "twin"):
             continue
         mod_rows.append(r)
         modules.append((int(r["address"], 16), int(r["size"]), r["library"], r["module"],

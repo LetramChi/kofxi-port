@@ -77,6 +77,10 @@ los modulos de shinobi_aw sin direcciones exactas se nombra al menos la primera 
 inicio del modulo (symng: sylMngLockCs, que en 0x8C022BEC lee SR como un bloqueo; sg_syRtc: syRtcInit; sg_exck:
 syExtChkInit).
 
+Septima corrida (SDK con `syChain` igual a la ROM, `sg_exck` mas cerca, `sx_AwLogo` solo de NeoWave y los modulos
+`twin`, dos modulos de la biblioteca con los mismos bytes): 908 modulos y zonas. Los twin entran como modulo con los
+dos nombres ("a | b") y sin rutinas.
+
 ## Fase 3: cuando el juego lee los controles (sx_Input)
 
 Hallazgos (estaticos, con el codigo de sx_Input del SDK, el desensamblado del programa y el codigo traducido):
