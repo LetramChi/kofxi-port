@@ -92,6 +92,8 @@ The Windows distribution baseline is **1.0**. The [release and clean-profile che
 
 Atomiswave SDK names (2026-12-17, 0.9.24). The [SDK names report](../research/runtime/kofxi-aw-sdk-names-2026-12-17.md) records how aw-sdk symbols are imported as a display-only table (outside `KOFXI_SIM_ID`) for crash reports and logs. It is phase 1 of the SDK plan; it does not change any package state.
 
+Native board services (2026-12-18, 0.9.25). The [native services plan](plan-servicios-nativos-sdk.md) records S0 (`kofxi_sdk`), S1 (board settings in GAME > ARCADE BOARD, checked against the ROM's backup routines: 8 cases), the S2 measurement probe (`KOFXI_LOAD_LOG`, still waiting for a real session) and the first part of S3 (credits from `sx_Credit`, checked against the ROM: 188 cases). All of it is outside `KOFXI_SIM_ID`; the parts that change the simulation (S2 load timing, the per-frame coin, S4) wait for the measurements. It does not change any package state.
+
 ## 4. State of the project (2026-11-13, quoted; Sessions row corrected 2026-11-15)
 
 This is a snapshot for orientation, not live state; package files hold the current state.
