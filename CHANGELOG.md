@@ -11,6 +11,8 @@ Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. 
 - The chat line now takes letters, digits and signs as text, with your keyboard layout (and from the Steam keyboard).
 - **Game → Arcade Board.** The arcade board's own settings, as in its TEST menu, now in the port's menu and saved in the board's backup: **Free Play** (moved here; it now stays saved), **Attract Sound** and **Audio** (stereo or mono). A change made in the board's TEST menu shows here too. Offline only.
 - **Gamepads keep their player.** A gamepad that disconnects and comes back is the same player again, and the other gamepad no longer moves to its place (before, with two gamepads, P1 and P2 could end up swapped, and in netplay the other gamepad took over). A message shows when a player's gamepad disconnects or reconnects. **Controls → Change Keys → Swap Controllers** swaps P1 and P2 by hand.
+- **Game → Arcade Board** also shows the board's **credits**, **coins in** and **games played**, from its bookkeeping (the same counters as its TEST menu).
+- **Netplay credits from the board library.** The two credits a netplay match starts with are now given the way the board itself counts them (from the Atomiswave SDK), so they also work with per-slot credits and any coin setting, and a host with Free Play saved on the board still plays netplay with coins.
 - **For testers: cartridge read log.** Started with `KOFXI_LOAD_LOG=1`, the game writes `logs/load_log.txt` on exit with every cartridge read: the file name, when it started, how many frames it took and whether a fight was on.
 - **Crash report:** more names from the Atomiswave SDK (Shinobi interrupt chain, timer, RTC, cartridge file system).
 

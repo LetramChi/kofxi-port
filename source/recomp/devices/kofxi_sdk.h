@@ -61,4 +61,43 @@ void save_config(std::uint8_t* sram, const SystemConfig& c);
 bool load_setting(const std::uint8_t* sram, SystemSetting& out);
 bool load_config(const std::uint8_t* sram, SystemConfig& out);
 
+// ---- S3 (0.9.25): creditos y contabilidad (sx_Credit del aw-sdk) ----
+// Areas de trabajo de sx_Credit en su orden: SX_CREDIT (48 bytes), SX_BOOKKEEP (72) y SX_SYSTEM_SETTING; despues,
+// lo que se guarda en el respaldo (sxCreditSaveUnk00.., sxCreditSaveFraction[4] en +3, sxCreditSaveCredit en +7).
+constexpr std::uint32_t kSxBook = 0x38C568u;
+constexpr std::uint32_t kSxCreditSaveFraction = 0x38C5C3u, kSxCreditSaveCredit = 0x38C5C7u;
+
+// Una ranura de monedas (SX_CREDIT_CHUTE, 8 bytes).
+struct CreditChute {
+    std::uint8_t setting = 0;    // linea de la tabla de tarifas (sxCreditRate)
+    std::uint16_t fraction = 0;  // creditos de la ranura (modo 1)
+    std::uint16_t coins = 0;     // monedas de la ranura
+    std::uint8_t ready = 0;      // modo 1: hay al menos un credito
+};
+// SX_CREDIT. mode 0: creditos comunes (total en unidades de moneda, credit = total / rate); mode 1: cada ranura los
+// suyos. type 1 = free play.
+struct Credit {
+    std::uint8_t type = 0, flag[4]{}, mode = 0, rate = 0, bonus = 0;
+    std::uint16_t total = 0, credit = 0;
+    std::uint8_t ready = 0, event = 0;
+    CreditChute chute[4];
+};
+// SX_BOOKKEEP: los contadores que muestra la contabilidad del TEST menu.
+struct Book {
+    std::uint32_t coins[4] = {}, coin_total = 0, coin_credit = 0, service_credit = 0, total_credit = 0;
+    std::uint32_t coin_games = 0, service_games = 0, game_count[4] = {}, game_credit[4] = {};
+};
+
+Credit read_credit(const std::uint8_t* ram);
+Book read_book(const std::uint8_t* ram);
+// Tarifa de una linea (sxCreditRate): monedas por credito, creditos por moneda, monedas para continuar.
+const std::uint8_t* credit_rate(unsigned setting);
+// Creditos con que cuenta un jugador (ranura 0 = P1, 1 = P2), como sxCreditHas.
+unsigned credits_of(const Credit& c, unsigned chute);
+// Creditos de arranque de la partida en red: `each` para cada uno de los `players` jugadores. En modo 0 deja
+// credit = each * players con su total (each * players * rate) y la bandera de listo; en modo 1, `each` en cada
+// ranura. Marca esos creditos como ya contados (sxCreditSaveCredit / sxCreditSaveFraction) para que la contabilidad
+// no los cuente como monedas. Devuelve false en free play (no hace falta nada).
+bool give_credits(std::uint8_t* ram, unsigned each, unsigned players);
+
 }  // namespace kofxi::sdk

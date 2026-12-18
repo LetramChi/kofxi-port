@@ -659,7 +659,7 @@ net-harness-test:
 	c++ -std=c++20 -O1 -DGEKKONET_STATIC -Irecomp/devices -Ithird_party/monocypher -I$(GEKKO)/include -Iengine/runtime/include \
 	  -Ibuild/net-harness/compat recomp/tests/net_harness.cpp recomp/tests/net_harness_stubs.cpp \
 	  recomp/devices/kofxi_net.cpp recomp/devices/kofxi_net_lobby.cpp recomp/devices/kofxi_http.cpp \
-	  recomp/devices/kofxi_udp.cpp recomp/devices/kofxi_crypt.cpp recomp/devices/kofxi_portmap.cpp build/net-harness/monocypher.o \
+	  recomp/devices/kofxi_udp.cpp recomp/devices/kofxi_sdk.cpp recomp/devices/kofxi_crypt.cpp recomp/devices/kofxi_portmap.cpp build/net-harness/monocypher.o \
 	  build/net-harness/gekko/*.o -lcurl -lpthread -o build/net-harness/harness
 	cd build/net-harness && rm -rf logs h0.txt h1.txt && K=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef && \
 	  export KOFXI_NET_SIM=lat=40,jitter=30,loss=2 KOFXI_NET_NO_CHECKSUM=1 && \

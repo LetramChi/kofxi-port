@@ -1,6 +1,8 @@
 // 0.9.25 (S0): datos y rutinas de la placa en nativo. Ver kofxi_sdk.h.
 #include "kofxi_sdk.h"
 
+#include <algorithm>
+
 #include <cstring>
 
 namespace kofxi::sdk {
@@ -109,6 +111,101 @@ bool load_setting(const std::uint8_t* sram, SystemSetting& out) {
 }
 bool load_config(const std::uint8_t* sram, SystemConfig& out) {
     return parse_config_record(sram + kSramConfig, out) || parse_config_record(sram + kSramConfig + kConfigRecord, out);
+}
+
+// ---- S3: creditos y contabilidad ----
+namespace {
+// sxCreditRate de sx_Credit: {monedas por credito, creditos, monedas para continuar}, 53 lineas.
+const std::uint8_t kRate[53][3] = {
+    {1, 1, 1}, {2, 1, 1}, {2, 1, 2}, {3, 1, 1}, {3, 1, 2}, {3, 1, 3},
+    {4, 1, 1}, {4, 1, 2}, {4, 1, 3}, {4, 1, 4}, {5, 1, 1}, {5, 1, 2},
+    {5, 1, 3}, {5, 1, 4}, {5, 1, 5}, {6, 1, 1}, {6, 1, 2}, {6, 1, 3},
+    {6, 1, 4}, {6, 1, 5}, {6, 1, 6}, {7, 1, 1}, {7, 1, 2}, {7, 1, 3},
+    {7, 1, 4}, {7, 1, 5}, {7, 1, 6}, {7, 1, 7}, {8, 1, 1}, {8, 1, 2},
+    {8, 1, 3}, {8, 1, 4}, {8, 1, 5}, {8, 1, 6}, {8, 1, 7}, {8, 1, 8},
+    {9, 1, 1}, {9, 1, 2}, {9, 1, 3}, {9, 1, 4}, {9, 1, 5}, {9, 1, 6},
+    {9, 1, 7}, {9, 1, 8}, {9, 1, 9}, {1, 2, 1}, {1, 3, 1}, {1, 4, 1},
+    {1, 5, 1}, {1, 6, 1}, {1, 7, 1}, {1, 8, 1}, {1, 9, 1},
+};
+std::uint16_t rd16(const std::uint8_t* p) { return static_cast<std::uint16_t>(p[0] | p[1] << 8); }
+std::uint32_t rd32le(const std::uint8_t* p) { return p[0] | p[1] << 8 | p[2] << 16 | static_cast<std::uint32_t>(p[3]) << 24; }
+void wr16(std::uint8_t* p, unsigned v) {
+    p[0] = static_cast<std::uint8_t>(v);
+    p[1] = static_cast<std::uint8_t>(v >> 8);
+}
+}  // namespace
+
+const std::uint8_t* credit_rate(unsigned setting) { return kRate[setting < 53 ? setting : 0]; }
+
+Credit read_credit(const std::uint8_t* ram) {
+    const std::uint8_t* p = ram + kSxCredit;
+    Credit c;
+    c.type = p[0];
+    for (int i = 0; i < 4; ++i) c.flag[i] = p[1 + i];
+    c.mode = p[6];
+    c.rate = p[7];
+    c.bonus = p[8];
+    c.total = rd16(p + 0xA);
+    c.credit = rd16(p + 0xC);
+    c.ready = p[0xE];
+    c.event = p[0xF];
+    for (int i = 0; i < 4; ++i) {
+        const std::uint8_t* q = p + 0x10 + 8 * i;
+        c.chute[i] = {q[0], rd16(q + 2), rd16(q + 4), q[6]};
+    }
+    return c;
+}
+
+Book read_book(const std::uint8_t* ram) {
+    const std::uint8_t* p = ram + kSxBook;
+    Book b;
+    for (int i = 0; i < 4; ++i) b.coins[i] = rd32le(p + 4 * i);
+    b.coin_total = rd32le(p + 16);
+    b.coin_credit = rd32le(p + 20);
+    b.service_credit = rd32le(p + 24);
+    b.total_credit = rd32le(p + 28);
+    b.coin_games = rd32le(p + 32);
+    b.service_games = rd32le(p + 36);
+    for (int i = 0; i < 4; ++i) {
+        b.game_count[i] = rd32le(p + 40 + 4 * i);
+        b.game_credit[i] = rd32le(p + 56 + 4 * i);
+    }
+    return b;
+}
+
+unsigned credits_of(const Credit& c, unsigned chute) {
+    if (c.type == 1) return 99;
+    if (c.mode == 1) return chute < 4 ? c.chute[chute].fraction : 0;
+    return c.credit;
+}
+
+bool give_credits(std::uint8_t* ram, unsigned each, unsigned players) {
+    const Credit c = read_credit(ram);
+    if (c.type == 1) return false;
+    std::uint8_t* p = ram + kSxCredit;
+    if (c.mode == 1) {
+        // Cada ranura con sus creditos: fraction = creditos, coins = creditos * monedas por credito (de su tarifa;
+        // la de continuar si la ranura usa esa), como los deja sxCreditUpdate.
+        for (unsigned i = 0; i < players && i < 4; ++i) {
+            const std::uint8_t* r = credit_rate(c.chute[i].setting);
+            const unsigned per = c.flag[i] ? r[2] : r[0];
+            std::uint8_t* q = p + 0x10 + 8 * i;
+            wr16(q + 2, each);
+            wr16(q + 4, each * per);
+            q[6] = each ? 1 : 0;
+            ram[kSxCreditSaveFraction + i] = static_cast<std::uint8_t>(each);
+        }
+        return true;
+    }
+    // Creditos comunes: total en unidades de moneda (rate por credito), credit = total / rate, y la bandera de
+    // listo que mira sxCreditIsReady (sin ella el juego muestra los creditos pero START no responde).
+    const unsigned n = std::min(99u, each * players);
+    const unsigned rate = c.rate ? c.rate : 1u;
+    wr16(p + 0xA, n * rate);
+    wr16(p + 0xC, n);
+    p[0xE] = n ? 1 : 0;
+    ram[kSxCreditSaveCredit] = static_cast<std::uint8_t>(n);
+    return true;
 }
 
 }  // namespace kofxi::sdk

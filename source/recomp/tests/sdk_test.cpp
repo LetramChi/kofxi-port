@@ -90,7 +90,33 @@ int main() {
     CHECK(ram[sdk::kSxCredit] == 1);
     CHECK(sdk::read_setting(ram).type == 1 && sdk::read_config(ram).audio == 1);
 
+    // S3: creditos (la ROM confirma este comportamiento en kofxi_verify_sdk_credit).
+    std::memset(ram + sdk::kSxCredit, 0, 0xA8);
+    ram[sdk::kSxCredit + 7] = 2;  // rate: 2 monedas por credito
+    CHECK(sdk::give_credits(ram, 1, 2));
+    sdk::Credit cr = sdk::read_credit(ram);
+    CHECK(cr.credit == 2 && cr.total == 4 && cr.ready == 1 && ram[sdk::kSxCreditSaveCredit] == 2);
+    CHECK(sdk::credits_of(cr, 0) == 2 && sdk::credits_of(cr, 1) == 2);
+    std::memset(ram + sdk::kSxCredit, 0, 0xA8);
+    ram[sdk::kSxCredit + 6] = 1;          // modo 1: creditos por ranura
+    ram[sdk::kSxCredit + 0x10] = 3;       // ranura 0: tarifa 3 (3 monedas por credito)
+    ram[sdk::kSxCredit + 0x18] = 1;       // ranura 1: tarifa 1 (2 monedas por credito)
+    CHECK(sdk::give_credits(ram, 1, 2));
+    cr = sdk::read_credit(ram);
+    CHECK(cr.chute[0].fraction == 1 && cr.chute[0].coins == 3 && cr.chute[0].ready == 1);
+    CHECK(cr.chute[1].fraction == 1 && cr.chute[1].coins == 2 && cr.chute[1].ready == 1);
+    CHECK(sdk::credits_of(cr, 0) == 1 && sdk::credits_of(cr, 1) == 1 && cr.chute[2].fraction == 0);
+    ram[sdk::kSxCredit] = 1;  // free play
+    CHECK(!sdk::give_credits(ram, 1, 2));
+    // Contabilidad: monedas en +16, partidas en gameCount (+40).
+    std::memset(ram + sdk::kSxBook, 0, 72);
+    ram[sdk::kSxBook + 16] = 7;
+    ram[sdk::kSxBook + 40] = 3;
+    ram[sdk::kSxBook + 44] = 1;
+    const sdk::Book bk = sdk::read_book(ram);
+    CHECK(bk.coin_total == 7 && bk.game_count[0] == 3 && bk.game_count[1] == 1);
+
     if (fails) return EXIT_FAILURE;
-    std::printf("sdk-test: PASS (registros iguales a la ROM, copia de respaldo, RAM)\n");
+    std::printf("sdk-test: PASS (registros iguales a la ROM, copia de respaldo, RAM, creditos)\n");
     return 0;
 }

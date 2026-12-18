@@ -157,6 +157,8 @@ struct SystemSettings {
     bool board_attract_sound = true;  // advertise 0
     bool board_stereo = true;         // audio 1
     bool board_known = false;         // los valores de arriba vienen de la placa (el juego ya cargo su respaldo)
+    // 0.9.25 (S3): contadores de la placa (SX_CREDIT y la contabilidad SX_BOOKKEEP), solo para mostrar.
+    unsigned board_credits = 0, board_coins = 0, board_games = 0;
     // Etapa forzada: 0 = automatica, 1..9 = 00_CAMBODIA .. 08_BOSS2 (byte 0x8C2179A0).
     unsigned cheat_stage = 0;
     // Límite de victorias del versus (byte 0x8C369E13): 0 = el de los ajustes del juego, 1..5 = SIN LIMITE, 10, 20, 30
@@ -543,7 +545,10 @@ private:
         kFreePlayRow,       // 0.9.24: GAME > FREE PLAY (desde 0.9.25 en GAME > ARCADE BOARD)
         kBoardPageRow,      // 0.9.25: GAME > ARCADE BOARD (abre la pagina)
         kBoardAttractRow,   // 0.9.25: ATTRACT SOUND
-        kBoardStereoRow     // 0.9.25: AUDIO (STEREO / MONO)
+        kBoardStereoRow,    // 0.9.25: AUDIO (STEREO / MONO)
+        kBoardCreditsRow,   // 0.9.25 (S3): CREDITS, COINS IN, GAMES PLAYED (solo lectura)
+        kBoardCoinsRow,
+        kBoardGamesRow
     };
     std::vector<ReplayRow> replays_;
     int replay_page_ = 0;

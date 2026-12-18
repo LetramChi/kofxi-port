@@ -6522,6 +6522,14 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
                     if (!st.free_play) st.free_play = applied.free_play;  // el de la placa manda si el toml no lo pide
                 }
                 if (known) {
+                    // 0.9.25 (S3): contadores para GAME > ARCADE BOARD (solo lectura).
+                    const auto credit = kofxi::sdk::read_credit(ram);
+                    const auto book = kofxi::sdk::read_book(ram);
+                    st.board_credits = kofxi::sdk::credits_of(credit, 0);
+                    st.board_coins = book.coin_total;
+                    // Partidas: gameCount[] (sxBookGame, desde sxCreditUse); coinGame/serviceGame no suben por esa via
+                    // (sxCreditUse marca sxCreditBusy antes de cobrar).
+                    st.board_games = book.game_count[0] + book.game_count[1] + book.game_count[2] + book.game_count[3];
                     const BoardView want{st.free_play, st.board_attract_sound, st.board_stereo};
                     if (!(want == applied)) {
                         // Cambio desde el menu del port: a la RAM y al respaldo de la placa.

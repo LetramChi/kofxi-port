@@ -224,7 +224,7 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
         // COMBO DAMAGE no va: en este port es parte del juego y siempre se ve (9.9.3).
         return {kOvlPlayersRow, kOvlP2NameRow, kOvlTeamsRow, kOvlInputsRow, kGapRow, kOvlStatsRow};
     if (page == kBoardPage)  // 0.9.25: GAME > ARCADE BOARD
-        return {kFreePlayRow, kBoardAttractRow, kBoardStereoRow};
+        return {kFreePlayRow, kBoardAttractRow, kBoardStereoRow, kBoardCreditsRow, kBoardCoinsRow, kBoardGamesRow};
     if (page == kPhrasesPage)  // 0.9.24: NETPLAY > QUICK CHAT MESSAGES
         return {kPhrase0Row, kPhrase0Row + 1, kPhrase0Row + 2, kPhrase0Row + 3, kPhrase0Row + 4, kPhrase0Row + 5,
                 kPhrase0Row + 6, kPhrase7Row, kGapRow, kPhrasesResetRow};
@@ -503,6 +503,11 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
         case kBoardPageRow: act("ARCADE BOARD", ">"); break;
         case kBoardAttractRow: val("ATTRACT SOUND", settings_.board_known ? onoff(settings_.board_attract_sound) : "-"); break;
         case kBoardStereoRow: val("AUDIO", settings_.board_known ? (settings_.board_stereo ? "STEREO" : "MONO") : "-"); break;
+        case kBoardCreditsRow:
+            val("CREDITS", !settings_.board_known ? "-" : settings_.free_play ? "FREE PLAY" : std::to_string(settings_.board_credits));
+            break;
+        case kBoardCoinsRow: val("COINS IN", settings_.board_known ? std::to_string(settings_.board_coins) : "-"); break;
+        case kBoardGamesRow: val("GAMES PLAYED", settings_.board_known ? std::to_string(settings_.board_games) : "-"); break;
         case kUnlockBossesRow: val("ALL BOSSES", onoff(settings_.unlock_bosses)); break;
         case kSameCharsRow: val("SAME CHARS", onoff(settings_.same_chars)); break;
         case kCheatLdmAny: val("LDM ANY CHAR", onoff(settings_.cheat_ldm_any)); break;
@@ -726,6 +731,9 @@ std::string SystemMenu::help_of(int id) const {
         case kBoardPageRow: return "THE ARCADE BOARD'S OWN SETTINGS (AS IN ITS TEST MENU), SAVED IN ITS BACKUP. NOT IN NETPLAY.";
         case kBoardAttractRow: return "SOUND DURING THE DEMO SCREENS. SAVED IN THE BOARD; MAY NEED A RESTART.";
         case kBoardStereoRow: return "STEREO OR MONO, AS IN THE BOARD'S SYSTEM SETTINGS. SAVED IN THE BOARD; APPLIES ON THE NEXT START.";
+        case kBoardCreditsRow: return "CREDITS ON THE BOARD NOW.";
+        case kBoardCoinsRow: return "COINS INSERTED, FROM THE BOARD'S BOOKKEEPING (TEST MENU > BOOKKEEPING CLEARS IT).";
+        case kBoardGamesRow: return "GAMES STARTED, FROM THE BOARD'S BOOKKEEPING.";
         case kUnlockBossesRow: return "THE BOSSES ON THE CHARACTER SELECT.";
         case kSameCharsRow: return "BOTH TEAMS CAN PICK THE SAME CHARACTERS.";
         case kCheatLdmAny: return "LEADER DESPERATION MOVE WITH ANY CHARACTER, NOT ONLY THE LEADER.";

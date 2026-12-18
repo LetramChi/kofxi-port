@@ -1,6 +1,6 @@
 # Plan: servicios nativos con el SDK de Atomiswave (paso 2 hacia retirar DreamRecomp)
 
-Fecha: 2026-12-18. Estado: S0 y S1 hechos en la rama dev-0.9.25; S2 en medicion (ver al final); S3 a S5 pendientes. Frente lateral del [plan maestro](plan-maestro-decomp-port.md); no abre una
+Fecha: 2026-12-18. Estado: S0 y S1 hechos en la rama dev-0.9.25; S2 en medicion; S3 en parte (creditos nativos, ver al final); S4 y S5 pendientes. Frente lateral del [plan maestro](plan-maestro-decomp-port.md); no abre una
 hoja de ruta propia ni cierra paquetes P o C.
 
 ## Objetivo
@@ -155,3 +155,23 @@ varias veces.
 - Decision pendiente de una sesion real (demo, seleccion, 3 peleas, Training): si ninguna lectura cae en pelea y las
   cargas largas estan entre peleas, conviene la lectura al instante en una version propia (carga mas rapida); si hay
   lecturas en pelea, se mantiene el ritmo y S2 se limita a nombrar los archivos en el log.
+
+### S3 (2026-12-18): creditos nativos hechos; la moneda por cuadro, pendiente
+
+- **Hecho (fuera de `KOFXI_SIM_ID`):** `kofxi_sdk` lee `SX_CREDIT` (0x8C38C538) y la contabilidad `SX_BOOKKEEP`
+  (0x8C38C568, justo despues, como en `sx_Credit.c`) y da creditos (`give_credits`) en los dos modos de la placa
+  (comunes y por ranura) con la tabla de tarifas `sxCreditRate`. `kofxi_verify_sdk_credit` lo prueba contra la ROM:
+  monedas metidas por `sxCreditCoinIn`/`sxCreditNotify` leidas igual que `sxCreditGetInfo` y `sxCreditHas`; creditos
+  de arranque que `sxCreditIsReady` ve listos y `sxCreditUse` deja gastar uno por jugador y ni uno mas; 2 modos x 4
+  tarifas, free play y red sobre una placa en Free Play: 188 comprobaciones, PASS. Sin ROM: `make sdk-test`.
+- **Red:** el arranque da los dos creditos con `give_credits` en lugar de las cinco escrituras a mano (la tarifa se
+  adivinaba dividiendo; en modo por ranura no habria funcionado). Mismo resultado en la configuracion de fabrica.
+  Ademas, la red pasa la placa a monedas si el anfitrion tiene Free Play guardado: desde S1 queda en la
+  `console.bin` que cargan los dos y la partida en red habria arrancado en juego libre.
+- **Menu:** GAME > ARCADE BOARD muestra CREDITS, COINS IN y GAMES PLAYED (las partidas son `gameCount[]`:
+  `sxCreditUse` marca `sxCreditBusy` antes de cobrar, asi que `coinGame` no sube por esa via).
+- **Hallazgo:** en free play `sxCreditUse` devuelve 0 sin monedas (mira el total antes que el tipo); el juego
+  pregunta con `sxCreditIsReady`/`sxCreditHas`.
+- **Pendiente (cambia `KOFXI_SIM_ID`, va con S2/S4):** la moneda por cuadro en `aw_board` (un pulso de una lectura de
+  `sxCoinRead` en lugar del temporizador de 100 ms de CPU de Flycast). `aw_board` es parte de la simulacion: tocarlo,
+  aunque sea detras de un interruptor, cambia la huella.

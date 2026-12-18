@@ -18,6 +18,7 @@
 // La pantalla de conexion previa (kofxi_net_lobby.cpp) escribe esta variable antes del arranque.
 // Red simulada (solo para pruebas), KOFXI_NET_SIM: lat=50,jitter=10,loss=2  (ms, ms, %)
 #include "kofxi_net.h"
+#include "kofxi_sdk.h"
 #include "kofxi_portmap.h"
 #include "kofxi_crypt.h"
 #include "kofxi_replay.h"
@@ -1211,26 +1212,34 @@ bool prefix_step(dream::sh4::Ctx& c, dream::System& sys) {
     if (!N.prefix_credits_set && N.spg_frame >= 600) {
         N.prefix_credits_set = true;
         std::uint8_t* ram = sys.memory.ram();
-        // Gestor de monedas (fn_8c0f70c0): 0x8C38C542 = monedas acumuladas, 0x8C38C544 = creditos
-        // (monedas / monedas por credito), 0x8C38C546 = 1 si hay al menos un credito (bandera, no
-        // un contador), 0x8C38C5C7 = creditos ya contados en la contabilidad. 0x8C369656.. son
-        // copias que fn_8c0f6f24 rehace cada cuadro. La 3j escribia solo las copias (el juego las
-        // devolvia a 9) y la 3l puso la bandera en 2: el juego mostraba 2 creditos pero START no
-        // respondia hasta meter otra moneda.
-        std::uint16_t was = 0, coins = 0;
-        std::memcpy(&was, ram + 0x38C544u, 2);
-        std::memcpy(&coins, ram + 0x38C542u, 2);
-        const unsigned per = was ? std::max(1u, coins / (unsigned)was) : 1u;
-        const std::uint16_t two = 2, two_coins = static_cast<std::uint16_t>(2u * per);
-        std::memcpy(ram + 0x38C542u, &two_coins, 2);
-        std::memcpy(ram + 0x38C544u, &two, 2);
-        ram[0x38C546u] = 1;
-        ram[0x38C5C7u] = 2;
-        std::memcpy(ram + 0x369660u, &two_coins, 2);
-        std::memcpy(ram + 0x369662u, &two, 2);
-        ram[0x369664u] = 1;
-        netlog("kofxi red: arranque, pantalla %llu: creditos fijados en 2 (habia %u, %u monedas por credito)\n",
-               (unsigned long long)N.spg_frame, (unsigned)was, per);
+        // 0.9.25 (S3): con sx_Credit del aw-sdk (kofxi::sdk::give_credits): un credito por jugador en la estructura de
+        // la placa (SX_CREDIT en 0x8C38C538), con la tarifa de verdad y la bandera de listo que mira sxCreditIsReady,
+        // tambien con creditos por ranura y en free play. Probado contra las rutinas de la ROM
+        // (kofxi_verify_sdk_credit). Antes se escribian a mano total, credit, la bandera y sxCreditSaveCredit, con la
+        // tarifa adivinada dividiendo (la 3j y la 3l fallaron asi: creditos a la vista pero START sin responder).
+        // La red se juega con monedas aunque la placa del anfitrion tenga Free Play guardado (Game > Arcade Board,
+        // que desde la 0.9.25 queda en su respaldo, la console.bin que cargan los dos): solo en la RAM, la flash de
+        // la sesion no se escribe.
+        if (kofxi::sdk::SystemSetting set = kofxi::sdk::read_setting(ram); set.type == 1) {
+            set.type = 0;
+            kofxi::sdk::write_setting(ram, set);
+            netlog("kofxi red: arranque: la placa tenia Free Play; la partida en red va con monedas\n");
+        }
+        const kofxi::sdk::Credit was = kofxi::sdk::read_credit(ram);
+        const bool given = kofxi::sdk::give_credits(ram, 1, 2);
+        const kofxi::sdk::Credit now = kofxi::sdk::read_credit(ram);
+        // 0x8C369660.. son copias del juego que fn_8c0f6f24 rehace cada cuadro (creditos comunes); se dejan iguales
+        // para que el primer cuadro ya muestre 2.
+        if (given && now.mode == 0) {
+            std::memcpy(ram + 0x369660u, &now.total, 2);
+            std::memcpy(ram + 0x369662u, &now.credit, 2);
+            ram[0x369664u] = now.ready;
+        }
+        netlog("kofxi red: arranque, pantalla %llu: creditos de arranque %s (modo %u, tarifa %u; habia %u / %u, ahora "
+               "%u / %u)\n",
+               (unsigned long long)N.spg_frame, given ? "1 por jugador" : "no hacen falta (free play)", (unsigned)now.mode,
+               (unsigned)now.rate, kofxi::sdk::credits_of(was, 0), kofxi::sdk::credits_of(was, 1),
+               kofxi::sdk::credits_of(now, 0), kofxi::sdk::credits_of(now, 1));
     }
     std::uint16_t in[2];
     char note[160];
