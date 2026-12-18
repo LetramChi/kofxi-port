@@ -135,9 +135,12 @@ def main():
     mod_list = os.path.join(a.sdk, "src", "lib", "MODULES.tsv")
     if os.path.exists(mod_list):
         for r in read_tsv(mod_list):
-            m = re.search(r"kofxi[^;]*?\((\d+) bytes", r.get("state", ""))
-            if m and "code matches" in r.get("state", ""):
+            st = r.get("state", "")
+            m = re.search(r"kofxi[^;]*?\((\d+) bytes", st)
+            if m and "code matches" in st:
                 sizes[r["module"]] = int(m.group(1))
+            elif "KOF XI" in st and (m := re.search(r"(\d[\d,]*) bytes", st)):
+                sizes[r["module"].rstrip("_")] = int(m.group(1).replace(",", ""))
     for name, base, size, funcs, points in sx_modules(a.sdk):
         known = exact.get(name, {})
         start = base or (min(known) if known else None)
@@ -186,7 +189,7 @@ def main():
                 continue
             src = open(os.path.join(aw_dir, fname), encoding="utf-8", errors="replace").read()
             head = " ".join(src[: src.find("*/") + 2].replace("*", " ").split())
-            m = re.search(r"Matches KOF XI \(0x([0-9A-Fa-f]{8})(?:, ([\d,]+) bytes)?\)", head)
+            m = re.search(r"[Mm]atches KOF XI \(0x([0-9A-Fa-f]{8})(?:, ([\d,]+) bytes)?\)", head)
             if not m:
                 continue
             name, start = fname[:-2], int(m.group(1), 16)
