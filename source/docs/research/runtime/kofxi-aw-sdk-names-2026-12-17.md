@@ -81,6 +81,10 @@ Septima corrida (SDK con `syChain` igual a la ROM, `sg_exck` mas cerca, `sx_AwLo
 `twin`, dos modulos de la biblioteca con los mismos bytes): 908 modulos y zonas. Los twin entran como modulo con los
 dos nombres ("a | b") y sin rutinas.
 
+Entregas del 2026-12-18 (sx_FlashRom, sx_CRUT_RFID y sx_socket de otros juegos: sin cambios para KOF XI; luego
+`sbInitAw` y `sbRomBoard` de shinobi_aw, el arranque del sistema Shinobi de la placa en 0x8C05A7AC-0x8C05AA3C): 910
+modulos y zonas, 2864 nombres. El importador lee tambien el rango "KOF XI 0x...-0x..." de las cabeceras.
+
 ## Fase 3: cuando el juego lee los controles (sx_Input)
 
 Hallazgos (estaticos, con el codigo de sx_Input del SDK, el desensamblado del programa y el codigo traducido):

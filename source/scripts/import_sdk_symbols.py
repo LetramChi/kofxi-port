@@ -191,10 +191,15 @@ def main():
             src = open(os.path.join(aw_dir, fname), encoding="utf-8", errors="replace").read()
             head = " ".join(src[: src.find("*/") + 2].replace("*", " ").split())
             m = re.search(r"[Mm]atches KOF XI \(0x([0-9A-Fa-f]{8})(?:, ([\d,]+) bytes)?\)", head)
-            if not m:
+            r2 = re.search(r"KOF XI 0x([0-9A-Fa-f]{8})-0x([0-9A-Fa-f]{8})", head)  # "KOF XI 0x...-0x... (N bytes"
+            if not m and not r2:
                 continue
-            name, start = fname[:-2], int(m.group(1), 16)
-            size = int(m.group(2).replace(",", "")) if m.group(2) else sizes.get(name, 0)
+            name = fname[:-2]
+            if m:
+                start = int(m.group(1), 16)
+                size = int(m.group(2).replace(",", "")) if m.group(2) else sizes.get(name, 0)
+            else:
+                start, size = int(r2.group(1), 16), int(r2.group(2), 16) - int(r2.group(1), 16)
             if not size:
                 continue
             lib_aw = "Shinobi for AtomisWave"
