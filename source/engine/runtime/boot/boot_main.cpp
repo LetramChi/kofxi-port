@@ -2084,6 +2084,7 @@ struct Live {
     // Fase 10.5: al cerrar un menu, los botones que siguen apretados (el que cerro el menu) no llegan al
     // juego hasta soltarlos. Antes, salir del menu con un boton tambien elegia un personaje.
     mutable std::uint16_t input_gate[2] = {0, 0};
+    bool endset_block = false;  // 0.9.25: SET OVER abierta
     bool menu_was_open = false;
     void arm_input_gate() {
         for (unsigned p = 0; p < 2; ++p) {
@@ -2100,6 +2101,7 @@ struct Live {
         if (player < 2)  // 0.9.19: CONTROLS > OPPOSITE DIRECTIONS, antes de que llegue al juego, a la red o a una repeticion
             pad.buttons = static_cast<std::uint16_t>(
                 ~dream::render::socd_clean(static_cast<std::uint16_t>(~pad.buttons), settings.socd, socd_state[player]));
+        if (player == 0 && endset_block) pad.buttons = 0xFFFFu;  // 0.9.25: SET OVER: los botones son de la pantalla
         if (player < 2 && input_gate[player]) {
             const auto held = static_cast<std::uint16_t>(~pad.buttons);
             input_gate[player] &= held;  // lo que se solto ya vuelve a contar
@@ -2454,6 +2456,26 @@ struct Live {
                 } else {
                     chat_open();
                 }
+                return;
+            }
+        }
+        {   // 0.9.25: SET OVER: A / Enter NEW SET, B / Esc LEAVE, izquierda y derecha el formato del proximo set.
+            KofxiNetStatus es;
+            const bool open = kofxi_net_status(es) && es.endset_open && !es.remote_gone;
+            if (open != endset_block) {
+                endset_block = open;
+                if (open) {
+                    window.set_escape_quits(false);
+                } else {
+                    arm_input_gate();      // lo que quedo apretado no llega al juego
+                    rearm_escape = true;   // Esc vuelve a cerrar el juego al soltarla
+                }
+            }
+            if (open && !system.is_open() && !menu.is_open()) {
+                if (window.pressed(Control::A) || window.pressed(Control::Start)) kofxi_net_endset_action(1);
+                else if (window.pressed(Control::B) || window.pressed(Control::Back)) kofxi_net_endset_action(2);
+                else if (window.pressed(Control::Right)) kofxi_net_endset_action(3);
+                else if (window.pressed(Control::Left)) kofxi_net_endset_action(4);
                 return;
             }
         }
@@ -3017,8 +3039,15 @@ struct Live {
     std::chrono::steady_clock::time_point reconnect_until{};
     std::string reconnect_dir;
 
-    void reconnect_start(const KofxiNetStatus& ns) {
+    // 0.9.25: NEW SET en la pantalla SET OVER: el mismo camino que la reconexion (los dos vuelven a la sala con la
+    // clave de la sesion y el juego se relanza en la seleccion de personajes), sin corte y con el formato elegido.
+    bool next_set = false;
+    unsigned next_set_ft = 0;
+    void reconnect_start(const KofxiNetStatus& ns, int new_set_ft = -1) {
         reconnect_tried = true;
+        next_set = new_set_ft >= 0;
+        if (next_set) next_set_ft = static_cast<unsigned>(new_set_ft);
+        const unsigned ft = next_set ? next_set_ft : ns.ft;
         std::string key, peer, carry;
         unsigned short port = 7000;
         if (!kofxi_net_resume_info(key, peer, carry, port)) return;
@@ -3029,7 +3058,7 @@ struct Live {
                                   : s.net_delay == dream::render::kNetDelayAutoLow ? std::string("auto_low")
                                                                                    : std::to_string(s.net_delay);
         std::string net = host ? "host,port=" + std::to_string(port) + ",delay=" + delay + ",window=" + std::to_string(ns.window) +
-                                     (ns.ft ? ",ft=" + std::to_string(ns.ft) : std::string()) + ",rpeer=" + peer + ",carry=" + carry
+                                     (ft ? ",ft=" + std::to_string(ft) : std::string()) + ",rpeer=" + peer + ",carry=" + carry
                                : "join=" + peer + ",port=" + std::to_string(port) + ",delay=" + delay;
         net += ",timeout=60,resume=" + key;
         if (ns.name[0]) net += std::string(",name=") + ns.name;
@@ -3038,15 +3067,19 @@ struct Live {
         reconnect_dir = cur && std::string(cur) == "saves_red" ? "saves_red2" : "saves_red";  // la actual sigue en uso
         {
             std::lock_guard<std::mutex> lock(net_mutex);
-            net_last = "RECONNECTING";
+            net_last = next_set ? "STARTING THE NEXT SET" : "RECONNECTING";
             net_error.clear();
         }
         kofxi_net_lobby_set_status([this](const std::string& line) {
             std::lock_guard<std::mutex> lock(net_mutex);
             net_last = line;
         });
-        std::fprintf(stderr, "kofxi red: conexion perdida; reconectando como %s durante 60 s (%s)\n", host ? "anfitrion" : "invitado",
-                     peer.c_str());
+        if (next_set)
+            std::fprintf(stderr, "kofxi red: NEW SET %s; volviendo a la sala como %s (%s)\n",
+                         ft ? ("FT" + std::to_string(ft)).c_str() : "CASUAL", host ? "anfitrion" : "invitado", peer.c_str());
+        else
+            std::fprintf(stderr, "kofxi red: conexion perdida; reconectando como %s durante 60 s (%s)\n",
+                         host ? "anfitrion" : "invitado", peer.c_str());
         reconnecting = true;
         reconnect_failed = false;
         reconnect_until = std::chrono::steady_clock::now() + std::chrono::seconds(60);
@@ -3072,6 +3105,8 @@ struct Live {
         }
         if (kofxi_net_status(ns) && ns.remote_gone && ns.remote_reason == 1 && ns.started && !reconnect_tried && net_lobby == 0)
             reconnect_start(ns);
+        if (kofxi_net_status(ns) && ns.endset_result == 1 && ns.started && !reconnect_tried && net_lobby == 0)
+            reconnect_start(ns, static_cast<int>(ns.endset_next_ft));  // 0.9.25: NEW SET
         if (kofxi_net_status(ns)) {
             st.state = 2;
             {
@@ -3296,7 +3331,9 @@ struct Live {
     // Con el nombre del rival si se conoce (fase 9.4): "JUAN LEFT THE MATCH".
     static std::string net_gone_text(int reason, const char* who = nullptr) {
         const std::string rival = who && *who ? std::string(who) : std::string("OPPONENT");
-        return reason == 2   ? rival + " LEFT THE MATCH"
+        return reason == 4   ? std::string("SET OVER")  // 0.9.25: fin de set sin revancha
+               : reason == 5 ? std::string("STARTING THE NEXT SET")
+               : reason == 2 ? rival + " LEFT THE MATCH"
                : reason == 3 ? rival + " CLOSED THE GAME"
                              : std::string("CONNECTION LOST");
     }
@@ -3306,7 +3343,24 @@ struct Live {
     void draw_net_banner(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const KofxiNetStatus& ns) {
         std::string title, detail, hint, report;
         std::uint32_t band = dream::render::kUiOrange;
-        if (ns.remote_gone && reconnecting) {  // 0.9.22
+        if ((next_set && (reconnecting || reconnect_failed)) || (ns.remote_gone && ns.remote_reason == 5)) {  // 0.9.25: NEW SET
+            if (!next_set) next_set_ft = ns.endset_next_ft;
+            const auto left = std::chrono::duration_cast<std::chrono::seconds>(reconnect_until - std::chrono::steady_clock::now()).count();
+            title = "NEXT SET  " + (next_set_ft ? "FT" + std::to_string(next_set_ft) : std::string("CASUAL"));
+            detail = reconnect_failed ? "COULD NOT START THE NEXT SET. THE NETPLAY SESSION HAS ENDED"
+                                      : "STARTING... " + std::to_string(std::max<long long>(0, left));
+            hint = reconnect_failed ? "ENTER OR A: PLAY OFFLINE    F1: MENU" : "ENTER OR A: CANCEL AND PLAY OFFLINE";
+            band = reconnect_failed ? dream::render::kUiOrange : 0xFF3CB43Cu;
+        } else if (ns.remote_gone && ns.remote_reason == 4) {  // 0.9.25: SET OVER sin revancha
+            const std::string rival = ns.peer_name[0] ? ns.peer_name : "OPPONENT";
+            title = "SET OVER";
+            detail = (ns.endset_why == 1   ? std::string("YOU LEFT")
+                      : ns.endset_why == 2 ? rival + " LEFT"
+                      : ns.endset_why == 4 ? std::string("CONNECTION LOST")
+                                           : std::string("NO REMATCH")) +
+                     ". THE NETPLAY SESSION HAS ENDED";
+            hint = "ENTER OR A: PLAY OFFLINE    F1: MENU";
+        } else if (ns.remote_gone && reconnecting) {  // 0.9.22
             const auto left = std::chrono::duration_cast<std::chrono::seconds>(reconnect_until - std::chrono::steady_clock::now()).count();
             title = "CONNECTION LOST";
             detail = "RECONNECTING... " + std::to_string(std::max<long long>(0, left));
@@ -3366,6 +3420,118 @@ struct Live {
 
     // 0.9.20: el aviso del fin de cada pelea versus (ganador, racha y marcador; con FT, el set) y las lineas del
     // chat, abajo a la izquierda sobre el juego.
+    // 0.9.25: pantalla SET OVER (fin de set). Fondo translucido como el de los paneles laterales; entra en 250 ms
+    // (se oscurece el juego y el recuadro sube) y sale en 200 ms al decidirse. Devuelve true mientras se ve.
+    KofxiNetStatus endset_last{};
+    std::chrono::steady_clock::time_point endset_in{}, endset_out{};
+    bool endset_shown = false;
+    bool draw_endset(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const KofxiNetStatus& live) {
+        using dream::render::draw_text;
+        using dream::render::fill_rect;
+        using dream::render::text_height;
+        using dream::render::text_width;
+        using dream::render::TextStyle;
+        const auto now = std::chrono::steady_clock::now();
+        const bool open = live.endset_open && !live.remote_gone;
+        if (open && !endset_shown) {
+            endset_shown = true;
+            endset_in = now;
+        } else if (!open && endset_shown) {
+            endset_shown = false;
+            endset_out = now;
+        }
+        if (open) endset_last = live;
+        float t = 0;
+        if (open) {
+            t = std::min(1.0f, std::chrono::duration<float>(now - endset_in).count() / 0.25f);
+        } else {
+            const float out = std::chrono::duration<float>(now - endset_out).count() / 0.2f;
+            if (endset_out == std::chrono::steady_clock::time_point{} || out >= 1.0f) return false;
+            t = 1.0f - out;
+        }
+        t = t * t * (3 - 2 * t);  // suave al empezar y al terminar
+        const KofxiNetStatus& ns = endset_last;
+        auto fade = [t](std::uint32_t c) {
+            const auto a = static_cast<std::uint32_t>(static_cast<float>(c >> 24) * t);
+            return (c & 0x00FFFFFFu) | (a << 24);
+        };
+        const unsigned s = std::max(1u, hud_scale(w)), big = 2 * s;
+        const int si = static_cast<int>(s);
+        // Fondo: el juego oscurecido con el tono de los paneles (negro azulado).
+        fill_rect(px, w, w, h, 0, 0, static_cast<int>(w), static_cast<int>(h), fade(0xB00A0A12u));
+        const int bw = std::min(static_cast<int>(w) - 8 * si, gx(w, 460)), bh = gy(h, 170);
+        const int bx = (static_cast<int>(w) - bw) / 2;
+        const int by = (static_cast<int>(h) - bh) / 2 + static_cast<int>((1.0f - t) * static_cast<float>(gy(h, 24)));
+        fill_rect(px, w, w, h, bx, by, bw, bh, fade(0xE0141418u));
+        fill_rect(px, w, w, h, bx, by, bw, 3 * si, fade(dream::render::kUiOrange));
+        const int lh = static_cast<int>(text_height(s)) + 3 * si, blh = static_cast<int>(text_height(big)) + 3 * si;
+        auto center = [&](int y, const std::string& text, std::uint32_t ink, unsigned sc) {
+            draw_text(px, w, w, h, static_cast<int>(w) / 2 - static_cast<int>(text_width(text, sc)) / 2, y, text,
+                      TextStyle{fade(ink), 0, sc});
+        };
+        const bool me_p1 = ns.player == 1;
+        const std::string n1 = (me_p1 ? ns.name : ns.peer_name)[0] ? (me_p1 ? ns.name : ns.peer_name) : "P1";
+        const std::string n2 = (me_p1 ? ns.peer_name : ns.name)[0] ? (me_p1 ? ns.peer_name : ns.name) : "P2";
+        const auto ft_text = [](unsigned ft) { return ft ? "FT" + std::to_string(ft) : std::string("CASUAL"); };
+        int y = by + 7 * si;
+        center(y, "SET OVER", dream::render::kUiOrange, big);
+        y += blh + si;
+        const std::string& winner = ns.endset_winner == 0 ? n1 : n2;
+        center(y, winner + " WINS " + ft_text(ns.endset_set_ft), ns.endset_winner == 0 ? kHudRed : kHudBlue, big);
+        y += blh;
+        center(y, n1 + "   " + std::to_string(ns.endset_score[0]) + " - " + std::to_string(ns.endset_score[1]) + "   " + n2,
+               kHudWhite, s);
+        y += lh + si;
+        // Peleas del set: un cuadrado por pelea con el color del ganador (P1 rojo, P2 azul).
+        if (ns.endset_hist_n) {
+            const int box = 5 * si, gap = 2 * si, n = static_cast<int>(ns.endset_hist_n);
+            const std::string label = "FIGHTS ";
+            const int lw = static_cast<int>(text_width(label, s));
+            int x = static_cast<int>(w) / 2 - (lw + n * (box + gap)) / 2;
+            draw_text(px, w, w, h, x, y, label, TextStyle{fade(kHudGrey), 0, s});
+            x += lw;
+            for (int i = 0; i < n; ++i, x += box + gap)
+                fill_rect(px, w, w, h, x, y - si, box, box, fade(ns.endset_hist[i] == 0 ? kHudRed : kHudBlue));
+            y += lh + si;
+        }
+        if (ns.streak[0] >= 2 || ns.streak[1] >= 2) {
+            const int sd = ns.streak[0] >= 2 ? 0 : 1;
+            center(y, (sd == 0 ? n1 : n2) + "  " + std::to_string(ns.streak[sd]) + " WIN STREAK", kHudYellow, s);
+            y += lh;
+        }
+        y += si;
+        fill_rect(px, w, w, h, bx + 6 * si, y, bw - 12 * si, si, fade(0xFF6E6450u));
+        y += 3 * si;
+        // Formato del proximo set: el mismo (KEEP) o el que alguien propuso.
+        const std::string next = ns.endset_ft == ns.endset_set_ft ? "KEEP " + ft_text(ns.endset_ft) : ft_text(ns.endset_ft);
+        center(y, "NEXT SET   <  " + next + "  >", kHudWhite, s);
+        y += lh;
+        if (ns.endset_proposer)
+            center(y, ns.endset_proposer == 1 ? "YOU PROPOSED " + ft_text(ns.endset_ft)
+                                               : ft_text(ns.endset_ft) + " PROPOSED BY " + (me_p1 ? n2 : n1),
+                   kHudYellow, s);
+        y += lh + si;
+        // Lo que eligio cada uno.
+        auto choice = [](unsigned c) { return c == 1 ? std::string("NEW SET") : c == 2 ? std::string("LEAVE") : std::string("CHOOSING..."); };
+        auto choice_ink = [](unsigned c) { return c == 1 ? 0xFF50DC46u : c == 2 ? 0xFF5546EBu : 0xFFBEBEBEu; };
+        const unsigned c1 = me_p1 ? ns.endset_mine : ns.endset_theirs, c2 = me_p1 ? ns.endset_theirs : ns.endset_mine;
+        const int colx = bx + bw / 2;
+        for (int side = 0; side < 2; ++side) {
+            const std::string& nm = side == 0 ? n1 : n2;
+            const unsigned c = side == 0 ? c1 : c2;
+            draw_text(px, w, w, h, colx - static_cast<int>(text_width(nm + "  ", s)), y, nm, TextStyle{fade(side == 0 ? kHudRed : kHudBlue), 0, s});
+            draw_text(px, w, w, h, colx + 2 * si, y, choice(c), TextStyle{fade(choice_ink(c)), 0, s});
+            y += lh;
+        }
+        // Teclas y cuenta regresiva.
+        const std::string keys = "A / ENTER: NEW SET    B / ESC: LEAVE    LEFT / RIGHT: FORMAT";
+        draw_text(px, w, w, h, bx + 6 * si, by + bh - lh - 2 * si, keys, TextStyle{fade(kHudGrey), 0, s});
+        const std::string secs = std::to_string(ns.endset_left);
+        draw_text(px, w, w, h, bx + bw - 6 * si - static_cast<int>(text_width(secs, big)), by + 7 * si, secs,
+                  TextStyle{fade(ns.endset_left <= 3 ? kHudRed : kHudWhite), 0, big});
+        return true;
+    }
+
     void draw_net_social(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const KofxiNetStatus& ns, unsigned s) {
         using dream::render::draw_text;
         using dream::render::fill_rect;
@@ -3373,6 +3539,8 @@ struct Live {
         using dream::render::text_width;
         using dream::render::TextStyle;
         const auto now = std::chrono::steady_clock::now();
+        // 0.9.25: SET OVER va debajo del chat (para ponerse de acuerdo) y en lugar del aviso de la pelea.
+        const bool endset_on = !menu.is_open() && !system.is_open() && draw_endset(px, w, h, ns);
         kofxi_net_chat_state(chat_typing, !settings.net_chat);  // 0.9.24: solo sale algo si cambio
         for (auto& l : kofxi_net_chat_take()) {
             chat_history.push_back(l);
@@ -3511,6 +3679,10 @@ struct Live {
                                     c.line.side < 0 ? kHudGrey : kHudWhite);
         }
         if (ns.event_id < fight_event_seen) fight_event_seen = ns.event_id;  // sesion nueva
+        if (endset_on || ns.endset_open) {  // 0.9.25: la pantalla SET OVER ya dice quien gano el set
+            fight_event_seen = ns.event_id;
+            return;
+        }
         if (ns.event_id != fight_event_seen) {
             fight_event_seen = ns.event_id;
             fight_event_until = now + std::chrono::seconds(ns.event_set_won ? 6 : 3);

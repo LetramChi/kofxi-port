@@ -152,6 +152,36 @@ int main(int argc, char** argv) {
                         std::fflush(stdout);
                     }
                 }
+                // 0.9.25: fin de set. KOFXI_HARNESS_ENDSET=<cuadro> abre la votacion en los dos lados;
+                // KOFXI_HARNESS_ENDSET_DO="cuadro:accion,..." (new, leave, next, prev) es lo que hace este lado. Al
+                // decidirse se anota el resultado y el proceso termina (la votacion no toca la simulacion).
+                if (const char* eo = std::getenv("KOFXI_HARNESS_ENDSET"); eo && !kofxi_net_resim()) {
+                    static bool opened = false;
+                    if (!opened && G.frame >= std::atoll(eo)) {
+                        opened = true;
+                        kofxi_net_endset_test_open();
+                    }
+                    if (const char* ed = std::getenv("KOFXI_HARNESS_ENDSET_DO")) {
+                        std::string list = std::string(ed) + ",";
+                        for (std::size_t at = 0, comma; (comma = list.find(',', at)) != std::string::npos; at = comma + 1) {
+                            const std::string item = list.substr(at, comma - at);
+                            const auto colon = item.find(':');
+                            if (colon == std::string::npos || std::atoll(item.c_str()) != G.frame) continue;
+                            const std::string a = item.substr(colon + 1);
+                            kofxi_net_endset_action(a == "new" ? 1 : a == "leave" ? 2 : a == "next" ? 3 : a == "prev" ? 4 : 0);
+                        }
+                    }
+                    KofxiNetStatus es;
+                    if (opened && kofxi_net_status(es) && es.endset_result) {
+                        if (es.endset_result == 1)
+                            std::printf("endset: NEW %s\n", es.endset_next_ft ? ("FT" + std::to_string(es.endset_next_ft)).c_str() : "CASUAL");
+                        else
+                            std::printf("endset: END why %d\n", es.endset_why);
+                        std::fflush(stdout);
+                        kofxi_net_finish();
+                        std::_Exit(0);
+                    }
+                }
                 if (expect_desync) {  // tras detectarla sigue 90 cuadros: el otro lado tambien tiene que verla
                     static long long seen_at = -1;
                     KofxiNetStatus st;
@@ -172,6 +202,17 @@ int main(int argc, char** argv) {
         }
     }
 done:
+    if (std::getenv("KOFXI_HARNESS_ENDSET")) {
+        KofxiNetStatus es;
+        for (int i = 0; i < 200 && kofxi_net_status(es) && !es.endset_result; ++i)  // el anfitrion espera medio segundo
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if (kofxi_net_status(es) && es.endset_result == 2) std::printf("endset: END why %d\n", es.endset_why);
+        else if (kofxi_net_status(es) && es.endset_result == 1) std::printf("endset: NEW FT%u\n", es.endset_next_ft);
+        else std::printf("endset: sin decision\n");
+        std::fflush(stdout);
+        kofxi_net_finish();
+        std::_Exit(0);
+    }
     if (expect_desync) {
         KofxiNetStatus st;
         const bool got = kofxi_net_status(st) && st.desync;

@@ -39,7 +39,7 @@ struct KofxiNetStatus {
     bool started = false;      // conectados y jugando
     bool waiting = false;      // esperando al rival en este momento
     bool remote_gone = false;  // el rival se desconecto
-    int remote_reason = 0;     // 1 se perdio la conexion, 2 el rival salio (LEAVE), 3 cerro el juego
+    int remote_reason = 0;     // 1 se perdio la conexion, 2 el rival salio (LEAVE), 3 cerro el juego, 4 fin de set sin revancha, 5 NEW SET (0.9.25)
     bool unstable = false;     // no llegan datos del rival desde hace un rato
     unsigned unstable_left = 0;  // segundos que quedan antes de darlo por desconectado
     bool recovered = false;    // la conexion volvio hace menos de 2,5 s
@@ -74,8 +74,23 @@ struct KofxiNetStatus {
     unsigned spectators = 0;
     char spectator_joined[32] = {};
     char watch_code[8] = {};  // codigo para mirar por internet ("ABC-DEF"), vacio si no hay
+    // 0.9.25: fin de set (SET OVER). endset_open mientras se elige; endset_result: 0 eligiendo, 1 NEW SET (con
+    // endset_next_ft), 2 terminado (endset_why: 1 salio este jugador, 2 salio el rival, 3 nadie confirmo a tiempo,
+    // 4 se corto la conexion). mine / theirs: 0 nada, 1 NEW SET, 2 LEAVE. proposer: quien cambio el formato (0 nadie,
+    // 1 yo, 2 el rival). hist: ganador de cada pelea del set (0 P1, 1 P2).
+    bool endset_open = false;
+    int endset_result = 0, endset_why = 0, endset_proposer = 0, endset_winner = -1;
+    unsigned endset_left = 0, endset_ft = 0, endset_next_ft = 0, endset_set_ft = 0, endset_mine = 0, endset_theirs = 0;
+    unsigned endset_score[2] = {0, 0}, endset_hist_n = 0;
+    unsigned char endset_hist[64] = {};
 };
 bool kofxi_net_status(KofxiNetStatus& out);
+
+// 0.9.25: fin de set. 1 NEW SET (o quitarlo), 2 LEAVE, 3 / 4 formato siguiente / anterior para el proximo set
+// (FT3, FT5, FT10, CASUAL). Sin efecto si la votacion no esta abierta o ya se decidio.
+void kofxi_net_endset_action(int action);
+// Pruebas (banco de red): abre la votacion como si P1 hubiera ganado un FT5 por 5 - 3.
+void kofxi_net_endset_test_open();
 
 // Cambia el retraso del control propio durante la partida (fase 10.3), 0-6. Se aplica en el cuadro
 // siguiente y se avisa al rival; puede llamarse desde cualquier hilo.

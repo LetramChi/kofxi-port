@@ -259,6 +259,22 @@ struct Net {
     unsigned event_id = 0, event_streak = 0, event_score[2] = {0, 0};
     int event_winner = -1;
     bool event_set_won = false;
+    // 0.9.25: fin de set (SET OVER). Al ganarse un set los dos eligen NEW SET o LEAVE y, si quieren, otro formato
+    // para el siguiente; decide el anfitrion (paquete 'V' con la decision final) y el invitado la sigue, asi los dos
+    // terminan igual. 10 s sin que los dos confirmen el mismo formato: se termina.
+    std::vector<int> set_hist;  // ganador de cada pelea del set en curso (0 = P1, 1 = P2)
+    bool es_open = false;
+    unsigned char es_round = 0;  // sets jugados al abrirse: identifica la votacion
+    unsigned char es_choice = 0, es_ft = 0, es_seq = 0;            // propio: 0 nada, 1 NEW SET, 2 LEAVE
+    unsigned char es_peer_choice = 0, es_peer_ft = 0, es_peer_seq = 0, es_peer_round = 0;
+    bool es_peer_seen = false;
+    int es_proposer = 0;   // quien cambio el formato por ultima vez: 0 nadie, 1 yo, 2 el rival
+    double es_deadline_us = 0, es_sent_us = 0, es_final_until_us = 0;
+    unsigned char es_final = 0, es_final_ft = 0, es_why = 0;  // final: 1 NEW SET, 2 se termina; why: 1 sali, 2 salio, 3 tiempo, 4 conexion
+    int es_result = 0;  // 0 eligiendo, 1 NEW SET (es_final_ft), 2 terminado
+    std::vector<int> es_hist;
+    unsigned es_score[2] = {0, 0}, es_set_ft = 0;
+    int es_winner = -1;
     // 0.9.20: chat. Cada linea propia se reenvia hasta que el rival la confirma; las recibidas se cuentan una vez.
     std::deque<std::string> chat_out;
     unsigned char chat_seq = 0, chat_seen = 0;
@@ -390,6 +406,136 @@ void chat_log(const std::string& name, const std::string& text) {
     }
 }
 
+// ---- 0.9.25: fin de set ----
+constexpr double kEndsetSeconds = 10.0;
+
+unsigned char endset_next_ft(unsigned char ft, int dir) {
+    static const unsigned char order[] = {3, 5, 10, 0};
+    int i = 0;
+    while (i < 4 && order[i] != ft) ++i;
+    if (i == 4) i = 1;
+    return order[(i + (dir > 0 ? 1 : 3)) % 4];
+}
+
+void endset_restart_clock() {
+    // El invitado espera la decision del anfitrion un poco mas: si no llega, se termina igual.
+    N.es_deadline_us = now_us() + (kEndsetSeconds + (N.player == 1 ? 4.0 : 0.0)) * 1e6;
+}
+
+// El rival cambio de formato (otra propuesta): se adopta y cada uno vuelve a confirmar.
+void endset_peer(unsigned char ft, unsigned char seq) {
+    const bool fresh = !N.es_peer_seen || seq != N.es_peer_seq;
+    N.es_peer_seen = true;
+    N.es_peer_seq = seq;
+    N.es_peer_ft = ft;
+    if (!fresh || N.es_final || ft == N.es_ft || seq == 0) return;
+    N.es_ft = ft;
+    if (N.es_choice == 1) N.es_choice = 0;
+    N.es_proposer = 2;
+    endset_restart_clock();
+    netlog("kofxi red: fin de set: el rival propone %s\n", ft ? ("FT" + std::to_string(ft)).c_str() : "CASUAL");
+}
+
+void endset_send() {
+    if (!N.base || N.solo) return;
+    const unsigned char pkt[11] = {static_cast<unsigned char>(kControlMagic[0]), static_cast<unsigned char>(kControlMagic[1]),
+                                   static_cast<unsigned char>(kControlMagic[2]), static_cast<unsigned char>(kControlMagic[3]),
+                                   'V', N.es_round, N.es_choice, N.es_ft, N.es_seq,
+                                   static_cast<unsigned char>(N.player == 0 ? N.es_final : 0), N.es_final_ft};
+    for (int i = 0; i < (pkt[9] ? 3 : 1); ++i) base_send_peer(reinterpret_cast<const char*>(pkt), sizeof pkt);
+    N.es_sent_us = now_us();
+}
+
+// Decision tomada (anfitrion) o recibida (invitado): queda el resultado para el juego.
+void endset_conclude() {
+    if (N.es_result) return;
+    N.es_result = N.es_final == 1 ? 1 : 2;
+    if (N.es_result == 1) {
+        netlog("kofxi red: fin de set: NEW SET %s\n", N.es_final_ft ? ("FT" + std::to_string(N.es_final_ft)).c_str() : "CASUAL");
+        // El juego se detiene aqui (como al irse el rival, motivo 5): el set nuevo empieza en una sesion nueva desde
+        // la seleccion de personajes (el juego vuelve a la sala con la clave de esta sesion, como la reconexion).
+        N.remote_gone = true;
+        N.remote_reason = 5;
+        N.unstable = false;
+    } else {
+        static const char* const why[] = {"", "salio este jugador", "salio el rival", "sin confirmar a tiempo", "se corto la conexion"};
+        netlog("kofxi red: fin de set: se termina la sesion (%s)\n", why[std::min<unsigned>(N.es_why, 4)]);
+        // Como si el rival se hubiera ido, pero con su propio motivo: sin reconexion y con el aviso de SET OVER.
+        N.remote_gone = true;
+        N.remote_reason = 4;
+        N.unstable = false;
+    }
+}
+
+void endset_open(int winner, const unsigned score[2], unsigned ft) {
+    N.es_open = true;
+    N.es_round = static_cast<unsigned char>(N.sets[0] + N.sets[1]);
+    N.es_choice = 0;
+    N.es_ft = static_cast<unsigned char>(ft);
+    N.es_seq = 0;
+    N.es_proposer = 0;
+    N.es_final = N.es_final_ft = N.es_why = 0;
+    N.es_result = 0;
+    N.es_winner = winner;
+    N.es_score[0] = score[0];
+    N.es_score[1] = score[1];
+    N.es_set_ft = ft;
+    N.es_hist = N.set_hist;
+    N.set_hist.clear();
+    endset_restart_clock();
+    // Lo que el rival ya mando para esta ronda (se abrio antes de su lado).
+    if (N.es_peer_round == N.es_round) {
+        N.es_peer_seen = false;
+        endset_peer(N.es_peer_ft, N.es_peer_seq);
+    } else {
+        N.es_peer_choice = 0;
+        N.es_peer_seen = false;
+    }
+    netlog("kofxi red: fin de set: FT%u %u - %u, NEW SET o LEAVE (%.0f s)\n", ft, score[0], score[1], kEndsetSeconds);
+}
+
+void endset_pump() {
+    if (!N.es_open || N.es_result) {
+        // El anfitrion sigue mandando la decision un momento, por si se pierde.
+        if (N.es_open && N.player == 0 && N.es_final && now_us() < N.es_final_until_us && now_us() - N.es_sent_us > 100000.0)
+            endset_send();
+        return;
+    }
+    const double now = now_us();
+    if (N.remote_gone && !N.es_final) {  // se corto mientras se elegia: no hay revancha posible
+        N.es_final = 2;
+        N.es_why = 4;
+        endset_conclude();
+        return;
+    }
+    if (N.player == 0 && !N.es_final) {  // decide el anfitrion
+        const bool peer_here = N.es_peer_round == N.es_round;
+        const unsigned char peer_choice = peer_here ? N.es_peer_choice : 0;
+        if (N.es_choice == 2 || peer_choice == 2) {
+            N.es_final = 2;
+            N.es_why = N.es_choice == 2 ? 1 : 2;
+        } else if (N.es_choice == 1 && peer_choice == 1 && peer_here && N.es_peer_ft == N.es_ft) {
+            N.es_final = 1;
+            N.es_final_ft = N.es_ft;
+        } else if (now > N.es_deadline_us) {
+            N.es_final = 2;
+            N.es_why = 3;
+        }
+        if (N.es_final) {
+            N.es_final_until_us = now + 1500000.0;
+            endset_send();
+            endset_conclude();
+            return;
+        }
+    } else if (N.player == 1 && !N.es_final && now > N.es_deadline_us) {  // el anfitrion no contesto
+        N.es_final = 2;
+        N.es_why = N.es_choice == 2 ? 1 : 3;
+        endset_conclude();
+        return;
+    }
+    if (now - N.es_sent_us > 200000.0) endset_send();
+}
+
 void handle_control(const unsigned char* d, unsigned len) {
     if (len < 6) return;
     if (d[4] == 'T') {  // 0.9.20: linea de chat: KXC1 'T' seq len texto
@@ -404,6 +550,25 @@ void handle_control(const unsigned char* d, unsigned len) {
             chat_log(!N.peer_name.empty() ? N.peer_name : (N.player == 0 ? "P2" : "P1"), text);
         }
         N.peer_chat_state &= ~1u;  // el que manda ya no esta escribiendo
+        return;
+    }
+    if (d[4] == 'V') {  // 0.9.25: fin de set: KXC1 'V' ronda eleccion formato seq final formato_final
+        if (len < 11) return;
+        N.es_peer_round = d[5];
+        N.es_peer_choice = d[6];
+        if (!N.es_open || d[5] != N.es_round) {  // todavia no se abrio de este lado: se guarda para cuando se abra
+            N.es_peer_ft = d[7];
+            N.es_peer_seq = d[8];
+            N.es_peer_seen = false;
+            return;
+        }
+        endset_peer(d[7], d[8]);
+        if (N.player == 1 && d[9] && !N.es_final) {  // el invitado sigue la decision del anfitrion
+            N.es_final = d[9];
+            N.es_final_ft = d[10];
+            if (N.es_final == 2 && !N.es_why) N.es_why = N.es_choice == 2 ? 1 : N.es_peer_choice == 2 ? 2 : 3;
+            endset_conclude();
+        }
         return;
     }
     if (d[4] == 'S') {  // 0.9.24: estado del chat del rival
@@ -532,6 +697,7 @@ void chat_pump() {
 // Cuadros sin datos del rival: aviso a los 0,75 s, cuenta regresiva hasta la desconexion automatica
 // de GekkoNet, y aviso de recuperacion si vuelven a llegar.
 void update_link() {
+    endset_pump();  // 0.9.25: tambien con el rival ido (cierra la votacion)
     if (!N.started || N.remote_gone || N.last_rx_us <= 0) return;
     chat_pump();
     {   // 0.9.24: estado del chat, al cambiar y cada segundo; el del rival vence a los 3 s sin noticias.
@@ -871,6 +1037,7 @@ void stall() {
 // hasta que el jugador vuelve a jugar solo, sale o cierra la ventana.
 void frozen_wait() {
     const double t0 = now_us();
+    endset_pump();  // 0.9.25: el anfitrion repite la decision del fin de set aunque el juego este detenido
     if (N.host_wait && t0 - N.last_present_us > 15000) {
         N.last_present_us = t0;
         N.host_wait();
@@ -1061,6 +1228,28 @@ bool kofxi_net_status(KofxiNetStatus& out) {
     out.event_streak = N.event_streak;
     out.event_winner = N.event_winner;
     out.event_set_won = N.event_set_won;
+    if (N.es_open) {  // 0.9.25: fin de set
+        out.endset_open = N.es_result == 0;
+        // El anfitrion da el NEW SET por hecho medio segundo despues de decidirlo: mientras, repite la decision.
+        out.endset_result = N.es_result == 1 && N.player == 0 && !(N.remote_gone && N.remote_reason != 5) && now_us() < N.es_final_until_us - 1000000.0
+                                 ? 0
+                                 : N.es_result;
+        if (out.endset_result == 0 && N.es_result == 1) out.endset_open = true;
+        out.endset_why = N.es_why;
+        out.endset_proposer = N.es_proposer;
+        out.endset_winner = N.es_winner;
+        const double left = (N.es_deadline_us - now_us()) / 1e6 - (N.player == 1 ? 4.0 : 0.0);
+        out.endset_left = left > 0 ? static_cast<unsigned>(left + 0.999) : 0u;
+        out.endset_ft = N.es_ft;
+        out.endset_next_ft = N.es_final_ft;
+        out.endset_set_ft = N.es_set_ft;
+        out.endset_mine = N.es_choice;
+        out.endset_theirs = N.es_peer_round == N.es_round ? N.es_peer_choice : 0;
+        out.endset_score[0] = N.es_score[0];
+        out.endset_score[1] = N.es_score[1];
+        out.endset_hist_n = static_cast<unsigned>(std::min<std::size_t>(N.es_hist.size(), 64));
+        for (unsigned i = 0; i < out.endset_hist_n; ++i) out.endset_hist[i] = static_cast<unsigned char>(N.es_hist[i]);
+    }
     out.peer_typing = (N.peer_chat_state & 1u) != 0;
     out.peer_chat_off = (N.peer_chat_state & 2u) != 0;
     out.spectators = kofxi_spect_host_count();
@@ -1401,6 +1590,7 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
                                    w + 1, who.empty() ? "" : " ", who.c_str(), N.wins[0], N.wins[1]);
                             // 0.9.20: set y racha. Sale igual en los dos lados: viene de cuadros confirmados.
                             ++N.set_wins[w];
+                            if (N.ft && N.set_hist.size() < 64) N.set_hist.push_back(w);  // 0.9.25: peleas del set
                             ++N.streak[w];
                             N.streak[1 - w] = 0;
                             N.event_winner = w;
@@ -1413,6 +1603,7 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
                                 netlog("kofxi red: P%d gana el set FT%u por %u - %u (sets P1 %u - %u P2)\n", w + 1, N.ft,
                                        N.set_wins[0], N.set_wins[1], N.sets[0], N.sets[1]);
                                 N.set_wins[0] = N.set_wins[1] = 0;
+                                endset_open(w, N.event_score, N.ft);  // 0.9.25: SET OVER: NEW SET o LEAVE
                             }
                             ++N.event_id;
                         }
@@ -1733,6 +1924,32 @@ std::vector<KofxiChatLine> kofxi_net_chat_take() {
     std::vector<KofxiChatLine> out;
     out.swap(N.chat_new);
     return out;
+}
+
+void kofxi_net_endset_action(int action) {
+    if (!N.es_open || N.es_result || N.es_final) return;
+    if (action == 1) {
+        N.es_choice = N.es_choice == 1 ? 0 : 1;
+    } else if (action == 2) {
+        N.es_choice = 2;
+    } else if (action == 3 || action == 4) {
+        if (N.es_choice == 2) return;
+        N.es_ft = endset_next_ft(N.es_ft, action == 3 ? 1 : -1);
+        if (++N.es_seq == 0) N.es_seq = 1;  // 0 = sin propuesta
+        N.es_choice = 0;
+        N.es_proposer = 1;
+        endset_restart_clock();
+    } else {
+        return;
+    }
+    endset_send();  // sale ya; el bombeo la repite
+}
+
+void kofxi_net_endset_test_open() {
+    const unsigned score[2] = {5, 3};
+    N.set_hist = {0, 1, 0, 0, 1, 1, 0, 0};
+    ++N.sets[0];
+    endset_open(0, score, N.ft ? N.ft : 5);
 }
 
 void kofxi_net_goodbye(int reason) {

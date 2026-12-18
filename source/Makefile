@@ -691,6 +691,22 @@ net-harness-test:
 	  grep -q "sigue FT5 3-1, racha 3-0, sets 1-0" d0.out && echo "reconexion: marcador, set y racha siguen en la sesion nueva"
 .PHONY: net-harness-test
 
+# 0.9.25: fin de set (SET OVER) entre dos procesos: los dos eligen NEW SET; uno propone FT3 (el otro ya habia
+# confirmado: tiene que volver a hacerlo) y aceptan los dos; uno sale (LEAVE); y nadie confirma (10 s). Los dos lados
+# tienen que terminar con la misma decision.
+endset-test: net-harness-test
+	cd build/net-harness && K=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef && \
+	  export KOFXI_NET_SIM=lat=30,jitter=10,loss=2 KOFXI_NET_NO_CHECKSUM=1 KOFXI_HARNESS_ENDSET=200 && \
+	  run() { rm -rf logs; (KOFXI_HARNESS_ENDSET_DO="$$2" KOFXI_NET="port=7305,peer=127.0.0.1:7306,player=0,delay=2,window=8,ft=5,key=$$K" timeout 60 ./harness 0 1800 e0.txt > e0.out 2>&1 &); \
+	    KOFXI_HARNESS_ENDSET_DO="$$3" KOFXI_NET="port=7306,peer=127.0.0.1:7305,player=1,delay=2,window=8,key=$$K" timeout 60 ./harness 1 1800 e1.txt > e1.out 2>&1; sleep 2; \
+	    a=$$(grep -h '^endset:' e0.out); b=$$(grep -h '^endset:' e1.out); echo "$$1: P1 [$$a] P2 [$$b]"; test "$$a" = "$$4" && test "$$b" = "$$5"; } && \
+	  run "los dos NEW SET" "260:new" "300:new" "endset: NEW FT5" "endset: NEW FT5" && \
+	  run "P2 propone FT3" "230:new,330:new" "260:prev,360:new" "endset: NEW FT3" "endset: NEW FT3" && \
+	  run "P2 sale" "260:new" "300:leave" "endset: END why 2" "endset: END why 1" && \
+	  run "nadie confirma" "" "" "endset: END why 3" "endset: END why 3" && \
+	  echo "fin de set: los dos lados deciden lo mismo en los 4 casos"
+.PHONY: endset-test
+
 # Sala (0.9.17): dos procesos se saludan por UDP local y acuerdan la misma clave de partida (nueva cada vez).
 lobby-test: net-harness-test
 	c++ -std=c++20 -O1 -Irecomp/devices -Ithird_party/monocypher -Iengine/runtime/include -Ibuild/net-harness/compat \
