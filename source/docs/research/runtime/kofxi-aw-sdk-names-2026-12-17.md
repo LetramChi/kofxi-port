@@ -62,6 +62,12 @@ Tercera corrida (SDK con datos de los modulos sx_ a sus direcciones y `src/lib/s
 `sxCreditGetPtr` y `sxCreditGetSetting`): `sxCredit` en 0x8C38C538 (el bloque de creditos que ya leia versus.cpp) y
 `sxSetting` en 0x8C38C5B0 (`type` 1 = free play).
 
+Cuarta corrida (SDK con `games/kofxi/aw_symbols.tsv`, el sistema de archivos del cartucho `gdFsDmy` y `sxFs`, los
+modulos G2 de Shinobi R11 y 189 secciones mas de las bibliotecas R10 y R11): 885 modulos y zonas, 2849 nombres. Las
+rutinas de shinobi_aw salen ahora de aw_symbols.tsv; el orden del fuente de syStartKn no coincidia con las
+direcciones exactas, asi que ya no se usa ahi (la tercera corrida tenia esos 7 nombres por orden). De las secciones
+R10/R11 sin nombres en symbols.tsv se toma su primera rutina.
+
 ## Fase 3: cuando el juego lee los controles (sx_Input)
 
 Hallazgos (estaticos, con el codigo de sx_Input del SDK, el desensamblado del programa y el codigo traducido):

@@ -94,9 +94,11 @@ def main():
     game = os.path.join(a.sdk, "games", "kofxi")
 
     modules = []   # (addr, size, lib, module, code)
+    mod_rows = []
     for r in read_tsv(os.path.join(game, "modules.tsv")):
         if r["verdict"] not in ("exact", "near"):
             continue
+        mod_rows.append(r)
         modules.append((int(r["address"], 16), int(r["size"]), r["library"], r["module"],
                         1 if r["section"] in CODE_SECTIONS else 0))
 
@@ -108,6 +110,13 @@ def main():
         addr = int(r["address"], 16)
         name = r["symbol"][1:] if r["symbol"].startswith("_") else r["symbol"]
         symbols.setdefault(addr, (name, r["library"], r["module"]))
+    # Modulos sin nombres en symbols.tsv (las secciones de R10 y R11): al menos su primera rutina, si es codigo.
+    with_names = {(v[1], v[2]) for v in symbols.values()}
+    for r in mod_rows:
+        if (r["library"], r["module"]) in with_names or r["section"] not in CODE_SECTIONS or not r.get("first_symbol"):
+            continue
+        fs = r["first_symbol"][1:] if r["first_symbol"].startswith("_") else r["first_symbol"]
+        symbols.setdefault(int(r["address"], 16), (fs, r["library"], r["module"]))
 
     entries = gen_entries(a.gen) if a.gen else None
     report = []
@@ -162,6 +171,14 @@ def main():
 
     # src/lib/shinobi_aw: modulos de Shinobi que la placa agrega ("Matches KOF XI (0x8C......, N bytes)"). Sus
     # funciones van por orden del fuente sobre las entradas traducidas, si son la misma cantidad.
+    aw_exact = {}  # games/kofxi/aw_symbols.tsv: rutinas publicas de shinobi_aw
+    aw_path = os.path.join(game, "aw_symbols.tsv")
+    if os.path.exists(aw_path):
+        with open(aw_path, encoding="utf-8") as f:
+            for line in f:
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) >= 3 and re.fullmatch(r"[0-9A-Fa-f]{8}", parts[0]):
+                    aw_exact.setdefault(parts[2], {})[int(parts[0], 16)] = parts[1]
     aw_dir = os.path.join(a.sdk, "src", "lib", "shinobi_aw")
     if os.path.isdir(aw_dir):
         for fname in sorted(os.listdir(aw_dir)):
@@ -169,22 +186,28 @@ def main():
                 continue
             src = open(os.path.join(aw_dir, fname), encoding="utf-8", errors="replace").read()
             head = " ".join(src[: src.find("*/") + 2].replace("*", " ").split())
-            m = re.search(r"Matches KOF XI \(0x([0-9A-Fa-f]{8}), (\d+) bytes\)", head)
+            m = re.search(r"Matches KOF XI \(0x([0-9A-Fa-f]{8})(?:, ([\d,]+) bytes)?\)", head)
             if not m:
                 continue
-            name, start, size = fname[:-2], int(m.group(1), 16), int(m.group(2))
+            name, start = fname[:-2], int(m.group(1), 16)
+            size = int(m.group(2).replace(",", "")) if m.group(2) else sizes.get(name, 0)
+            if not size:
+                continue
             lib_aw = "Shinobi for AtomisWave"
             modules.append((start, size, lib_aw, name, 1))
             body = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
             funcs = [f for f in re.findall(r"^(?:static\s+)?[A-Za-z_][\w\s\*]*?\b(\w+)\s*\([^;{)]*\)\s*\{?\s*$", body, re.M)
                      if f not in ("if", "while", "for", "switch", "return")]
+            known = aw_exact.get(name, {})
+            for addr, fn in known.items():
+                symbols[addr] = (fn, lib_aw, name)
             inside = [e for e in entries if start <= e < start + size] if entries is not None else []
-            if funcs and len(inside) == len(funcs):
+            if funcs and len(inside) == len(funcs) and all(known.get(e, fn) == fn for e, fn in zip(inside, funcs)):
                 for e, fn in zip(inside, funcs):
                     symbols.setdefault(e, (fn, lib_aw, name))
-                report.append(f"{name}: {len(funcs)} names in source order")
+                report.append(f"{name}: {len(funcs)} names ({len(known)} exact, the rest in source order)")
             else:
-                report.append(f"{name}: module only")
+                report.append(f"{name}: {len(known)} exact names")
 
     for lo, hi, label, lib, code in REGIONS:
         modules.append((lo, hi - lo, lib, label, code))
