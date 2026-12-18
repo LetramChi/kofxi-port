@@ -249,3 +249,8 @@ y `moveDataPtr` del player struct durante la ejecución de movimientos específi
 | 🟡 Media | Mapear `state_type=128` a categoría PS2 | memory logger |
 | 🟢 Baja | Analizar Sección 18 (12KB, estructura desconocida) | Análisis estático |
 | 🟢 Baja | Localizar buffer de input en RAM del PS2 | Breakpoint de escritura |
+
+## Servicios nativos con el SDK de Atomiswave (2026-12-18)
+
+Propuesto: [plan](plan-servicios-nativos-sdk.md). Reemplazar cartucho, monedas, respaldo y (si conviene) controles
+por servicios nativos con el codigo del SDK. Paquetes S0 a S5. Pendiente de pasar a frente lateral.

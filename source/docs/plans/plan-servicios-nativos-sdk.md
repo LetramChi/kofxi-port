@@ -1,0 +1,114 @@
+# Plan: servicios nativos con el SDK de Atomiswave (paso 2 hacia retirar DreamRecomp)
+
+Fecha: 2026-12-18. Estado: propuesto. Frente lateral del [plan maestro](plan-maestro-decomp-port.md); no abre una
+hoja de ruta propia ni cierra paquetes P o C.
+
+## Objetivo
+
+Reemplazar, una por una, las partes del juego que hoy pasan por la emulacion del hardware (cartucho, memoria de
+respaldo, monedas, controles) por servicios nativos del PC, usando el codigo y las direcciones del SDK de
+Atomiswave (aw-sdk). Cada reemplazo deja de depender de un trozo de DreamRecomp sin cambiar lo que el jugador ve.
+
+Fuera de alcance aqui: video (Ninja/Kamui sobre el PVR) y sonido (driver sobre el AICA). Son el paso 4 y necesitan
+su propio plan.
+
+## Punto de partida
+
+- **Hardware emulado a nivel de registros:** `aw_cart` (cartucho y su DMA por G1), `aw_flash` (la flash de la BIOS,
+  donde KOF XI guarda su respaldo), `aw_board` (monedas, salidas), `aw_pad` y `maple` (controles).
+- **SDK:** la biblioteca de la placa (`sx_`, 28 archivos) y los modulos de Shinobi de la placa (`shinobi_aw`)
+  compilan identicos a KOF XI, con direcciones exactas en `games/kofxi/sx_symbols.tsv` y `aw_symbols.tsv`. Ya estan
+  ubicados `sxCredit` (0x8C38C538), `sxSetting` (0x8C38C5B0) y `sxInputPlayer` (0x8C38C240).
+- **Mecanismo de reemplazo:** el runtime ya sustituye funciones traducidas por C (`set_function_overrides`,
+  `KOFXI_C_FUNCS` en `recomp/devices/uni_manual.cpp`), con la traducida siempre disponible como respaldo y
+  validacion en las dos capas.
+
+## Reglas para todos los paquetes
+
+1. **Interruptor y respaldo.** Cada servicio nativo se elige por nombre (`KOFXI_C_FUNCS=...` o una opcion) y la
+   version traducida queda en el mismo binario. Se activa de fabrica solo cuando pasa la aceptacion.
+2. **Prueba diferencial.** Antes de integrar, la funcion nativa y la traducida corren sobre el mismo estado
+   (instantanea de RAM y registros) y se compara RAM, registros de salida y efectos en el hardware emulado.
+3. **Repeticiones.** El corpus de repeticiones (0.9.14 en adelante) tiene que dar los mismos cuadros. Si un
+   reemplazo toca la pelea o el tiempo de carga, cambia `KOFXI_SIM_ID`: se anuncia, va en una version propia y el
+   juego en red solo conecta con esa version.
+4. **Red.** `net-harness-test` y `lobby-test` en verde; prueba real Windows, Mac y Steam Deck antes de publicar.
+5. **Documentacion.** Un informe fechado por paquete en `docs/research/runtime/` y el estado aqui.
+
+## Paquetes, en orden
+
+### S0. Base: llamar y comparar rutinas del juego por nombre (sin cambio para el jugador)
+
+- **Que:** usar la tabla de nombres del SDK (`kofxi_names`) para ubicar rutinas por nombre; una herramienta de
+  prueba diferencial (`recomp/tests/sdk_diff_*`) que carga una instantanea, corre la rutina traducida y la nativa y
+  compara; un ayudante para leer y escribir las estructuras del SDK (`sxCredit`, `sxSetting`, `sxInputPlayer`).
+- **Aceptacion:** la prueba diferencial reproduce una rutina simple del SDK (`sxCreditGetPtr`, `sxSramCrc`) igual
+  que la traducida. No cambia `KOFXI_SIM_ID`.
+- **Tamano:** chico.
+
+### S1. Ajustes de la placa desde el menu del port
+
+- **SDK:** `sx_SystemSetting` (`sxConfigGet`, `sxConfigGetPtr`), `sx_SystemBackup` (`sxBackupSaveSetting`,
+  `sxBackupLoadSetting`, `sxBackupSaveConfig`...), `sx_Credit`, `sx_CoinSetting`.
+- **Hoy:** esos ajustes (Free Play, dificultad, rondas, tiempo, monedas por credito) solo se cambian en el menu de
+  TEST de la placa; Free Play de la 0.9.24 escribe la RAM y no lo guarda en el respaldo.
+- **Nativo:** una pagina **GAME > BOARD SETTINGS** que lee y escribe esos ajustes con el formato del SDK y los
+  guarda en el respaldo como lo haria el menu de TEST (mismo CRC de `sxSramCrc`). Free Play pasa a esta pagina y
+  queda guardado.
+- **Aceptacion:** cambiar un ajuste desde el port y desde el menu de TEST deja el mismo respaldo byte a byte; el
+  juego lo muestra igual al reiniciar. Sin red: no toca `KOFXI_SIM_ID` (es un ajuste, no codigo). En red los
+  ajustes de la sesion siguen siendo los fijos de `saves/netplay.state`.
+- **Tamano:** medio. Es el de mas valor visible para el jugador.
+
+### S2. Sistema de archivos del cartucho nativo
+
+- **SDK:** `gdFsDmy` (las llamadas `gdFs*`, 0x8C01FE6C-0x8C020BD8) y `sxFs` (0x8C03E410-0x8C03F05C), que leen los
+  archivos del cartucho por el DMA de G1 (`aw_cart`).
+- **Nativo:** `gdFsOpen`, `gdFsRead`, `gdFsGetStat`, `gdFsSeek`, `gdFsClose` atendidos desde la ROM ya
+  descifrada en memoria del PC, sin pasar por los registros del cartucho. De paso, el log puede decir que archivo
+  carga el juego y cuanto tarda.
+- **Riesgo:** si la carga termina en otro cuadro que con la DMA emulada, cambia la simulacion. Primero se mide en
+  cuantos cuadros termina hoy cada lectura y el nativo respeta esa cuenta (o se acepta un `KOFXI_SIM_ID` nuevo).
+- **Aceptacion:** prueba diferencial por archivo (mismos bytes en la misma direccion) y corpus de repeticiones.
+- **Tamano:** medio.
+
+### S3. Monedas y creditos nativos
+
+- **SDK:** `sx_Coin`, `sx_Credit` (`sxCreditCoinIn`, `sxCreditService`, `sxCreditUse`).
+- **Hoy:** la moneda es un pulso en el registro 0x280 de `aw_board`, con el temporizador de 100 ms de Flycast y la
+  regla de "no mas de una moneda por pulsacion".
+- **Nativo:** la moneda del port entra con la misma rutina de la placa (`sxCreditCoinIn`) en el punto del cuadro
+  donde hoy la lee `sx_Coin`, sin el temporizador de pulso.
+- **Aceptacion:** mismo `sxCredit` cuadro a cuadro en una sesion con monedas; la regla de red (2 creditos al
+  empezar, Coin + Start para volver) sigue igual. Cambia `KOFXI_SIM_ID` si cambia el cuadro de la moneda.
+- **Tamano:** chico.
+
+### S4. Controles nativos (solo si conviene)
+
+- **SDK:** `sx_Input` (`sxInputExec`, registros en `sxInputPlayer`), Shinobi `pdExecPeripheralServer`.
+- **Antes de empezar:** los resultados de `KOFXI_INPUT_AUDIT` en una partida real. Si el juego ya ve el golpe en el
+  cuadro siguiente, el beneficio es solo quitar la emulacion Maple, no bajar el lag.
+- **Nativo:** llenar `sxInputPlayer` directamente desde el port en el momento de `sxInputExec`.
+- **Aceptacion:** misma secuencia de `sxInputPlayer` que con Maple en el corpus; mismo cuadro de reaccion.
+- **Tamano:** medio; prioridad baja.
+
+### S5. Respaldo nativo (despues de S1)
+
+- **SDK:** `sx_Sram`, `sx_BackupSrv`, `sx_SystemBackup`, `sx_BackupBook`.
+- **Nativo:** las lecturas y escrituras de respaldo van a archivos del PC legibles (ajustes, contabilidad) en vez de
+  la flash emulada. La flash queda solo para la BIOS.
+- **Aceptacion:** un respaldo existente (`saves/`) se convierte sin perder nada y el juego arranca con los mismos
+  datos; el menu de TEST sigue funcionando.
+- **Tamano:** medio.
+
+## Orden y criterio para avanzar
+
+S0 → S1 → S2 → S3 → S5 → S4. Cada paquete se cierra con su informe y solo entonces empieza el siguiente. Los que
+cambian `KOFXI_SIM_ID` (posiblemente S2, S3 y S4) se agrupan en una misma version para no cortar el juego en red
+varias veces.
+
+## Lo que queda de DreamRecomp despues de este plan
+
+- **Traductor:** sigue para el codigo de SNK y las bibliotecas de video y sonido.
+- **Runtime:** ya sin cartucho, monedas ni (tal vez) Maple; sigue emulando PVR, AICA, memoria e interrupciones.
+  Eso es el paso 4 (Ninja/Kamui y sonido nativos) y la decompilacion del codigo del juego (H2).
