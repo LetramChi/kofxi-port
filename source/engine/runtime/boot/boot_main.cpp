@@ -167,6 +167,7 @@ void kofxi_attach_input(dream::System& sys, dream::maple::Bus& maple,
 #include "kofxi_names.h"
 #include "kofxi_input_audit.h"
 #include "kofxi_sdk.h"
+#include "kofxi_sdk_loads.h"
 #ifdef DREAM_WITH_RENDERER
 #include <thread>
 #include <SDL3/SDL.h>
@@ -6541,6 +6542,9 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
                     }
                 }
             }
+            // 0.9.25 (S2, medicion): KOFXI_LOAD_LOG=1 anota las lecturas del cartucho (logs/load_log.txt). Solo lee.
+            if (kofxi_load_log_enabled())
+                kofxi_load_log_frame(sys.memory.ram(), sys.spg.frames(), kofxi_fd_read_actor(sys.memory.ram(), 0).valid);
             // 0.9.24 (fase 3): KOFXI_INPUT_AUDIT=1 mide en cuantos cuadros el juego ve cada golpe. Sin red ni
             // run-ahead (sus cuadros adelantados confundirian la cuenta). Solo lee la RAM.
             if (!net_running && !kofxi_runahead_active() && kofxi_input_audit_enabled())

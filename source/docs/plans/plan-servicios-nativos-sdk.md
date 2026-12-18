@@ -1,6 +1,6 @@
 # Plan: servicios nativos con el SDK de Atomiswave (paso 2 hacia retirar DreamRecomp)
 
-Fecha: 2026-12-18. Estado: S0 y S1 hechos en la rama dev-0.9.25 (ver al final); S2 a S5 pendientes. Frente lateral del [plan maestro](plan-maestro-decomp-port.md); no abre una
+Fecha: 2026-12-18. Estado: S0 y S1 hechos en la rama dev-0.9.25; S2 en medicion (ver al final); S3 a S5 pendientes. Frente lateral del [plan maestro](plan-maestro-decomp-port.md); no abre una
 hoja de ruta propia ni cierra paquetes P o C.
 
 ## Objetivo
@@ -137,3 +137,17 @@ varias veces.
 - No cambia `KOFXI_SIM_ID` (33e1d20a). Prueba de menu en `test_system_menu.cpp`.
 - Falta en el juego real: que FREE PLAY quede tras reiniciar, que el menu de TEST muestre lo mismo y que ATTRACT
   SOUND y AUDIO se apliquen (AUDIO al arrancar de nuevo).
+
+### S2 (2026-12-18): en medicion
+
+- Lo que ya se sabe (estatico): sxFs encola las lecturas (hasta 8) y las corre desde un manejador del vblank por DMA
+  de G1; el port emula ese DMA con el ritmo de Flycast (`g1_dma`: 27 ciclos del SH-4 por byte, unos 7 MB/s, y la
+  interrupcion al final). Leer en nativo **al instante** cambiaria el cuadro en que termina cada carga: cargas mas
+  rapidas, pero otro `KOFXI_SIM_ID` y repeticiones viejas que no cuadran si alguna carga cae en plena pelea. Leer en
+  nativo **con el mismo ritmo** no cambia nada para el jugador y solo ahorra la emulacion del DMA, que es poca.
+- Sonda: `KOFXI_LOAD_LOG=1` deja `logs/load_log.txt` con cada lectura (cuadro, cuadros que tarda, fad, tamano, si
+  habia pelea). Lee la tabla de archivos de sxFs (`sxFsFile`, puntero en 0x8C148148; `sxFsMaxOpen` en 0x8C148138,
+  de los literales de `sxFsGetStat`). Solo lee la RAM; no cambia `KOFXI_SIM_ID`.
+- Decision pendiente de una sesion real (demo, seleccion, 3 peleas, Training): si ninguna lectura cae en pelea y las
+  cargas largas estan entre peleas, conviene la lectura al instante en una version propia (carga mas rapida); si hay
+  lecturas en pelea, se mantiene el ritmo y S2 se limita a nombrar los archivos en el log.

@@ -10,6 +10,7 @@ Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. 
 - **Chat on the Steam Deck.** With the quick chat wheel open (hold SELECT), press **A** to write a message: on the Steam Deck the Steam on-screen keyboard opens. **Enter** sends it; Enter on an empty line closes it, and it closes by itself after 30 seconds without typing. The Steam keyboard no longer pops up when the game starts.
 - The chat line now takes letters, digits and signs as text, with your keyboard layout (and from the Steam keyboard).
 - **Game → Arcade Board.** The arcade board's own settings, as in its TEST menu, now in the port's menu and saved in the board's backup: **Free Play** (moved here; it now stays saved), **Attract Sound** and **Audio** (stereo or mono). A change made in the board's TEST menu shows here too. Offline only.
+- **For testers: cartridge read log.** Started with `KOFXI_LOAD_LOG=1`, the game writes `logs/load_log.txt` on exit with every cartridge read: when it started, how many frames it took and whether a fight was on.
 - **Crash report:** more names from the Atomiswave SDK (Shinobi interrupt chain, timer, RTC, cartridge file system).
 
 ## 0.9.24 — 2026-12-17

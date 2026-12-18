@@ -42,7 +42,7 @@ add_library(kofxi_devices STATIC
   devices/aw_rom.cpp devices/aw_cart.cpp devices/g1_dma.cpp devices/aw_flash.cpp devices/aw_board.cpp devices/aw_pad.cpp
   devices/register_devices.cpp devices/uni_probe.cpp devices/uni_manual.cpp devices/versus.cpp
   devices/live_input.cpp devices/host_sampler.cpp devices/kofxi_cheats.cpp devices/kofxi_restart.cpp devices/kofxi_idle.cpp devices/kofxi_state.cpp devices/kofxi_watch.cpp devices/kofxi_net.cpp devices/kofxi_net_lobby.cpp devices/kofxi_http.cpp devices/kofxi_udp.cpp devices/kofxi_combo.cpp devices/kofxi_framedata.cpp devices/kofxi_dummy.cpp devices/kofxi_dummy_rec.cpp devices/kofxi_prepare.cpp devices/kofxi_update.cpp devices/kofxi_frameprof.cpp devices/kofxi_spectate.cpp
-  devices/kofxi_replay.cpp devices/kofxi_deflate.c devices/kofxi_crypt.cpp devices/kofxi_crash.cpp devices/kofxi_names.cpp devices/kofxi_input_audit.cpp devices/kofxi_sdk.cpp devices/kofxi_portmap.cpp ../third_party/monocypher/monocypher.c
+  devices/kofxi_replay.cpp devices/kofxi_deflate.c devices/kofxi_crypt.cpp devices/kofxi_crash.cpp devices/kofxi_names.cpp devices/kofxi_input_audit.cpp devices/kofxi_sdk.cpp devices/kofxi_sdk_loads.cpp devices/kofxi_portmap.cpp ../third_party/monocypher/monocypher.c
   ../decomp/kofxi/src/uni.c ../decomp/kofxi/src/uni_resource_regs.c
   ../decomp/kofxi/src/uni_a029_0c6338_regs.c ../decomp/kofxi/src/uni_a029_0c6200_regs.c
   ../decomp/kofxi/src/uni_a029_0c62d6_regs.c ../decomp/kofxi/src/uni_a029_0939b0_regs.c
