@@ -230,7 +230,7 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
                 kPhrase0Row + 6, kPhrase7Row, kGapRow, kPhrasesResetRow};
     if (page == kNetInfoPage)
         // Solo de la partida en red: detalle de la linea de red, espectadores y el cartel al mirar en vivo.
-        return {kOvlFullRow, kOvlWatchersRow, kOvlChatRow, kOvlReplayInfoRow};
+        return {kOvlFullRow, kOvlWatchersRow, kOvlChatRow, kOvlReplayInfoRow, kGapRow, kOvlStreamRow};
     if (page == kTrainingPage)
         // 9.13: como TRAINING del port PS2: herramientas para mirar el juego en cualquier modo sin red (arcade, versus,
         // repeticiones). El medidor y las cajas tambien al ver una repeticion.
@@ -419,6 +419,7 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
         case kOvlStatsRow: val("FPS + STATS", onoff(settings_.show_fps)); break;
         case kOvlFullRow: val("STATS DETAIL", settings_.net_full_stats ? "FULL" : "SIMPLE"); break;
         case kOvlWatchersRow: val("SPECTATOR COUNT", onoff(settings_.show_watchers)); break;
+        case kOvlStreamRow: val("STREAM FILES", onoff(settings_.stream_files)); break;
         case kOvlChatRow: val("CHAT", onoff(settings_.net_chat)); break;
         case kOvlReplayInfoRow: val(page_ == kReplaysPage ? "REPLAY INFO" : "LIVE INFO", onoff(settings_.replay_info)); break;
         // --- TRAINING ---
@@ -698,6 +699,7 @@ std::string SystemMenu::help_of(int id) const {
         case kOvlStatsRow: return "FRAMES PER SECOND AND, IN NETPLAY, THE CONNECTION.";
         case kOvlFullRow: return "SIMPLE: PING. FULL: ALSO ITS VARIATION AND THE ROLLBACK.";
         case kOvlWatchersRow: return "HOW MANY ARE WATCHING YOUR MATCH.";
+        case kOvlStreamRow: return "WRITES THE NAMES AND THE SCORE TO TEXT FILES IN THE STREAM FOLDER, FOR OBS.";
         case kOvlChatRow: return "SHOWS THE OTHER PLAYER'S MESSAGES AND YOURS. OFF: THEY ARE NOT SHOWN.";
         case kOvlReplayInfoRow: return "THE REPLAY / LIVE LINE WITH NAMES, TIME AND HELP.";
         case kOvlMeterRow: return "ONE CELL PER FRAME FOR EACH PLAYER: STARTUP, ACTIVE, RECOVERY, AND THE ADVANTAGE. OFFLINE AND REPLAYS.";
@@ -1036,6 +1038,7 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
         case kOvlFullRow: settings_.net_full_stats = !settings_.net_full_stats; dirty_ = true; return Action::Changed;
         case kOvlComboRow: settings_.combo_damage = !settings_.combo_damage; dirty_ = true; return Action::Changed;
         case kOvlWatchersRow: settings_.show_watchers = !settings_.show_watchers; dirty_ = true; return Action::Changed;
+        case kOvlStreamRow: settings_.stream_files = !settings_.stream_files; dirty_ = true; return Action::Changed;
         case kOvlChatRow: settings_.net_chat = !settings_.net_chat; dirty_ = true; return Action::Changed;
         case kOvlReplayInfoRow: settings_.replay_info = !settings_.replay_info; dirty_ = true; return Action::Changed;
         case kOvlInputsRow: settings_.input_history = !settings_.input_history; dirty_ = true; return Action::Changed;
@@ -1350,7 +1353,7 @@ SystemMenu::Action SystemMenu::activate() {
         return Action::None;
     }
     if (id == kOvlPlayersRow || id == kOvlStatsRow || id == kOvlFullRow || id == kOvlComboRow ||
-        id == kOvlWatchersRow || id == kOvlChatRow || id == kOvlReplayInfoRow || id == kOvlInputsRow || id == kOvlTeamsRow ||
+        id == kOvlWatchersRow || id == kOvlStreamRow || id == kOvlChatRow || id == kOvlReplayInfoRow || id == kOvlInputsRow || id == kOvlTeamsRow ||
         id == kOvlMeterRow || id == kTrainHitboxRow || id == kTrainBoxSyncRow || id == kTrainMeterPosRow || id == kTrainSpeedRow ||
         id == kTrainDummyRow || id == kTrainGuardRow ||
         id == kTrainGuardTypeRow || id == kTrainStanceRow || id == kTrainSwapRow || id == kTrainReversalRow ||

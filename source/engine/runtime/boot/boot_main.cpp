@@ -39,6 +39,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <iterator>
 #include <string>
 #include <unordered_map>
@@ -811,6 +812,8 @@ dream::render::SystemSettings load_settings(const std::string& path) {
             s.save_replays = value != "off";
         } else if (key == "show_watchers") {
             s.show_watchers = value != "off";
+        } else if (key == "stream_files") {
+            s.stream_files = value == "on";
         } else if (key == "replay_info") {
             s.replay_info = value != "off";
         } else if (key == "input_history") {
@@ -965,6 +968,7 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
     out << "net_score=" << (s.net_show_score ? "on" : "off") << '\n';
     out << "net_full_stats=" << (s.net_full_stats ? "on" : "off") << '\n';
     out << "show_watchers=" << (s.show_watchers ? "on" : "off") << '\n';
+    out << "stream_files=" << (s.stream_files ? "on" : "off") << '\n';
     out << "replay_info=" << (s.replay_info ? "on" : "off") << '\n';
     out << "input_history=" << (s.input_history ? "on" : "off") << '\n';
     out << "frame_meter=" << (s.frame_meter ? "on" : "off") << '\n';
@@ -2435,6 +2439,7 @@ struct Live {
             rearm_escape = false;
             window.set_escape_quits(true);
         }
+        net_records_tick();    // 0.9.26: historial por rival, resumen de la sesion y archivos para transmision
         update_prompt_tick();  // 0.9.26: aviso de version nueva
         if (update_prompt_input()) return;
         {   // 0.9.24: rueda de frases con el mando, solo en plena partida en red y con el chat encendido.
@@ -3414,6 +3419,10 @@ struct Live {
         save_settings_if_dirty();
         // Cierre ordenado de la sesion (resumen y entradas en logs/red) antes de relanzar sin red.
         // Primero el aviso de despedida, para que el rival vea "salio de la partida" al instante.
+        if (KofxiNetStatus ls; kofxi_net_status(ls) && ls.started) {  // 0.9.26: el resumen se ve tras relanzar
+            const std::string sum = session_summary(ls);
+            if (!sum.empty()) put_env("KOFXI_SESSION_SUMMARY", sum);
+        }
         kofxi_net_goodbye(1);
         kofxi_net_finish();
         kofxi_portmap_close();  // 0.9.22: por si quedo abierto tras una reconexion que no resulto
@@ -3461,7 +3470,7 @@ struct Live {
     // Aviso grande en el centro (fase 9.1): conexion inestable con cuenta regresiva, conexion
     // recuperada, o el rival ya no esta (con la forma de volver a jugar solo).
     void draw_net_banner(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const KofxiNetStatus& ns) {
-        std::string title, detail, hint, report;
+        std::string title, detail, hint, report, session;  // session: 0.9.26, resumen de la sesion al terminar
         std::uint32_t band = dream::render::kUiOrange;
         if ((next_set && (reconnecting || reconnect_failed)) || (ns.remote_gone && ns.remote_reason == 5)) {  // 0.9.25: NEW SET
             if (!next_set) next_set_ft = ns.endset_next_ft;
@@ -3480,6 +3489,7 @@ struct Live {
                                            : std::string("NO REMATCH")) +
                      ". THE NETPLAY SESSION HAS ENDED";
             hint = "ENTER OR A: PLAY OFFLINE    F1: MENU";
+            session = session_summary(ns);
         } else if (ns.remote_gone && reconnecting) {  // 0.9.22
             const auto left = std::chrono::duration_cast<std::chrono::seconds>(reconnect_until - std::chrono::steady_clock::now()).count();
             title = "CONNECTION LOST";
@@ -3491,6 +3501,7 @@ struct Live {
             detail = reconnect_failed ? "COULD NOT RECONNECT. THE NETPLAY SESSION HAS ENDED" : "THE NETPLAY SESSION HAS ENDED";
             hint = "ENTER OR A: PLAY OFFLINE    F1: MENU";
             report = kofxi_net_gaps_text(ns);  // 0.9.17: esperas y huecos de la conexion, si los hubo
+            session = session_summary(ns);
         } else if (ns.unstable) {
             title = "CONNECTION UNSTABLE";
             detail = "RECONNECTING... " + std::to_string(ns.unstable_left);
@@ -3509,7 +3520,7 @@ struct Live {
         }
         const unsigned s = std::max(2u, 2u * (w / kGuestWidth));
         const int line = static_cast<int>(dream::render::text_height(s)) + static_cast<int>(2 * s);
-        const int rows = 1 + (detail.empty() ? 0 : 1) + (report.empty() ? 0 : 1) + (hint.empty() ? 0 : 1);
+        const int rows = 1 + (detail.empty() ? 0 : 1) + (session.empty() ? 0 : 1) + (report.empty() ? 0 : 1) + (hint.empty() ? 0 : 1);
         // Titulo grande; si no cabe (nombre largo: "SDX | LETRAM CHI MARTEL CLOSED THE GAME") va al tamano
         // del resto del aviso, que con 24 caracteres de nombre cabe entero.
         unsigned ts = s + s / 2;
@@ -3518,6 +3529,7 @@ struct Live {
         tw = std::max(tw, dream::render::text_width(detail, s));
         tw = std::max(tw, dream::render::text_width(hint, s));
         tw = std::max(tw, dream::render::text_width(report, s));
+        tw = std::max(tw, dream::render::text_width(session, s));
         const int bw = static_cast<int>(tw) + static_cast<int>(16 * s);
         const int bh = line * (rows + 1) + static_cast<int>(dream::render::text_height(s / 2 + 1));
         const int bx = (static_cast<int>(w) - bw) / 2, by = (static_cast<int>(h) - bh) / 2;
@@ -3534,12 +3546,175 @@ struct Live {
         };
         centered(title, ts, band);
         if (!detail.empty()) centered(detail, s, dream::render::kUiWhite);
+        if (!session.empty()) centered(session, s, dream::render::kUiGrey);
         if (!report.empty()) centered(report, s, 0xFF2DC8EEu);  // amarillo
         if (!hint.empty()) centered(hint, s, dream::render::kUiGrey);
     }
 
     // 0.9.20: el aviso del fin de cada pelea versus (ganador, racha y marcador; con FT, el set) y las lineas del
     // chat, abajo a la izquierda sobre el juego.
+    // 0.9.26: mejoras de uso en red.
+    // - Historial contra cada rival: sets y peleas ganados y perdidos, en rivals.txt junto a la configuracion; se ve
+    //   al conectar ("VS TORTITA: 12 - 9 SETS ..."). La clave es el nombre del rival en mayusculas.
+    // - Resumen de la sesion al terminar (en el aviso final; si salio uno mismo, tras relanzar sin red).
+    // - STREAM FILES: nombres y marcador en stream/*.txt para OBS (solo se escribe lo que cambia).
+    // Todo sale de lo que ya cuenta la red (wins, sets, streak): las diferencias entre una consulta y la siguiente.
+    struct RivalRec {
+        unsigned sets_won = 0, sets_lost = 0, fights_won = 0, fights_lost = 0;
+        std::string last;
+    };
+    bool rec_base = false, rec_shown = false, summary_shown = false;
+    unsigned rec_w[2] = {0, 0}, rec_s[2] = {0, 0}, sess_best[2] = {0, 0};
+    std::string rec_rival;
+    std::map<std::string, std::string> stream_last;
+
+    static std::string rivals_path() {
+        const std::string b = default_settings_path();
+        const auto slash = b.find_last_of("/\\");
+        return (slash == std::string::npos ? std::string() : b.substr(0, slash + 1)) + "rivals.txt";
+    }
+    static std::string rival_key(const char* name) {
+        std::string k = upper_ascii(name ? name : "");
+        for (auto& c : k)
+            if (c == '|' || c == '\n' || c == '\r') c = ' ';
+        while (!k.empty() && k.back() == ' ') k.pop_back();
+        return k;
+    }
+    static std::map<std::string, RivalRec> rivals_load() {
+        std::map<std::string, RivalRec> m;
+        std::ifstream in(rivals_path());
+        std::string line;
+        while (std::getline(in, line)) {
+            if (line.empty() || line[0] == '#') continue;
+            std::vector<std::string> f;
+            std::size_t a = 0;
+            for (std::size_t b; (b = line.find('|', a)) != std::string::npos; a = b + 1) f.push_back(line.substr(a, b - a));
+            f.push_back(line.substr(a));
+            if (f.size() < 5 || f[0].empty()) continue;
+            RivalRec r;
+            r.sets_won = static_cast<unsigned>(std::strtoul(f[1].c_str(), nullptr, 10));
+            r.sets_lost = static_cast<unsigned>(std::strtoul(f[2].c_str(), nullptr, 10));
+            r.fights_won = static_cast<unsigned>(std::strtoul(f[3].c_str(), nullptr, 10));
+            r.fights_lost = static_cast<unsigned>(std::strtoul(f[4].c_str(), nullptr, 10));
+            if (f.size() > 5) r.last = f[5];
+            m[f[0]] = r;
+        }
+        return m;
+    }
+    static void rivals_save(const std::map<std::string, RivalRec>& m) {
+        const std::string path = rivals_path(), tmp = path + ".tmp";
+        {
+            std::ofstream out(tmp, std::ios::trunc);
+            if (!out) return;
+            out << "# KOF XI netplay record per opponent: name|sets won|sets lost|fights won|fights lost|last played\n";
+            for (const auto& [k, r] : m)
+                out << k << '|' << r.sets_won << '|' << r.sets_lost << '|' << r.fights_won << '|' << r.fights_lost << '|'
+                    << r.last << '\n';
+        }
+        std::error_code ec;
+        std::filesystem::rename(tmp, path, ec);
+        if (ec) std::fprintf(stderr, "historial de rivales: no se pudo guardar %s\n", path.c_str());
+    }
+    static std::string today_text() {
+        const std::time_t t = std::time(nullptr);
+        std::tm tm{};
+#ifdef _WIN32
+        localtime_s(&tm, &t);
+#else
+        localtime_r(&t, &tm);
+#endif
+        char b[16];
+        std::strftime(b, sizeof b, "%Y-%m-%d", &tm);
+        return b;
+    }
+    static std::string record_text(const std::string& rival, const RivalRec& r) {
+        std::string t = "VS " + rival + ":  ";
+        if (r.sets_won + r.sets_lost) t += std::to_string(r.sets_won) + " - " + std::to_string(r.sets_lost) + " SETS   ";
+        return t + std::to_string(r.fights_won) + " - " + std::to_string(r.fights_lost) + " FIGHTS";
+    }
+    // "SESSION  PABLO 2 - 1 TORTITA SETS  -  8 - 6 FIGHTS  -  BEST STREAK 4"; vacio si no se jugo ninguna pelea.
+    std::string session_summary(const KofxiNetStatus& ns) const {
+        if (ns.player < 1 || ns.player > 2 || ns.wins[0] + ns.wins[1] == 0) return {};
+        const int me = ns.player - 1;
+        const std::string a = ns.name[0] ? ns.name : "YOU", b = ns.peer_name[0] ? ns.peer_name : "OPPONENT";
+        std::string t = "SESSION  " + a + " ";
+        if (ns.sets[0] + ns.sets[1])
+            t += std::to_string(ns.sets[me]) + " - " + std::to_string(ns.sets[1 - me]) + " " + b + " SETS  -  " +
+                 std::to_string(ns.wins[me]) + " - " + std::to_string(ns.wins[1 - me]) + " FIGHTS";
+        else
+            t += std::to_string(ns.wins[me]) + " - " + std::to_string(ns.wins[1 - me]) + " " + b;
+        const unsigned best = std::max(sess_best[0], sess_best[1]);
+        if (best >= 2) t += "  -  BEST STREAK " + std::to_string(best);
+        return t;
+    }
+    void stream_write(const std::string& file, const std::string& text) {
+        auto& last = stream_last[file];
+        if (last == text) return;
+        std::error_code ec;
+        std::filesystem::create_directories("stream", ec);
+        std::ofstream out("stream/" + file, std::ios::trunc);
+        if (!out) return;
+        out << text;
+        last = text;
+    }
+    void net_records_tick() {
+        if (!summary_shown) {  // tras LEAVE: el resumen de la sesion que se dejo
+            summary_shown = true;
+            if (const char* sum = std::getenv("KOFXI_SESSION_SUMMARY"); sum && *sum) {
+                show_note(sum, 8000);
+                std::fprintf(stderr, "kofxi red: %s\n", sum);
+                put_env("KOFXI_SESSION_SUMMARY", "");
+            }
+        }
+        KofxiNetStatus ns;
+        if (!kofxi_net_status(ns) || !ns.started || ns.player < 1 || ns.player > 2) return;
+        const int me = ns.player - 1, them = 1 - me;
+        sess_best[0] = std::max(sess_best[0], ns.streak[0]);
+        sess_best[1] = std::max(sess_best[1], ns.streak[1]);
+        if (settings.stream_files) {
+            const char* p1 = ns.player == 1 ? ns.name : ns.peer_name;
+            const char* p2 = ns.player == 1 ? ns.peer_name : ns.name;
+            const std::string n1 = p1[0] ? p1 : "P1", n2 = p2[0] ? p2 : "P2";
+            const std::string set = ns.ft ? "FT" + std::to_string(ns.ft) : std::string("CASUAL");
+            stream_write("p1_name.txt", n1);
+            stream_write("p2_name.txt", n2);
+            stream_write("p1_score.txt", std::to_string(ns.score[0]));
+            stream_write("p2_score.txt", std::to_string(ns.score[1]));
+            stream_write("p1_sets.txt", std::to_string(ns.sets[0]));
+            stream_write("p2_sets.txt", std::to_string(ns.sets[1]));
+            stream_write("set.txt", set);
+            stream_write("scoreboard.txt", n1 + "  " + std::to_string(ns.score[0]) + " - " + std::to_string(ns.score[1]) + "  " +
+                                               n2 + "  (" + set + ")");
+        }
+        const std::string rival = rival_key(ns.peer_name);
+        if (rival.empty()) return;
+        const bool reset = !rec_base || rival != rec_rival || ns.wins[0] < rec_w[0] || ns.wins[1] < rec_w[1] ||
+                           ns.sets[0] < rec_s[0] || ns.sets[1] < rec_s[1];
+        if (reset) {  // primera consulta del proceso (tambien tras una reconexion, que trae el marcador): sin sumar
+            rec_base = true;
+            rec_rival = rival;
+            rec_w[0] = ns.wins[0], rec_w[1] = ns.wins[1], rec_s[0] = ns.sets[0], rec_s[1] = ns.sets[1];
+            if (!rec_shown) {
+                rec_shown = true;
+                const auto m = rivals_load();
+                if (const auto it = m.find(rival); it != m.end()) {
+                    show_note(record_text(ns.peer_name, it->second), 5000);
+                    std::fprintf(stderr, "kofxi red: %s\n", record_text(rival, it->second).c_str());
+                }
+            }
+            return;
+        }
+        const unsigned fw = ns.wins[me] - rec_w[me], fl = ns.wins[them] - rec_w[them];
+        const unsigned sw = ns.sets[me] - rec_s[me], sl = ns.sets[them] - rec_s[them];
+        if (fw + fl + sw + sl == 0) return;
+        rec_w[0] = ns.wins[0], rec_w[1] = ns.wins[1], rec_s[0] = ns.sets[0], rec_s[1] = ns.sets[1];
+        auto m = rivals_load();
+        auto& r = m[rival];
+        r.fights_won += fw, r.fights_lost += fl, r.sets_won += sw, r.sets_lost += sl;
+        r.last = today_text();
+        rivals_save(m);
+    }
+
     // 0.9.26: aviso de version nueva al abrir el juego (solo versiones estables: la consulta usa releases/latest).
     // Sale una vez por arranque, sin red, sin repeticion y fuera de una pelea; UPDATE NOW instala (Windows) o abre la
     // pagina de descarga, SKIP THIS VERSION no vuelve a avisar de esa version y REMIND ME LATER avisa al abrir otra vez.

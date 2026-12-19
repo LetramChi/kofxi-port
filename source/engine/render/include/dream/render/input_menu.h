@@ -212,6 +212,7 @@ struct SystemSettings {
     bool save_replays = false;    // SAVE REPLAYS (9.9; apagado por defecto desde 0.9.16): graba cada pelea en replays/ (sin red y en red)
     // 9.9.2: lo que se ve encima al mirar una repeticion o una partida en vivo, y el aviso de quien mira.
     bool show_watchers = true;    // "N WATCHING" / "<NOMBRE> IS WATCHING" para los jugadores
+    bool stream_files = false;    // 0.9.26: nombres y marcador en la carpeta stream/ (archivos de texto para OBS)
     bool replay_info = false;     // (apagado por defecto desde 0.9.16) linea REPLAY/LIVE con nombres, tiempo y ayuda (OUT OF SYNC se ve igual)
     bool input_history = true;    // cuadro de direcciones y botones de cada jugador
     // Medidor de cuadros (despues de la 9.11): arranque, activo, recuperacion y ventaja abajo, como el de
@@ -266,7 +267,7 @@ struct SystemSettings {
 // 0.9.24: frases rapidas. Hasta kQuickPhraseMax caracteres (tienen que caber en la rueda), en mayusculas.
 constexpr unsigned kQuickPhraseMax = 16;
 inline const char* default_quick_phrase(unsigned i) {
-    static constexpr const char* kDefault[8] = {"ONE MORE?", "NICE", "THANKS", "WAIT", "BYE", "LAG?", "SORRY", "GG"};
+    static constexpr const char* kDefault[8] = {"ONE MORE?", "NICE", "THANKS", "WAIT", "BACK TO SELECT?", "LAG?", "SORRY", "GG"};
     return kDefault[i % 8];
 }
 inline std::string quick_phrase(const SystemSettings& s, unsigned i) {
@@ -494,6 +495,7 @@ private:
         kOvlFullRow,
         kOvlComboRow,
         kOvlWatchersRow,
+        kOvlStreamRow,      // 0.9.26: STREAM FILES
         kOvlReplayInfoRow,
         kOvlInputsRow,
         kOvlMeterRow,

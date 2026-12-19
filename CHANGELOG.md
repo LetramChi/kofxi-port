@@ -9,6 +9,10 @@ Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. 
 - **NEW SET without leaving the session.** When both players choose NEW SET, the screen says **STARTING THE NEXT SET...** and about two seconds later both games go back to character select together, in the same window and the same netplay session (before, the game closed and opened again to reconnect). A **SET 2 - FT3** notice shows the new set, the SET OVER screen shows the sets of the session, and spectators load the new set by themselves without typing the code again. If that cannot be done, the game falls back to the old way.
 - **BACK TO SELECT (host only).** If someone picks the wrong character, the host opens **F1 > Netplay > BACK TO SELECT** and presses it twice: both players go back to character select at the same moment. The set score stays as it was (for example 3 - 2 in an FT5) and the fight that was cut does not count and is not saved as a replay. The other player can ask for it in the chat. Spectators load again by themselves.
 - **F1 opens on Netplay during a netplay match**, on the first line, so chat, delay and the other netplay options are one key away.
+- **Record against each opponent.** Sets and fights won and lost against each opponent are kept (by name) and shown when the match starts, for example **VS TORTITA: 12 - 9 SETS 48 - 40 FIGHTS**.
+- **Session summary.** When a netplay session ends, the final notice shows the sets, the fights and the best win streak of the session; after your own LEAVE it shows once the game has restarted.
+- **Stream files.** **Netplay Info → Stream Files** writes the names, the score and the set to text files in the `stream` folder for OBS. Off by default.
+- **New quick message:** **BACK TO SELECT?** replaces **BYE** (messages you wrote yourself stay as they are).
 - **Update notice.** When a newer stable version is published, a **NEW UPDATE AVAILABLE** window comes up over the title screen: **UPDATE NOW**, **SKIP THIS VERSION** or **REMIND ME LATER**. Before, the new version only showed inside the F1 menu.
 
 ## 0.9.25.1 — unreleased
