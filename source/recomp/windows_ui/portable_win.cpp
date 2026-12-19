@@ -2,6 +2,7 @@
 #include "player_display.h"
 #include "portable_profile.h"
 #include "../devices/kofxi_net_lobby.h"
+#include "../devices/kofxi_net_saves.h"
 #include "../devices/kofxi_portmap.h"
 #include "../devices/kofxi_prepare.h"
 #include "../devices/kofxi_crash.h"
@@ -341,6 +342,8 @@ bool prepare_windows_launch(std::vector<std::string>& args) {
     // saves_red a proposito). Un relanzamiento ya no arrastra el --flash del proceso anterior:
     // main guarda la linea de ordenes original, antes de este arranque.
     if (!net_session && !has("--flash") && !has("--dump-flash")) {
+        // 0.9.26.1: instalacion nueva (o sin respaldos): los del port; los que ya existen no se tocan.
+        kofxi_install_standard_saves("saves");
         if (fs::is_regular_file("saves/console.bin")) {
             add("--flash", "saves/console.bin");
             if (!has("--flash-persist")) args.emplace_back("--flash-persist");

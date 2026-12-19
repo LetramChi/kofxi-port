@@ -637,7 +637,7 @@ spectate-code-test:
 	cc -O2 -w -c third_party/monocypher/monocypher.c -o build/spectate-test/monocypher.o
 	c++ -std=c++20 -O1 -DSPECT_REAL_LOBBY -Ithird_party/monocypher -Irecomp/devices -Ithird_party/GekkoNet/GekkoLib/include -Iengine/runtime/include \
 	  recomp/tests/test_spectate.cpp recomp/devices/kofxi_spectate.cpp recomp/devices/kofxi_udp.cpp \
-	  recomp/devices/kofxi_net_lobby.cpp recomp/devices/kofxi_http.cpp recomp/devices/kofxi_crypt.cpp recomp/devices/kofxi_portmap.cpp \
+	  recomp/devices/kofxi_net_lobby.cpp recomp/devices/kofxi_net_saves.cpp recomp/devices/kofxi_http.cpp recomp/devices/kofxi_crypt.cpp recomp/devices/kofxi_portmap.cpp \
 	  build/spectate-test/deflate.o build/spectate-test/monocypher.o \
 	  -o build/spectate-code/test -lpthread
 	cd build/spectate-code && S=$${KOFXI_MATCH_SERVER:-http://127.0.0.1:8787} && FP=$$(./test fp 0) && \
@@ -659,7 +659,7 @@ net-harness-test:
 	  -I$(GEKKO)/thirdparty -I$(GEKKO)/thirdparty/asio -c $$f -o build/net-harness/gekko/$$(basename $$f .cpp).o || exit 1; done
 	c++ -std=c++20 -O1 -DGEKKONET_STATIC -Irecomp/devices -Ithird_party/monocypher -I$(GEKKO)/include -Iengine/runtime/include \
 	  -Ibuild/net-harness/compat recomp/tests/net_harness.cpp recomp/tests/net_harness_stubs.cpp \
-	  recomp/devices/kofxi_net.cpp recomp/devices/kofxi_net_lobby.cpp recomp/devices/kofxi_http.cpp \
+	  recomp/devices/kofxi_net.cpp recomp/devices/kofxi_net_lobby.cpp recomp/devices/kofxi_net_saves.cpp recomp/devices/kofxi_http.cpp \
 	  recomp/devices/kofxi_udp.cpp recomp/devices/kofxi_sdk.cpp recomp/devices/kofxi_crypt.cpp recomp/devices/kofxi_portmap.cpp build/net-harness/monocypher.o \
 	  build/net-harness/gekko/*.o -lcurl -lpthread -o build/net-harness/harness
 	cd build/net-harness && rm -rf logs h0.txt h1.txt && K=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef && \
@@ -726,12 +726,15 @@ endset-test: net-harness-test
 # Sala (0.9.17): dos procesos se saludan por UDP local y acuerdan la misma clave de partida (nueva cada vez).
 lobby-test: net-harness-test
 	c++ -std=c++20 -O1 -Irecomp/devices -Ithird_party/monocypher -Iengine/runtime/include -Ibuild/net-harness/compat \
-	  recomp/tests/lobby_test.cpp recomp/devices/kofxi_net_lobby.cpp recomp/devices/kofxi_http.cpp \
+	  recomp/tests/lobby_test.cpp recomp/devices/kofxi_net_lobby.cpp recomp/devices/kofxi_net_saves.cpp recomp/devices/kofxi_http.cpp \
 	  recomp/devices/kofxi_crypt.cpp recomp/devices/kofxi_portmap.cpp build/net-harness/monocypher.o -lcurl -lpthread -o build/net-harness/lobby
 	cd build/net-harness && rm -rf saves-* session-* && (./lobby host 7311 > lh.out 2>&1 &) && sleep 0.5 && \
 	  ./lobby join 127.0.0.1:7311 7312 > lg.out 2>&1; sleep 1; cat lh.out lg.out | grep -E "OK|ERROR"; \
 	  test "$$(sed -n 's/^host: OK key=//p' lh.out)" = "$$(sed -n 's/^guest: OK key=//p' lg.out)" && grep -q "OK key=" lh.out && echo "sala: misma clave en los dos lados" && \
-	  grep -q "^host: set FT5" lh.out && grep -q "^guest: set FT5" lg.out && echo "sala: el set del anfitrion (FT5) llega al invitado"
+	  grep -q "^host: set FT5" lh.out && grep -q "^guest: set FT5" lg.out && echo "sala: el set del anfitrion (FT5) llega al invitado" && \
+	  cmp session-guest/console.bin ../../recomp/defaults/standard/console.bin && \
+	  cmp session-guest/aw_bios_flash.bin ../../recomp/defaults/standard/aw_bios_flash.bin && \
+	  echo "sala: el invitado recibe los respaldos del port (no los de la carpeta del anfitrion)"
 	# 0.9.22: reconexion. Con la clave de la sesion cortada los dos vuelven a encontrarse y el marcador del anfitrion
 	# llega al invitado; con otra clave (otro rival) el anfitrion no lo acepta.
 	cd build/net-harness && rm -rf saves-* session-* && K=aa23456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef && \

@@ -10,6 +10,8 @@ Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. 
 
 - **Fixed: the session summary showed again after PLAY OFFLINE** when the other player had already left (it was already in the final notice). It now shows after a restart only when you chose LEAVE yourself. Notices that are too long for the game picture get smaller instead of going past its sides.
 - **Fixed: BOARD TEST froze the game with Run-Ahead on.** The board restarts to open its TEST menu, and with Run-Ahead that restart ran at a fifth of the speed (Windows showed "Not responding"). Run-Ahead now turns itself off when TEST is pressed and comes back once you leave the TEST menu.
+- **Same board settings for everyone in netplay.** Netplay no longer uses the host's own backup (`saves/`): both players always start from the port's board settings: **AREA OTHER, LANGUAGE ENGLISH, DIFFICULTY 6, BLOOD ON**, the rest as from the factory. What someone changed in their own TEST menu only applies offline.
+- **New installs start with those settings too.** If `saves/console.bin` or `saves/aw_bios_flash.bin` is missing, the game writes the port's one. Existing backups are not touched.
 - **BACK TO SELECT for both players.** The guest can also use **F1 → Netplay → BACK TO SELECT** now, not only the host. The other player sees who asked for it, for example **STEAMDECK: BACK TO CHARACTER SELECT**. It can only be used **before the fight starts** (character select, leader and order): once the fight starts, both have accepted their teams, so the option is no longer in the menu.
 
 ## 0.9.26 — 2026-12-19

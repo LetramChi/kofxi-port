@@ -10,6 +10,7 @@
 //   invitado : join=192.168.1.20:7000,port=7000,delay=2
 #include "kofxi_compat_id.h"
 #include "kofxi_net_lobby.h"
+#include "kofxi_net_saves.h"
 #include "kofxi_http.h"
 #include "kofxi_portmap.h"
 #include "kofxi_crypt.h"
@@ -677,13 +678,22 @@ void set_env(const char* k, const std::string& v) {
 #endif
 }
 
+// 0.9.26.1: en red no se usan los respaldos de la carpeta saves/ del anfitrion sino los del port (kofxi_net_saves):
+// las mismas reglas para todos (AREA, idioma, dificultad, sangre), sin importar lo que cada uno cambio en su TEST.
+// KOFXI_NET_OWN_SAVES=1 vuelve a mandar los propios (pruebas).
 std::vector<unsigned char> read_saves(const fs::path& dir, std::uint32_t sizes[kNumFiles]) {
     std::vector<unsigned char> blob;
+    const char* own = std::getenv("KOFXI_NET_OWN_SAVES");
     for (unsigned i = 0; i < kNumFiles; ++i) {
         sizes[i] = 0;
-        std::ifstream f(dir / kFiles[i], std::ios::binary);
-        if (!f) continue;
-        std::vector<unsigned char> d((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        std::vector<unsigned char> d;
+        if (own && *own == '1') {
+            std::ifstream f(dir / kFiles[i], std::ios::binary);
+            if (!f) continue;
+            d.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+        } else {
+            d = kofxi_standard_save(i);
+        }
         sizes[i] = static_cast<std::uint32_t>(d.size());
         blob.insert(blob.end(), d.begin(), d.end());
     }
