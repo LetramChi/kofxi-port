@@ -2460,7 +2460,8 @@ struct Live {
                 return;
             }
         }
-        {   // 0.9.25: SET OVER: A / Enter NEW SET, B / Esc LEAVE, izquierda y derecha el formato del proximo set.
+        {   // 0.9.25: SET OVER: A / Enter NEW SET, B / Esc LEAVE. 0.9.25.1: sin cambiar el formato (el siguiente set
+            // es el mismo; para otro, LEAVE y Netplay > Set del anfitrion): con propuestas cruzadas podia no haber acuerdo.
             KofxiNetStatus es;
             const bool open = kofxi_net_status(es) && es.endset_open && !es.remote_gone;
             if (open != endset_block) {
@@ -2475,8 +2476,6 @@ struct Live {
             if (open && !system.is_open() && !menu.is_open()) {
                 if (window.pressed(Control::A) || window.pressed(Control::Start)) kofxi_net_endset_action(1);
                 else if (window.pressed(Control::B) || window.pressed(Control::Back)) kofxi_net_endset_action(2);
-                else if (window.pressed(Control::Right)) kofxi_net_endset_action(3);
-                else if (window.pressed(Control::Left)) kofxi_net_endset_action(4);
                 return;
             }
         }
@@ -3550,7 +3549,7 @@ struct Live {
                 for (int x0 = -period + ((yy + shift) % period); x0 < static_cast<int>(w); x0 += period)
                     fill_rect(px, w, w, h, x0, yy, band, step, fade(0x142D8BEEu));
         }
-        const int bw = std::min(static_cast<int>(w) - 8 * si, gx(w, 460)), bh = gy(h, 170);
+        const int bw = std::min(static_cast<int>(w) - 8 * si, gx(w, 460)), bh = gy(h, 150);
         const int bx = (static_cast<int>(w) - bw) / 2;
         const int by = (static_cast<int>(h) - bh) / 2 + static_cast<int>((1.0f - t) * static_cast<float>(gy(h, 24)));
         fill_rect(px, w, w, h, bx, by, bw, bh, fade(0xE0141418u));
@@ -3608,14 +3607,8 @@ struct Live {
         y += si;
         fill_rect(px, w, w, h, bx + 6 * si, y, bw - 12 * si, si, fade(0xFF6E6450u));
         y += 3 * si;
-        // Formato del proximo set: el mismo (KEEP) o el que alguien propuso.
-        const std::string next = ns.endset_ft == ns.endset_set_ft ? "KEEP " + ft_text(ns.endset_ft) : ft_text(ns.endset_ft);
-        center(y, "NEXT SET   <  " + next + "  >", kHudWhite, s);
-        y += lh;
-        if (ns.endset_proposer)
-            center(y, ns.endset_proposer == 1 ? "YOU PROPOSED " + ft_text(ns.endset_ft)
-                                               : ft_text(ns.endset_ft) + " PROPOSED BY " + (me_p1 ? n2 : n1),
-                   kHudYellow, s);
+        // 0.9.25.1: el proximo set es del mismo formato.
+        center(y, "NEXT SET   " + ft_text(ns.endset_set_ft), kHudWhite, s);
         y += lh + si;
         // Lo que eligio cada uno.
         auto choice = [](unsigned c) { return c == 1 ? std::string("NEW SET") : c == 2 ? std::string("LEAVE") : std::string("CHOOSING..."); };
@@ -3630,7 +3623,7 @@ struct Live {
             y += lh;
         }
         // Teclas y cuenta regresiva.
-        const std::string keys = "A / ENTER: NEW SET    B / ESC: LEAVE    LEFT / RIGHT: FORMAT";
+        const std::string keys = "A / ENTER: NEW SET    B / ESC: LEAVE";
         draw_text(px, w, w, h, bx + 6 * si, by + bh - lh - 2 * si, keys, TextStyle{fade(kHudGrey), 0, s});
         const std::string secs = std::to_string(ns.endset_left);
         // Los ultimos 3 s late: un poco mas grande al empezar cada segundo.
@@ -4884,6 +4877,12 @@ struct Live {
                 }
                 memo.leader = d.leader;
                 memo.on_screen = d.on_screen;
+            } else if (settings.team_names && memo.show_team && !fight_known && memo.team_ko[0] && memo.team_ko[1] &&
+                       memo.team_ko[2]) {
+                // 0.9.25.1: el lado que perdio (sus tres derrotados) vuelve a elegir: su equipo se borra hasta la pelea
+                // siguiente; el ganador conserva el suyo, como en arcade.
+                d.show_team = true;
+                d.team_pending = true;
             } else if (settings.team_names && memo.show_team && !fight_known) {
                 d.show_team = true;
                 for (unsigned i = 0; i < 3; ++i) {

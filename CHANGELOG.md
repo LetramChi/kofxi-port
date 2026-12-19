@@ -4,6 +4,11 @@ What changed in each version of the KOF XI Atomiswave PC port. Downloads are on 
 
 Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. Version 0.9.13 follows 9.12.1.
 
+## 0.9.25.1 — unreleased
+
+- **SET OVER: just NEW SET or LEAVE.** The next set keeps the same format; the screen no longer proposes another one (with proposals going both ways the players might never agree). To play another format, choose LEAVE and the host changes **Netplay → Set**.
+- **Fixed: the loser's team stayed in the side panel** while they chose a new one. Now the side that lost shows **---** until its next fight; the winner keeps its team, as in arcade.
+
 ## 0.9.25 — 2026-12-18
 
 - **Longer chat messages.** Up to 100 characters (before 48). Long messages wrap over several lines on screen and stay a little longer; the chat line shows how many characters you have used.
