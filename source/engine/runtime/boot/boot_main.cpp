@@ -117,16 +117,39 @@ unsigned user = 0;        // lo elegido en el menu: 0 OFF, 1 un cuadro, 2 AUTO
 unsigned n = 0, over = 0, hold = 0;
 double sum = 0;
 bool said = false;
+// 0.9.26.1: menu de TEST de la placa. Con run-ahead el reinicio que hace la placa para entrar al menu quedaba a
+// 0.19x y la ventana en "No responde". Al pulsar TEST se apaga el run-ahead hasta pasar dos reinicios del juego
+// (entrar al menu y salir de el); apply() lo cuenta, porque corre al empezar cada sesion.
+unsigned test_block = 0;
+bool test_seen = false;  // TEST ya visto en esta sesion (para no repetir)
+inline void board_test() {
+    if (test_seen) return;
+    test_seen = true;
+    test_block = 2;
+    kofxi_runahead_set(0);
+    std::fprintf(stderr, "kofxi run-ahead: TEST de la placa; apagado hasta salir del menu de TEST\n");
+}
 inline void apply(unsigned setting) {
     user = std::min(setting, 2u);
     n = over = hold = 0;
     sum = 0;
+    if (test_block) {
+        kofxi_runahead_set(0);
+        return;
+    }
     kofxi_runahead_set(user == 1 ? 1u : 0u);
+}
+// Al empezar cada sesion del juego (tambien tras un reinicio dentro del proceso).
+inline void new_session(unsigned setting) {
+    test_seen = false;
+    if (test_block && --test_block == 0) std::fprintf(stderr, "kofxi run-ahead: fuera del menu de TEST; vuelve el ajuste\n");
+    apply(setting);
 }
 inline void tick(double work_ms) {
     if (work_ms > 200.0) return;  // pausa (menu, ventana movida)
+    if (test_block) return;
     if (hold > 0) {
-        if (--hold == 0 && user == 1) kofxi_runahead_set(1);
+        if (--hold == 0 && user == 1 && !test_block) kofxi_runahead_set(1);
         return;
     }
     if (user != 2 || kofxi_runahead_active()) return;
@@ -2126,6 +2149,7 @@ struct Live {
         }
         if (player == 0 && std::chrono::steady_clock::now() < board_test_until)
             pad.buttons = static_cast<std::uint16_t>(pad.buttons & ~(1u << 13));  // TEST (activo en bajo)
+        if (player < 2 && !(pad.buttons & (1u << 13))) ra_auto::board_test();  // 0.9.26.1: sin run-ahead en el menu
     }
     void read_controls_raw(dream::maple::ControllerState& pad, unsigned player = 0) const {
         using dream::render::PadControl;
@@ -6372,7 +6396,7 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
     }
     if (std::getenv("KOFXI_POINT_TEXTURES")) boot_settings.bilinear = false;
     apply_cheats_from_settings(boot_settings);
-    ra_auto::apply(boot_settings.run_ahead);
+    ra_auto::new_session(boot_settings.run_ahead);
     // GPU elegida en SYSTEM (equipos con dos GPU). La variable KOFXI_GPU, si existe, gana.
     if (boot_settings.gpu != 0 && !std::getenv("KOFXI_GPU")) {
         const char* gpu = boot_settings.gpu == 1 ? "integrada" : "dedicada";
