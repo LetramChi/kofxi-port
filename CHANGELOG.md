@@ -4,7 +4,7 @@ What changed in each version of the KOF XI Atomiswave PC port. Downloads are on 
 
 Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. Version 0.9.13 follows 9.12.1.
 
-## 0.9.26 — unreleased
+## 0.9.26 — 2026-12-19
 
 - **NEW SET without leaving the session.** When both players choose NEW SET, the screen says **STARTING THE NEXT SET...** and about two seconds later both games go back to character select together, in the same window and the same netplay session (before, the game closed and opened again to reconnect). A **SET 2 - FT3** notice shows the new set, the SET OVER screen shows the sets of the session, and spectators load the new set by themselves without typing the code again. If that cannot be done, the game falls back to the old way.
 - **BACK TO SELECT (host only).** If someone picks the wrong character, the host opens **F1 > Netplay > BACK TO SELECT** and presses it twice: both players go back to character select at the same moment. The set score stays as it was (for example 3 - 2 in an FT5) and the fight that was cut does not count and is not saved as a replay. The other player can ask for it in the chat. Spectators load again by themselves.
@@ -15,9 +15,6 @@ Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. 
 - **New quick message:** **BACK TO SELECT?** replaces **BYE** (messages you wrote yourself stay as they are).
 - **UPDATE NOW / UPDATE GAME with the AppImage (Linux, Steam Deck).** The game downloads the new AppImage, checks it against `SHA256_Linux.txt`, replaces the one you run (same name, so Steam shortcuts keep working) and restarts. Before, it only opened the download page; it still does on a Mac.
 - **Update notice.** When a newer stable version is published, a **NEW UPDATE AVAILABLE** window comes up over the title screen: **UPDATE NOW**, **SKIP THIS VERSION** or **REMIND ME LATER**. Before, the new version only showed inside the F1 menu.
-
-## 0.9.25.1 — unreleased
-
 - **SET OVER: just NEW SET or LEAVE.** The next set keeps the same format; the screen no longer proposes another one (with proposals going both ways the players might never agree). To play another format, choose LEAVE and the host changes **Netplay → Set**.
 - **Fixed: the loser's team stayed in the side panel** while they chose a new one. Now the side that lost shows **---** until its next fight; the winner keeps its team, as in arcade.
 

@@ -94,6 +94,8 @@ Atomiswave SDK names (2026-12-17, 0.9.24). The [SDK names report](../research/ru
 
 Native board services (2026-12-18, 0.9.25). The [native services plan](plan-servicios-nativos-sdk.md) records S0 (`kofxi_sdk`), S1 (board settings in GAME > ARCADE BOARD, checked against the ROM's backup routines: 8 cases), the S2 measurement probe (`KOFXI_LOAD_LOG`, still waiting for a real session) and the first part of S3 (credits from `sx_Credit`, checked against the ROM: 188 cases). All of it is outside `KOFXI_SIM_ID`; the parts that change the simulation (S2 load timing, the per-frame coin, S4) wait for the measurements. It does not change any package state.
 
+Netplay usability (2026-12-19, 0.9.26). NEW SET now stays in the same netplay session (a snapshot of character select taken at session frame 0 is loaded on a frame the host sets; the old relaunch is only the fallback), BACK TO SELECT for the host (a bit of the host's input, so both sides act on the same frame under rollback; the set score stays), F1 opens on Netplay during a match, a record per opponent, a session summary, stream files for OBS, the update notice window and in-game updates of the AppImage. `make endset-test` compares both sides after NEW SET and after BACK TO SELECT. All of it is outside `KOFXI_SIM_ID` (still 33e1d20a); it does not change any package state.
+
 ## 4. State of the project (2026-11-13, quoted; Sessions row corrected 2026-11-15)
 
 This is a snapshot for orientation, not live state; package files hold the current state.
