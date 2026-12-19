@@ -3518,7 +3518,16 @@ struct Live {
         } else {
             return;
         }
-        const unsigned s = std::max(2u, 2u * (w / kGuestWidth));
+        unsigned s = std::max(2u, 2u * (w / kGuestWidth));
+        // 0.9.26: si una linea no cabe en la pantalla del juego (resumen, informe de la conexion), todo el aviso
+        // baja de tamano hasta que quepa.
+        while (s > 1) {
+            unsigned need = 0;
+            for (const std::string* t : {&detail, &hint, &report, &session}) need = std::max(need, dream::render::text_width(*t, s));
+            need = std::max(need, dream::render::text_width(title, s));
+            if (static_cast<int>(need) + static_cast<int>(20 * s) <= static_cast<int>(w)) break;
+            --s;
+        }
         const int line = static_cast<int>(dream::render::text_height(s)) + static_cast<int>(2 * s);
         const int rows = 1 + (detail.empty() ? 0 : 1) + (session.empty() ? 0 : 1) + (report.empty() ? 0 : 1) + (hint.empty() ? 0 : 1);
         // Titulo grande; si no cabe (nombre largo: "SDX | LETRAM CHI MARTEL CLOSED THE GAME") va al tamano
@@ -3632,19 +3641,15 @@ struct Live {
         if (r.sets_won + r.sets_lost) t += std::to_string(r.sets_won) + " - " + std::to_string(r.sets_lost) + " SETS   ";
         return t + std::to_string(r.fights_won) + " - " + std::to_string(r.fights_lost) + " FIGHTS";
     }
-    // "SESSION  PABLO 2 - 1 TORTITA SETS  -  8 - 6 FIGHTS  -  BEST STREAK 4"; vacio si no se jugo ninguna pelea.
+    // "YOU: SETS 2 - 1   FIGHTS 8 - 6   BEST STREAK 4" (lo de uno primero); vacio si no se jugo ninguna pelea.
     std::string session_summary(const KofxiNetStatus& ns) const {
         if (ns.player < 1 || ns.player > 2 || ns.wins[0] + ns.wins[1] == 0) return {};
         const int me = ns.player - 1;
-        const std::string a = ns.name[0] ? ns.name : "YOU", b = ns.peer_name[0] ? ns.peer_name : "OPPONENT";
-        std::string t = "SESSION  " + a + " ";
-        if (ns.sets[0] + ns.sets[1])
-            t += std::to_string(ns.sets[me]) + " - " + std::to_string(ns.sets[1 - me]) + " " + b + " SETS  -  " +
-                 std::to_string(ns.wins[me]) + " - " + std::to_string(ns.wins[1 - me]) + " FIGHTS";
-        else
-            t += std::to_string(ns.wins[me]) + " - " + std::to_string(ns.wins[1 - me]) + " " + b;
+        std::string t = "YOU:  ";
+        if (ns.sets[0] + ns.sets[1]) t += "SETS " + std::to_string(ns.sets[me]) + " - " + std::to_string(ns.sets[1 - me]) + "   ";
+        t += "FIGHTS " + std::to_string(ns.wins[me]) + " - " + std::to_string(ns.wins[1 - me]);
         const unsigned best = std::max(sess_best[0], sess_best[1]);
-        if (best >= 2) t += "  -  BEST STREAK " + std::to_string(best);
+        if (best >= 2) t += "   BEST STREAK " + std::to_string(best);
         return t;
     }
     void stream_write(const std::string& file, const std::string& text) {

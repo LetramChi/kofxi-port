@@ -4,6 +4,10 @@ What changed in each version of the KOF XI Atomiswave PC port. Downloads are on 
 
 Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. Version 0.9.13 follows 9.12.1.
 
+## 0.9.26.1 — unreleased
+
+- **Fixed: the end-of-session notice was wider than the game picture** when the session summary was shown (the text went past both sides). The summary is shorter now (**YOU: SETS 1 - 0 FIGHTS 3 - 2 BEST STREAK 2**, your score first), and the whole notice gets smaller when a line would not fit.
+
 ## 0.9.26 — 2026-12-19
 
 - **NEW SET without leaving the session.** When both players choose NEW SET, the screen says **STARTING THE NEXT SET...** and about two seconds later both games go back to character select together, in the same window and the same netplay session (before, the game closed and opened again to reconnect). A **SET 2 - FT3** notice shows the new set, the SET OVER screen shows the sets of the session, and spectators load the new set by themselves without typing the code again. If that cannot be done, the game falls back to the old way.
