@@ -9,7 +9,7 @@ Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. 
 - **Fixed: the end-of-session notice was wider than the game picture** when the session summary was shown (the text went past both sides). The summary is shorter now (**P1 SETS 1 - 0 FIGHTS 3 - 2 P2 BEST STREAK P1 2**: P1 and P2 as in the side panels, the names are already there), and the whole notice gets smaller when a line would not fit.
 
 - **Fixed: the session summary showed again after PLAY OFFLINE** when the other player had already left (it was already in the final notice). It now shows after a restart only when you chose LEAVE yourself. Notices that are too long for the game picture get smaller instead of going past its sides.
-- **BACK TO SELECT for both players.** The guest can also use **F1 → Netplay → BACK TO SELECT** now, not only the host. The other player sees who asked for it, for example **STEAMDECK: BACK TO CHARACTER SELECT**.
+- **BACK TO SELECT for both players.** The guest can also use **F1 → Netplay → BACK TO SELECT** now, not only the host. The other player sees who asked for it, for example **STEAMDECK: BACK TO CHARACTER SELECT**. It can only be used **before the fight starts** (character select, leader and order): once the fight starts, both have accepted their teams, so the option is no longer in the menu.
 
 ## 0.9.26 — 2026-12-19
 

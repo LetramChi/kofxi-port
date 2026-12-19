@@ -785,7 +785,7 @@ std::string SystemMenu::help_of(int id) const {
         case kNetLeaveRow: return armed_ == kNetLeaveRow ? "ENTER AGAIN: LEAVES AND RESTARTS OFFLINE." : "LEAVES AND RESTARTS OFFLINE.";
         case kNetBackSelectRow:
             return armed_ == kNetBackSelectRow ? "ENTER AGAIN: BOTH PLAYERS GO BACK TO CHARACTER SELECT. ANYTHING ELSE: NO."
-                                               : "BOTH PLAYERS PICK AGAIN. THE SET SCORE STAYS; THIS FIGHT DOES NOT COUNT.";
+                                               : "BOTH PLAYERS PICK AGAIN. ONLY BEFORE THE FIGHT STARTS. THE SET SCORE STAYS.";
         case kReplaySaveRow: return "EVERY FIGHT IS SAVED BY ITSELF (OFFLINE AND NETPLAY).";
         default:
             if (id >= kNetFound0 && id <= kNetFound3) return "A MATCH WAITING ON YOUR NETWORK. ENTER JOINS IT.";

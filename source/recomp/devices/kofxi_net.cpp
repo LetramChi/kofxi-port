@@ -1310,7 +1310,7 @@ bool kofxi_net_status(KofxiNetStatus& out) {
     out.newset_count = N.ns_count;  // 0.9.26
     out.backselect_count = N.bs_count;
     out.backselect_side = N.bs_last_side;
-    out.can_back_select = N.started && !N.solo && !N.ns_payload.empty() && !N.es_open && !N.remote_gone;
+    out.can_back_select = !out.fighting && N.started && !N.solo && !N.ns_payload.empty() && !N.es_open && !N.remote_gone;
     out.peer_typing = (N.peer_chat_state & 1u) != 0;
     out.peer_chat_off = (N.peer_chat_state & 2u) != 0;
     out.spectators = kofxi_spect_host_count();
@@ -1582,7 +1582,7 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
             // 0.9.26: BACK TO SELECT: un cuadro con el bit. Espera si hay una victoria por confirmar; con SET OVER
             // abierto o sin foto no se hace.
             if (N.bs_request.load()) {
-                if (N.ns_payload.empty() || N.es_open || N.remote_gone) {
+                if (N.ns_payload.empty() || N.es_open || N.remote_gone || (N.match_sig & 0xFFFFu) == 0x0303u) {
                     N.bs_request = false;
                 } else if (N.win_pending_side < 0) {
                     N.bs_request = false;
@@ -1665,6 +1665,13 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
                     if (!N.ns_reset_pass) N.bs_bits[fi] = mask;
                     bs_side = mask & ~(fi == 0 ? 0u : static_cast<unsigned>(N.bs_bits[fi - 1]));
                     back_select = bs_side != 0 && !N.ns_payload.empty();
+                    // 0.9.26.1: solo antes de que empiece la pelea (escena 0x0303): seguir es aceptar el lider y el
+                    // orden. Se mira la memoria de este cuadro, igual en los dos lados.
+                    static const bool bs_no_game = std::getenv("KOFXI_NET_NO_CHECKSUM") != nullptr;  // banco de prueba
+                    if (back_select && !bs_no_game && (kofxi_match_signature(sys.memory.ram()) & 0xFFFFu) == 0x0303u) {
+                        back_select = false;
+                        if (!a.rolling_back) netlog("kofxi red: cuadro %d: BACK TO SELECT ignorado (la pelea ya empezo)\n", a.frame);
+                    }
                 }
                 if (back_select && !N.ns_reset_pass) {
                     N.ns_reset_pass = true;

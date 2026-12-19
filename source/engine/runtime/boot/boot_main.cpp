@@ -2759,7 +2759,7 @@ struct Live {
                 else if (action == dream::render::SystemMenu::Action::NetBackSelect) {
                     const bool ok = kofxi_net_back_to_select();
                     close_system();
-                    if (!ok) show_note("BACK TO SELECT IS NOT POSSIBLE RIGHT NOW", 2500);
+                    if (!ok) show_note("BACK TO SELECT: ONLY BEFORE THE FIGHT STARTS", 2500);
                 }
                 else if (action == dream::render::SystemMenu::Action::ReplayPlay) {
                     const int pick = system.replay_pick();
