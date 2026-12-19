@@ -286,13 +286,14 @@ struct Net {
     std::int32_t ns_frame = -1, last_adv_frame = 0;
     bool ns_reset_pass = false, ns_done = false;
     unsigned ns_count = 0;
-    // 0.9.26: BACK TO SELECT (solo el anfitrion). Va como un bit de la entrada del anfitrion (kBackSelectBit), asi
+    // 0.9.26: BACK TO SELECT (0.9.26.1: cualquiera de los dos). Va como un bit de la entrada de quien lo pide (kBackSelectBit), asi
     // los dos lados lo ven en el mismo cuadro, tambien con rollback; en ese cuadro se carga la misma foto que en
     // NEW SET pero el marcador del set sigue. bs_bits: el bit de cada cuadro (se dispara al pasar de 0 a 1).
     std::atomic<bool> bs_request{false};
     std::vector<unsigned char> bs_bits;
     std::int32_t bs_done_frame = -1;
     unsigned bs_count = 0;
+    unsigned bs_last_side = 0;  // 1 P1, 2 P2, 3 los dos (el ultimo BACK TO SELECT)
     // 0.9.20: chat. Cada linea propia se reenvia hasta que el rival la confirma; las recibidas se cuentan una vez.
     std::deque<std::string> chat_out;
     unsigned char chat_seq = 0, chat_seen = 0;
@@ -1308,7 +1309,8 @@ bool kofxi_net_status(KofxiNetStatus& out) {
     }
     out.newset_count = N.ns_count;  // 0.9.26
     out.backselect_count = N.bs_count;
-    out.can_back_select = N.player == 0 && N.started && !N.solo && !N.ns_payload.empty() && !N.es_open && !N.remote_gone;
+    out.backselect_side = N.bs_last_side;
+    out.can_back_select = N.started && !N.solo && !N.ns_payload.empty() && !N.es_open && !N.remote_gone;
     out.peer_typing = (N.peer_chat_state & 1u) != 0;
     out.peer_chat_off = (N.peer_chat_state & 2u) != 0;
     out.spectators = kofxi_spect_host_count();
@@ -1580,7 +1582,7 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
             // 0.9.26: BACK TO SELECT: un cuadro con el bit. Espera si hay una victoria por confirmar; con SET OVER
             // abierto o sin foto no se hace.
             if (N.bs_request.load()) {
-                if (N.player != 0 || N.ns_payload.empty() || N.es_open || N.remote_gone) {
+                if (N.ns_payload.empty() || N.es_open || N.remote_gone) {
                     N.bs_request = false;
                 } else if (N.win_pending_side < 0) {
                     N.bs_request = false;
@@ -1647,15 +1649,22 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
                 if (a.frame > N.last_adv_frame) N.last_adv_frame = a.frame;
                 // 0.9.26: NEW SET en esta sesion. En el cuadro ns_frame se carga la foto del cuadro 0 y se vuelve a
                 // entrar al punto de cuadro para este mismo avance (ns_reset_pass evita cargarla otra vez).
-                bool back_select = false;  // 0.9.26: BACK TO SELECT del anfitrion en este cuadro
+                // 0.9.26: BACK TO SELECT de cualquiera de los dos en este cuadro (0.9.26.1: tambien el invitado). bs_bits
+                // guarda un bit por lado; se dispara cuando el de alguno pasa de 0 a 1. bs_side: 1 P1, 2 P2, 3 los dos.
+                bool back_select = false;
+                unsigned bs_side = 0;
                 if (a.frame >= 0) {
-                    std::uint16_t h = 0;
-                    if (a.input_len >= 2) std::memcpy(&h, a.inputs, 2);
+                    unsigned char mask = 0;
+                    for (int p = 0; p < 2; ++p) {
+                        std::uint16_t v = 0;
+                        if (a.input_len >= static_cast<unsigned>(2 * (p + 1))) std::memcpy(&v, a.inputs + 2 * p, 2);
+                        if (v & kBackSelectBit) mask |= static_cast<unsigned char>(1u << p);
+                    }
                     const auto fi = static_cast<std::size_t>(a.frame);
                     if (N.bs_bits.size() <= fi) N.bs_bits.resize(fi + 1 + 4096, 0);
-                    const unsigned char bit = (h & kBackSelectBit) ? 1 : 0;
-                    if (!N.ns_reset_pass) N.bs_bits[fi] = bit;
-                    back_select = bit && (fi == 0 || !N.bs_bits[fi - 1]) && !N.ns_payload.empty();
+                    if (!N.ns_reset_pass) N.bs_bits[fi] = mask;
+                    bs_side = mask & ~(fi == 0 ? 0u : static_cast<unsigned>(N.bs_bits[fi - 1]));
+                    back_select = bs_side != 0 && !N.ns_payload.empty();
                 }
                 if (back_select && !N.ns_reset_pass) {
                     N.ns_reset_pass = true;
@@ -1663,6 +1672,7 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
                     if (a.frame > N.bs_done_frame) {  // una vez por pedido, aunque llegue en un re-simulado
                         N.bs_done_frame = a.frame;
                         ++N.bs_count;
+                        N.bs_last_side = bs_side;
                         N.match_sig = 0xFFFFFFFFu;  // el set y el marcador siguen; la pelea cortada no cuenta
                         N.win_pending_side = -1;
                         N.kos_seen = 0xFFFFFFFFu;
@@ -1671,8 +1681,8 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
                         int rf = 0, rt = 0;
                         if (kofxi_replay_net_pending(rf, rt)) replay_finish(rf, rt);  // la pelea anterior, terminada
                         else kofxi_replay_net_finish({}, {});                         // la cortada no se guarda
-                        netlog("kofxi red: cuadro %d: BACK TO SELECT del anfitrion (%u); el set sigue %u - %u\n", a.frame,
-                               N.bs_count, N.set_wins[0], N.set_wins[1]);
+                        netlog("kofxi red: cuadro %d: BACK TO SELECT de %s (%u); el set sigue %u - %u\n", a.frame,
+                               bs_side == 3 ? "los dos" : bs_side == 1 ? "P1" : "P2", N.bs_count, N.set_wins[0], N.set_wins[1]);
                         if (N.player == 0) kofxi_spect_host_newset(1);
                     }
                     kofxi_dsp_keep_capture(sys);
@@ -2068,7 +2078,7 @@ std::vector<KofxiChatLine> kofxi_net_chat_take() {
 }
 
 bool kofxi_net_back_to_select() {
-    if (!N.base || N.solo || N.player != 0 || !N.started || N.ns_payload.empty() || N.es_open || N.remote_gone) return false;
+    if (!N.base || N.solo || !N.started || N.ns_payload.empty() || N.es_open || N.remote_gone) return false;
     N.bs_request = true;
     return true;
 }

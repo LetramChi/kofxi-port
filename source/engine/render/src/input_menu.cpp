@@ -257,7 +257,7 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
         if (net_.state == 1) return {kNetStartRow, kGapRow, kNetOverlayRow, kNetPadTestRow};
         if (net_.state == 2) {
             std::vector<int> r{kNetChatRow, kNetQuickRow, kNetWheelRow, kNetPhrasesRow, kGapRow3, kNetDelayRow, kGapRow, kNetOverlayRow, kNetPadTestRow, kGapRow2};
-            if (net_.can_back_select) r.push_back(kNetBackSelectRow);  // 0.9.26: solo el anfitrion
+            if (net_.can_back_select) r.push_back(kNetBackSelectRow);  // 0.9.26 (0.9.26.1: los dos jugadores)
             r.push_back(kNetLeaveRow);
             return r;
         }

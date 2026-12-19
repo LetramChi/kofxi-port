@@ -198,7 +198,7 @@ int main(int argc, char** argv) {
                 // lados anotan cuando vuelven y al final se comparan las huellas.
                 if (const char* bs = std::getenv("KOFXI_HARNESS_BACKSEL"); bs && !kofxi_net_resim()) {
                     static bool asked = false, said = false;
-                    if (!asked && G.frame >= std::atoll(bs)) {
+                    if (!asked && *bs && G.frame >= std::atoll(bs)) {
                         asked = true;
                         std::printf("backsel: pedido %s\n", kofxi_net_back_to_select() ? "OK" : "rechazado");
                         std::fflush(stdout);

@@ -2490,7 +2490,9 @@ struct Live {
             }
             if (kofxi_net_status(nsn) && nsn.backselect_count != backsel_seen) {  // 0.9.26: BACK TO SELECT
                 if (nsn.backselect_count > backsel_seen)
-                    show_note(std::string(nsn.player == 1 ? "BACK TO CHARACTER SELECT" : "HOST: BACK TO CHARACTER SELECT") +
+                    show_note((nsn.backselect_side == 3 || nsn.backselect_side == static_cast<unsigned>(nsn.player)
+                                   ? std::string("BACK TO CHARACTER SELECT")
+                                   : std::string(nsn.peer_name[0] ? nsn.peer_name : "OPPONENT") + ": BACK TO CHARACTER SELECT") +
                                   (nsn.ft ? "  -  SET " + std::to_string(nsn.score[0]) + " - " + std::to_string(nsn.score[1])
                                           : std::string()),
                               3000);
@@ -3419,7 +3421,9 @@ struct Live {
         save_settings_if_dirty();
         // Cierre ordenado de la sesion (resumen y entradas en logs/red) antes de relanzar sin red.
         // Primero el aviso de despedida, para que el rival vea "salio de la partida" al instante.
-        if (KofxiNetStatus ls; kofxi_net_status(ls) && ls.started) {  // 0.9.26: el resumen se ve tras relanzar
+        // 0.9.26: el resumen se ve tras relanzar. 0.9.26.1: solo si uno mismo dejo la sesion; si el rival ya se habia
+        // ido, el resumen ya estaba en el aviso final y no se repite.
+        if (KofxiNetStatus ls; kofxi_net_status(ls) && ls.started && !ls.remote_gone) {
             const std::string sum = session_summary(ls);
             if (!sum.empty()) put_env("KOFXI_SESSION_SUMMARY", sum);
         }
@@ -4814,7 +4818,9 @@ struct Live {
     }
 
     void draw_note(std::uint32_t* px, std::uint32_t w, std::uint32_t h, const std::string& t) {
-        const unsigned s = std::max(1u, h / 240u);
+        unsigned s = std::max(1u, h / 240u);
+        // 0.9.26.1: un aviso largo baja de tamano hasta caber en la pantalla del juego.
+        while (s > 1 && static_cast<int>(dream::render::text_width(t, s)) + static_cast<int>(10 * s) > static_cast<int>(w)) --s;
         const int tw = static_cast<int>(dream::render::text_width(t, s)) - static_cast<int>(s);
         const int th = static_cast<int>(dream::render::text_height(s));
         const int x = static_cast<int>(w / 2) - tw / 2, y = static_cast<int>(h / 20);
