@@ -6,7 +6,7 @@ Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. 
 
 ## 0.9.26.1 — unreleased
 
-- **Fixed: the end-of-session notice was wider than the game picture** when the session summary was shown (the text went past both sides). The summary is shorter now (**YOU: SETS 1 - 0 FIGHTS 3 - 2 BEST STREAK 2**, your score first), and the whole notice gets smaller when a line would not fit.
+- **Fixed: the end-of-session notice was wider than the game picture** when the session summary was shown (the text went past both sides). The summary is shorter now (**P1 SETS 1 - 0 FIGHTS 3 - 2 P2 BEST STREAK P1 2**: P1 and P2 as in the side panels, the names are already there), and the whole notice gets smaller when a line would not fit.
 
 ## 0.9.26 — 2026-12-19
 

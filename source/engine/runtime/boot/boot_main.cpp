@@ -3521,6 +3521,9 @@ struct Live {
         unsigned s = std::max(2u, 2u * (w / kGuestWidth));
         // 0.9.26: si una linea no cabe en la pantalla del juego (resumen, informe de la conexion), todo el aviso
         // baja de tamano hasta que quepa.
+        if (const auto cut = session.find("   BEST STREAK");
+            cut != std::string::npos && static_cast<int>(dream::render::text_width(session, s)) + static_cast<int>(20 * s) > static_cast<int>(w))
+            session.erase(cut);  // pantalla angosta: el resumen sin la racha
         while (s > 1) {
             unsigned need = 0;
             for (const std::string* t : {&detail, &hint, &report, &session}) need = std::max(need, dream::render::text_width(*t, s));
@@ -3641,15 +3644,15 @@ struct Live {
         if (r.sets_won + r.sets_lost) t += std::to_string(r.sets_won) + " - " + std::to_string(r.sets_lost) + " SETS   ";
         return t + std::to_string(r.fights_won) + " - " + std::to_string(r.fights_lost) + " FIGHTS";
     }
-    // "YOU: SETS 2 - 1   FIGHTS 8 - 6   BEST STREAK 4" (lo de uno primero); vacio si no se jugo ninguna pelea.
+    // "P1  SETS 2 - 1  FIGHTS 8 - 6  P2   BEST STREAK P1 4" (como los paneles: P1 a la izquierda); vacio si no se
+    // jugo ninguna pelea. La racha va al final: el aviso la quita si no cabe.
     std::string session_summary(const KofxiNetStatus& ns) const {
-        if (ns.player < 1 || ns.player > 2 || ns.wins[0] + ns.wins[1] == 0) return {};
-        const int me = ns.player - 1;
-        std::string t = "YOU:  ";
-        if (ns.sets[0] + ns.sets[1]) t += "SETS " + std::to_string(ns.sets[me]) + " - " + std::to_string(ns.sets[1 - me]) + "   ";
-        t += "FIGHTS " + std::to_string(ns.wins[me]) + " - " + std::to_string(ns.wins[1 - me]);
+        if (ns.wins[0] + ns.wins[1] == 0) return {};
+        std::string t = "P1  ";
+        if (ns.sets[0] + ns.sets[1]) t += "SETS " + std::to_string(ns.sets[0]) + " - " + std::to_string(ns.sets[1]) + "  ";
+        t += "FIGHTS " + std::to_string(ns.wins[0]) + " - " + std::to_string(ns.wins[1]) + "  P2";
         const unsigned best = std::max(sess_best[0], sess_best[1]);
-        if (best >= 2) t += "   BEST STREAK " + std::to_string(best);
+        if (best >= 2) t += std::string("   BEST STREAK ") + (sess_best[0] >= sess_best[1] ? "P1 " : "P2 ") + std::to_string(best);
         return t;
     }
     void stream_write(const std::string& file, const std::string& text) {
