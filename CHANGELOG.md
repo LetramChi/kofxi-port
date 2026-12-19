@@ -13,6 +13,7 @@ Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. 
 - **Session summary.** When a netplay session ends, the final notice shows the sets, the fights and the best win streak of the session; after your own LEAVE it shows once the game has restarted.
 - **Stream files.** **Netplay Info → Stream Files** writes the names, the score and the set to text files in the `stream` folder for OBS. Off by default.
 - **New quick message:** **BACK TO SELECT?** replaces **BYE** (messages you wrote yourself stay as they are).
+- **UPDATE NOW / UPDATE GAME with the AppImage (Linux, Steam Deck).** The game downloads the new AppImage, checks it against `SHA256_Linux.txt`, replaces the one you run (same name, so Steam shortcuts keep working) and restarts. Before, it only opened the download page; it still does on a Mac.
 - **Update notice.** When a newer stable version is published, a **NEW UPDATE AVAILABLE** window comes up over the title screen: **UPDATE NOW**, **SKIP THIS VERSION** or **REMIND ME LATER**. Before, the new version only showed inside the F1 menu.
 
 ## 0.9.25.1 — unreleased
