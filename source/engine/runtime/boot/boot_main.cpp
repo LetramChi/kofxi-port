@@ -850,6 +850,10 @@ dream::render::SystemSettings load_settings(const std::string& path) {
             s.rec_hotkey = value != "off";
         } else if (key == "net_full_stats") {
             s.net_full_stats = value == "on";
+        } else if (key == "update_skip") {  // 0.9.26
+            std::string v = value;
+            if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
+            s.update_skip = v.substr(0, 24);
         } else if (key == "net_name") {
             std::string v = value;
             if (v.size() >= 2 && v.front() == '"' && v.back() == '"') v = v.substr(1, v.size() - 2);
@@ -955,6 +959,7 @@ bool save_settings(const std::string& path, const dream::render::SystemSettings&
         out << '\n';
     }
     if (!s.net_name.empty()) out << "net_name=" << s.net_name << '\n';
+    if (!s.update_skip.empty()) out << "update_skip=" << s.update_skip << '\n';  // 0.9.26
     if (!s.p2_name.empty()) out << "p2_name=" << kofxi_net_clean_name(s.p2_name) << '\n';
     out << "net_names=" << (s.net_show_names ? "on" : "off") << '\n';
     out << "net_score=" << (s.net_show_score ? "on" : "off") << '\n';
@@ -1852,8 +1857,11 @@ struct Live {
             if (std::string pad_note = window.take_pad_notice(); !pad_note.empty()) show_note(pad_note, 3000);
             if (!g_note_text.empty() && std::chrono::steady_clock::now() >= g_note_until) g_note_text.clear();
             const bool note_vis = ui_ok && !g_note_text.empty() && !menu.is_open() && !system.is_open();
+            const bool upd_vis = ui_ok && !menu.is_open() && !system.is_open() &&
+                                 (upd_open || (upd_out != std::chrono::steady_clock::time_point{} &&
+                                               std::chrono::steady_clock::now() - upd_out < std::chrono::milliseconds(200)));
             ui_visible = false;
-            if (ui_ok && (show_fps || net_hud || combo_vis || meter_vis || boxes_vis || dummy_vis || replay_vis || quit_vis || note_vis || menu.is_open() || system.is_open())) {
+            if (ui_ok && (show_fps || net_hud || combo_vis || meter_vis || boxes_vis || dummy_vis || replay_vis || quit_vis || note_vis || upd_vis || menu.is_open() || system.is_open())) {
                 // El cuadro va como sin overlay (la GPU lo copia, sin pasar por la CPU) y todo el texto
                 // va en la capa, a la resolucion con que la ventana muestra el cuadro.
                 if (shown_from_renderer)
@@ -1883,6 +1891,7 @@ struct Live {
                     if (net_hud) draw_net_hud(px, w, h);
                     if (quit_vis) draw_quit_prompt(px, w, h);
                     if (note_vis) draw_note(px, w, h, g_note_text);
+                    if (upd_vis) draw_update_prompt(px, w, h);  // 0.9.26
                     if (full) dream::render::set_layer_view(0, 0, lay.width, lay.height, lay.width, lay.height);
                     if (menu.is_open())
                         menu.draw(px, lay.width, lay.width, lay.height, window.devices());
@@ -2103,6 +2112,7 @@ struct Live {
             pad.buttons = static_cast<std::uint16_t>(
                 ~dream::render::socd_clean(static_cast<std::uint16_t>(~pad.buttons), settings.socd, socd_state[player]));
         if (player == 0 && endset_block) pad.buttons = 0xFFFFu;  // 0.9.25: SET OVER: los botones son de la pantalla
+        if (upd_open) pad.buttons = 0xFFFFu;  // 0.9.26: aviso de version nueva abierto
         if (player < 2 && input_gate[player]) {
             const auto held = static_cast<std::uint16_t>(~pad.buttons);
             input_gate[player] &= held;  // lo que se solto ya vuelve a contar
@@ -2423,6 +2433,8 @@ struct Live {
             rearm_escape = false;
             window.set_escape_quits(true);
         }
+        update_prompt_tick();  // 0.9.26: aviso de version nueva
+        if (update_prompt_input()) return;
         {   // 0.9.24: rueda de frases con el mando, solo en plena partida en red y con el chat encendido.
             KofxiNetStatus wn;
             const bool match = kofxi_net_status(wn) && wn.started && !wn.prefix && !wn.remote_gone;
@@ -3500,6 +3512,146 @@ struct Live {
 
     // 0.9.20: el aviso del fin de cada pelea versus (ganador, racha y marcador; con FT, el set) y las lineas del
     // chat, abajo a la izquierda sobre el juego.
+    // 0.9.26: aviso de version nueva al abrir el juego (solo versiones estables: la consulta usa releases/latest).
+    // Sale una vez por arranque, sin red, sin repeticion y fuera de una pelea; UPDATE NOW instala (Windows) o abre la
+    // pagina de descarga, SKIP THIS VERSION no vuelve a avisar de esa version y REMIND ME LATER avisa al abrir otra vez.
+    bool upd_open = false, upd_offered = false, upd_installing = false;
+    int upd_pick = 0;
+    std::string upd_version, upd_line;
+    std::chrono::steady_clock::time_point upd_in{}, upd_out{};
+    void update_prompt_tick() {
+        if (upd_offered || !g_update_done) return;
+        std::string newer;
+        {
+            std::lock_guard<std::mutex> lock(g_update_mutex);
+            newer = g_update_newer;
+        }
+        if (newer.empty() || newer == settings.update_skip) {
+            if (!newer.empty()) std::fprintf(stderr, "actualizacion: %s disponible (omitida por SKIP THIS VERSION)\n", newer.c_str());
+            upd_offered = true;
+            return;
+        }
+        KofxiNetStatus ns;
+        if (kofxi_net_status(ns) || kofxi_replay_status().playing || menu.is_open() || system.is_open() || chat_typing) return;
+        if (kofxi_fight_view(memory_->ram()).in_fight) return;  // espera a que termine la pelea
+        upd_offered = upd_open = true;
+        upd_pick = 0;
+        upd_version = newer;
+        upd_line.clear();
+        upd_in = std::chrono::steady_clock::now();
+        window.set_escape_quits(false);
+        std::fprintf(stderr, "actualizacion: aviso de la version %s\n", newer.c_str());
+    }
+    void update_prompt_close() {
+        upd_open = false;
+        upd_out = std::chrono::steady_clock::now();
+        arm_input_gate();
+        rearm_escape = true;
+    }
+    // Teclas del aviso (true: se usaron aqui).
+    bool update_prompt_input() {
+        using dream::render::vk::Control;
+        if (!upd_open) return false;
+        if (upd_installing) {  // Windows: la barra de la instalacion; si falla, cualquier boton cierra
+            bool failed = false;
+            {
+                std::lock_guard<std::mutex> lock(g_update_mutex);
+                upd_line = g_update_run.line;
+                failed = g_update_run.failed;
+            }
+            if (failed && (window.pressed(Control::A) || window.pressed(Control::Start) || window.pressed(Control::B) ||
+                           window.pressed(Control::Back)))
+                update_prompt_close();
+            return true;
+        }
+        if (window.pressed(Control::Down)) upd_pick = (upd_pick + 1) % 3;
+        if (window.pressed(Control::Up)) upd_pick = (upd_pick + 2) % 3;
+        int choose = -1;
+        if (window.pressed(Control::A) || window.pressed(Control::Start)) choose = upd_pick;
+        else if (window.pressed(Control::B) || window.pressed(Control::Back)) choose = 2;  // Esc: REMIND ME LATER
+        if (choose == 0) {
+            bool here = false;
+            std::string page;
+            {
+                std::lock_guard<std::mutex> lock(g_update_mutex);
+                here = g_update_info.installable_here();
+                page = g_update_info.page_url;
+            }
+            if (here) {
+                upd_installing = true;
+                start_update_install();  // al terminar, el bucle de siempre relanza el juego
+                std::fprintf(stderr, "actualizacion: UPDATE NOW (%s)\n", upd_version.c_str());
+            } else {
+                kofxi_update_open_page(page);
+                std::fprintf(stderr, "actualizacion: UPDATE NOW: se abre la pagina de descarga\n");
+                update_prompt_close();
+            }
+        } else if (choose == 1) {
+            settings.update_skip = upd_version;
+            settings_dirty = true;
+            save_settings_if_dirty();
+            std::fprintf(stderr, "actualizacion: SKIP THIS VERSION (%s)\n", upd_version.c_str());
+            update_prompt_close();
+        } else if (choose == 2) {
+            std::fprintf(stderr, "actualizacion: REMIND ME LATER\n");
+            update_prompt_close();
+        }
+        return true;
+    }
+    bool draw_update_prompt(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
+        using dream::render::draw_text;
+        using dream::render::fill_rect;
+        using dream::render::text_height;
+        using dream::render::text_width;
+        using dream::render::TextStyle;
+        const auto now = std::chrono::steady_clock::now();
+        float t;
+        if (upd_open) {
+            t = std::min(1.0f, std::chrono::duration<float>(now - upd_in).count() / 0.25f);
+        } else {
+            const float out = std::chrono::duration<float>(now - upd_out).count() / 0.2f;
+            if (upd_out == std::chrono::steady_clock::time_point{} || out >= 1.0f) return false;
+            t = 1.0f - out;
+        }
+        t = t * t * (3 - 2 * t);
+        auto fade = [t](std::uint32_t c) {
+            return (c & 0x00FFFFFFu) | (static_cast<std::uint32_t>(static_cast<float>(c >> 24) * t) << 24);
+        };
+        const unsigned s = std::max(1u, hud_scale(w)), big = 2 * s;
+        const int si = static_cast<int>(s);
+        fill_rect(px, w, w, h, 0, 0, static_cast<int>(w), static_cast<int>(h), fade(0x900A0A12u));
+        const int bw = std::min(static_cast<int>(w) - 8 * si, gx(w, 340)), bh = gy(h, 100);
+        const int bx = (static_cast<int>(w) - bw) / 2;
+        const int by = (static_cast<int>(h) - bh) / 2 + static_cast<int>((1.0f - t) * static_cast<float>(gy(h, 20)));
+        fill_rect(px, w, w, h, bx, by, bw, bh, fade(0xE8141418u));
+        fill_rect(px, w, w, h, bx, by, bw, 3 * si, fade(dream::render::kUiOrange));
+        const int lh = static_cast<int>(text_height(s)) + 4 * si;
+        auto center = [&](int y, const std::string& text, std::uint32_t ink, unsigned sc) {
+            draw_text(px, w, w, h, static_cast<int>(w) / 2 - static_cast<int>(text_width(text, sc)) / 2, y, text,
+                      TextStyle{fade(ink), 0, sc});
+        };
+        int y = by + 8 * si;
+        center(y, "NEW UPDATE AVAILABLE", dream::render::kUiOrange, big);
+        y += static_cast<int>(text_height(big)) + 4 * si;
+        center(y, std::string(KOFXI_VERSION) + "  >  " + upd_version, kHudWhite, s);
+        y += lh + 2 * si;
+        if (upd_installing) {
+            center(y, upd_line.empty() ? "STARTING THE UPDATE..." : upd_line, kHudYellow, s);
+            return true;
+        }
+        static const char* const kItems[] = {"UPDATE NOW", "SKIP THIS VERSION", "REMIND ME LATER"};
+        const int iw = static_cast<int>(text_width("> SKIP THIS VERSION", s));
+        for (int i = 0; i < 3; ++i) {
+            const bool sel = i == upd_pick;
+            const int x = static_cast<int>(w) / 2 - iw / 2;
+            if (sel) fill_rect(px, w, w, h, x - 3 * si, y - 2 * si, iw + 6 * si, lh - si, fade(0x5028A0F0u));
+            draw_text(px, w, w, h, x, y, std::string(sel ? "> " : "  ") + kItems[i], TextStyle{fade(sel ? kHudWhite : kHudGrey), 0, s});
+            y += lh;
+        }
+        center(by + bh - lh, "UP / DOWN: CHOOSE    A / ENTER: OK", kHudGrey, s);
+        return true;
+    }
+
     // 0.9.25: pantalla SET OVER (fin de set). Fondo translucido como el de los paneles laterales; entra en 250 ms
     // (se oscurece el juego y el recuadro sube) y sale en 200 ms al decidirse. Devuelve true mientras se ve.
     KofxiNetStatus endset_last{};

@@ -201,6 +201,7 @@ struct SystemSettings {
     // Nombre del jugador en red (fase 9.4): hasta 24 caracteres A-Z 0-9 espacio - . | (boot_main pone
     // el del PC si esta vacio).
     std::string net_name;
+    std::string update_skip;  // 0.9.26: version nueva que el jugador eligio no instalar (SKIP THIS VERSION); config
     std::string p2_name;          // 9.9.3: nombre del jugador 2 sin red (vacio: PLAYER 2)
     // Overlay de la partida en red (fase 9.4b), como las opciones de Fightcade: nombres, marcador y el
     // detalle de la linea de FPS y red (que se enciende con show_fps / F10).

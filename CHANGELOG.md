@@ -4,6 +4,10 @@ What changed in each version of the KOF XI Atomiswave PC port. Downloads are on 
 
 Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. Version 0.9.13 follows 9.12.1.
 
+## 0.9.26 — unreleased
+
+- **Update notice.** When a newer stable version is published, a **NEW UPDATE AVAILABLE** window comes up over the title screen: **UPDATE NOW**, **SKIP THIS VERSION** or **REMIND ME LATER**. Before, the new version only showed inside the F1 menu.
+
 ## 0.9.25.1 — unreleased
 
 - **SET OVER: just NEW SET or LEAVE.** The next set keeps the same format; the screen no longer proposes another one (with proposals going both ways the players might never agree). To play another format, choose LEAVE and the host changes **Netplay → Set**.
