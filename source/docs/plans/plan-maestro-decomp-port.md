@@ -96,6 +96,8 @@ Native board services (2026-12-18, 0.9.25). The [native services plan](plan-serv
 
 Netplay usability (2026-12-19, 0.9.26). NEW SET now stays in the same netplay session (a snapshot of character select taken at session frame 0 is loaded on a frame the host sets; the old relaunch is only the fallback), BACK TO SELECT for the host (a bit of the host's input, so both sides act on the same frame under rollback; the set score stays), F1 opens on Netplay during a match, a record per opponent, a session summary, stream files for OBS, the update notice window and in-game updates of the AppImage. `make endset-test` compares both sides after NEW SET and after BACK TO SELECT. All of it is outside `KOFXI_SIM_ID` (still 33e1d20a); it does not change any package state.
 
+Netplay fixes (2026-12-19, 0.9.26.1). BACK TO SELECT for both players, only before the fight starts (a bit 15 in each side's input; the scene check runs on the frame's RAM, the same on both sides). Netplay always uses the port's board backups (`recomp/defaults/standard/`, embedded by `scripts/gen_standard_saves.py`: AREA OTHER, ENGLISH, DIFFICULTY 6, BLOOD ON, the SXA_CREDIT counters at 0), and a new installation gets them too. A NEW SET that cannot start in the session ends it (offline) instead of relaunching. BOARD TEST turns Run-Ahead off until the TEST menu is left: the in-process restart with Run-Ahead ran at 0.19x; the cause is still open (it needs the real data to measure). `make lobby-test` checks the backups the guest receives. Outside `KOFXI_SIM_ID` (still 33e1d20a).
+
 ## 4. State of the project (2026-11-13, quoted; Sessions row corrected 2026-11-15)
 
 This is a snapshot for orientation, not live state; package files hold the current state.

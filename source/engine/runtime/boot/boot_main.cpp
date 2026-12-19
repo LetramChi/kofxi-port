@@ -3255,8 +3255,20 @@ struct Live {
         if (kofxi_net_status(ns) && ns.remote_gone && ns.remote_reason == 1 && ns.started && !reconnect_tried && net_lobby == 0)
             reconnect_start(ns);
         // 0.9.25: NEW SET por una sesion nueva. 0.9.26: solo de respaldo (motivo 5); lo normal es en esta misma sesion.
-        if (kofxi_net_status(ns) && ns.remote_gone && ns.remote_reason == 5 && ns.started && !reconnect_tried && net_lobby == 0)
-            reconnect_start(ns, static_cast<int>(ns.endset_next_ft));
+        // 0.9.26.1: si el set nuevo no puede empezar en la sesion, ya no se relanza para reconectar: la sesion termina
+        // y se juega offline (aviso COULD NOT START THE NEXT SET). KOFXI_NET_NEWSET_RELAUNCH=1 vuelve a relanzar.
+        if (kofxi_net_status(ns) && ns.remote_gone && ns.remote_reason == 5 && ns.started && !reconnect_tried && net_lobby == 0) {
+            const char* rl = std::getenv("KOFXI_NET_NEWSET_RELAUNCH");
+            if (rl && *rl == '1') {
+                reconnect_start(ns, static_cast<int>(ns.endset_next_ft));
+            } else {
+                reconnect_tried = true;
+                next_set = true;
+                next_set_ft = ns.endset_next_ft;
+                reconnect_failed = true;
+                std::fprintf(stderr, "kofxi red: el set nuevo no pudo empezar en la sesion; termina y se juega offline\n");
+            }
+        }
         if (kofxi_net_status(ns)) {
             st.state = 2;
             {
@@ -3508,6 +3520,7 @@ struct Live {
                                       : "STARTING... " + std::to_string(std::max<long long>(0, left));
             hint = reconnect_failed ? "ENTER OR A: PLAY OFFLINE    F1: MENU" : "ENTER OR A: CANCEL AND PLAY OFFLINE";
             band = reconnect_failed ? dream::render::kUiOrange : 0xFF3CB43Cu;
+            if (reconnect_failed) session = session_summary(ns);  // 0.9.26.1
         } else if (ns.remote_gone && ns.remote_reason == 4) {  // 0.9.25: SET OVER sin revancha
             const std::string rival = ns.peer_name[0] ? ns.peer_name : "OPPONENT";
             title = "SET OVER";
