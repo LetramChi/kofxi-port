@@ -177,6 +177,16 @@ bool restart_process() {
         struct stat st {};
         if (::fstat(fd, &st) == 0 && S_ISSOCK(st.st_mode)) ::fcntl(fd, F_SETFD, FD_CLOEXEC);
     }
+    // 0.9.26: tras actualizar el AppImage se abre el archivo nuevo (su arranque monta la version nueva); el
+    // programa de g_command esta dentro del montaje viejo.
+    if (const char* app = std::getenv("KOFXI_RESTART_APPIMAGE"); app && *app) {
+        static std::string target;
+        target = app;
+        ::unsetenv("KOFXI_RESTART_APPIMAGE");
+        argv[0] = target.data();
+        execv(target.c_str(), argv.data());
+        std::perror("kofxi restart (AppImage)");
+    }
     execvp(g_command.front().c_str(), argv.data());
 #endif
     std::perror("kofxi restart");

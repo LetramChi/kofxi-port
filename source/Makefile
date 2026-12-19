@@ -602,7 +602,8 @@ update-test:
 	  rm -f kit.zip && cd kit && zip -qr ../kit.zip KOFXI_9.9.2_Windows_x64
 	cc -O2 -w -Iengine/third_party/libchdr/deps/miniz-3.1.2 -c engine/third_party/libchdr/deps/miniz-3.1.2/miniz.c -o build/update-test/miniz.o
 	c++ -std=c++20 -O1 -Irecomp/devices -Iengine/third_party/libchdr/deps/miniz-3.1.2 recomp/tests/test_update.cpp recomp/devices/kofxi_update.cpp recomp/devices/kofxi_prepare.cpp recomp/devices/kofxi_http.cpp build/update-test/miniz.o -o build/update-test/test $(if $(findstring Windows,$(OS)),,-lcurl)
-	cd build/update-test && ./test kit.zip $$(sha256sum kit.zip | cut -d' ' -f1)
+	cd build/update-test && python3 -c "import sys; sys.stdout.buffer.write(b'\\x7fELF' + b'n' * 1000)" > img.bin && \
+	  ./test kit.zip $$(sha256sum kit.zip | cut -d' ' -f1) $$(sha256sum img.bin | cut -d' ' -f1)
 .PHONY: update-test
 
 # Pruebas del menu F2 tal como va en Windows (KOFXI_WINDOWS_UI), sin ventana ni Vulkan (fase 9.9.2).

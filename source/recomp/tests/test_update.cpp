@@ -95,5 +95,40 @@ int main(int argc, char** argv) {
     CHECK(slurp(root / "backup/kofxi_boot.exe") == "COPIA VIEJA");
     CHECK(slurp(root / "KOFXI.exe") == "EXE NUEVO");
     std::printf("resultado: %s\n", fails ? "FALLA" : "ok");
+    // 3) 0.9.26: AppImage (Linux).
+    {
+        const std::string rel =
+            R"({"html_url":"https://github.com/LetramChi/kofxi-port/releases/tag/v0.9.26","tag_name":"v0.9.26","assets":[)"
+            R"({"browser_download_url":"https://github.com/LetramChi/kofxi-port/releases/download/v0.9.26/KOFXI_0.9.26_Linux_x86_64.AppImage"},)"
+            R"({"browser_download_url":"https://github.com/LetramChi/kofxi-port/releases/download/v0.9.26/SHA256_Linux.txt"},)"
+            R"({"browser_download_url":"https://github.com/LetramChi/kofxi-port/releases/download/v0.9.26/SHA256.txt"}]})";
+        KofxiUpdateInfo li;
+        CHECK(kofxi_update_parse_release(rel, li));
+        CHECK(li.installable_appimage());
+        CHECK(!li.installable());  // sin el zip de Windows
+        CHECK(li.sha_linux_url.find("SHA256_Linux.txt") != std::string::npos);
+        const std::string img = std::string("\x7f" "ELF") + std::string(1000, 'n');
+        // sha256 de img, calculado con la misma funcion que usa la instalacion (via una pasada fallida no sirve):
+        const std::string txt = "0000000000000000000000000000000000000000000000000000000000000000  other.zip\r\n"
+                                "ABCDEF0000000000000000000000000000000000000000000000000000000000  KOFXI_0.9.26_Linux_x86_64.AppImage\n";
+        CHECK(kofxi_update_sha_for(txt, "kofxi_0.9.26_linux_x86_64.appimage") ==
+              "abcdef0000000000000000000000000000000000000000000000000000000000");
+        CHECK(kofxi_update_sha_for(txt, "missing.appimage").empty());
+        const fs::path dir = fs::absolute("upd_appimage");
+        fs::remove_all(dir);
+        const fs::path app = dir / "KOFXI_0.9.25_Linux_x86_64.AppImage";
+        put(app, "\x7f" "ELF VIEJO");
+        std::string e2;
+        CHECK(!kofxi_update_apply_appimage(img, std::string(64, '0'), app, e2));  // SHA que no coincide
+        CHECK(slurp(app) == "\x7f" "ELF VIEJO");
+        CHECK(!fs::exists(fs::path(app.string() + ".new")));
+        CHECK(argc >= 4);
+        if (argc >= 4) {
+            CHECK(kofxi_update_apply_appimage(img, argv[3], app, e2));
+            CHECK(slurp(app) == img);
+            CHECK(slurp(fs::path(app.string() + ".old")) == "\x7f" "ELF VIEJO");
+            CHECK((fs::status(app).permissions() & fs::perms::owner_exec) != fs::perms::none);
+        }
+    }
     return fails ? 1 : 0;
 }

@@ -18,6 +18,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #else
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
 #endif
@@ -184,6 +185,8 @@ bool kofxi_update_parse_release(const std::string& json, KofxiUpdateInfo& out) {
         const std::string file = lower(url.substr(url.find_last_of('/') + 1));
         if (file.size() > 16 && file.compare(file.size() - 16, 16, "_windows_x64.zip") == 0) out.zip_url = url;
         else if (file == "sha256.txt") out.sha_url = url;
+        else if (file.size() > 22 && file.compare(file.size() - 22, 22, "_linux_x86_64.appimage") == 0) out.appimage_url = url;
+        else if (file == "sha256_linux.txt") out.sha_linux_url = url;
     }
     // Pagina del release (html_url del release, no la de un adjunto).
     std::size_t h = 0;
@@ -285,8 +288,124 @@ bool kofxi_update_apply_zip(const std::string& zip, const std::string& expected_
     return true;
 }
 
+std::string kofxi_update_sha_for(const std::string& sha_txt, const std::string& suffix) {
+    const std::string want = lower(suffix);
+    std::size_t a = 0;
+    while (a < sha_txt.size()) {
+        std::size_t b = sha_txt.find('\n', a);
+        if (b == std::string::npos) b = sha_txt.size();
+        std::string line = sha_txt.substr(a, b - a);
+        a = b + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        if (line.size() < 66) continue;
+        const std::string hash = line.substr(0, 64);
+        if (!std::all_of(hash.begin(), hash.end(), [](char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; }))
+            continue;
+        const std::string name = lower(line);
+        if (name.size() >= want.size() && name.compare(name.size() - want.size(), want.size(), want) == 0) return lower(hash);
+    }
+    return {};
+}
+
+bool kofxi_update_apply_appimage(const std::string& image, const std::string& expected_sha, const fs::path& target,
+                                 std::string& error_en) {
+    const std::string got = kofxi_sha256_hex(reinterpret_cast<const std::uint8_t*>(image.data()), image.size());
+    if (lower(got) != lower(expected_sha)) {
+        std::fprintf(stderr, "actualizacion: el SHA-256 del AppImage no coincide (%s, se esperaba %s)\n", got.c_str(),
+                     expected_sha.c_str());
+        error_en = "THE DOWNLOAD IS DAMAGED (SHA-256 DOES NOT MATCH)";
+        return false;
+    }
+    if (image.size() < 4 || image.compare(1, 3, "ELF") != 0) {
+        error_en = "THE DOWNLOAD IS NOT AN APPIMAGE";
+        return false;
+    }
+    const fs::path fresh = with_suffix(target, ".new"), old = with_suffix(target, ".old");
+    std::error_code ec;
+    {
+        std::ofstream f(fresh, std::ios::binary | std::ios::trunc);
+        f.write(image.data(), static_cast<std::streamsize>(image.size()));
+        f.close();
+        if (!f) {
+            fs::remove(fresh, ec);
+            std::fprintf(stderr, "actualizacion: no se pudo escribir %s\n", fresh.string().c_str());
+            error_en = "CANNOT WRITE NEXT TO THE APPIMAGE (NO PERMISSION OR NO SPACE)";
+            return false;
+        }
+    }
+#ifndef _WIN32
+    ::chmod(fresh.c_str(), 0755);
+#endif
+    fs::remove(old, ec);
+    if (!rename_over(target, old)) {
+        fs::remove(fresh, ec);
+        error_en = "CANNOT REPLACE THE APPIMAGE";
+        return false;
+    }
+    if (!rename_over(fresh, target)) {
+        rename_over(old, target);  // se deja como estaba
+        fs::remove(fresh, ec);
+        error_en = "CANNOT REPLACE THE APPIMAGE";
+        return false;
+    }
+    std::fprintf(stderr, "actualizacion: AppImage reemplazado (%s; el anterior queda como %s)\n", target.string().c_str(),
+                 old.filename().string().c_str());
+    return true;
+}
+
+namespace {
+// 0.9.26: Linux con AppImage: baja SHA256_Linux.txt y el AppImage nuevo, y reemplaza el que corre.
+bool install_appimage(const KofxiUpdateInfo& info, const fs::path& target, const KofxiUpdateProgress& progress,
+                      std::string& error_en) {
+    std::fprintf(stderr, "actualizacion: a la %s desde %s\n", info.version.c_str(), info.appimage_url.c_str());
+    if (progress) progress(-1, "CHECKING THE DOWNLOAD...");
+    KofxiHttpResult sha;
+    if (!kofxi_http_download(info.sha_linux_url, sha, 4096, {}, 15000) || sha.status != 200) {
+        std::fprintf(stderr, "actualizacion: SHA256_Linux.txt: %s %d\n", sha.error.c_str(), sha.status);
+        error_en = "COULD NOT DOWNLOAD SHA256_LINUX.TXT";
+        return false;
+    }
+    const std::string file = info.appimage_url.substr(info.appimage_url.find_last_of('/') + 1);
+    std::string expected = kofxi_update_sha_for(sha.body, file);
+    if (expected.empty()) expected = kofxi_update_sha_for(sha.body, "_linux_x86_64.appimage");
+    if (expected.size() != 64) {
+        error_en = "SHA256_LINUX.TXT IS NOT VALID";
+        return false;
+    }
+    KofxiHttpResult img;
+    int last = -2;
+    const bool ok = kofxi_http_download(info.appimage_url, img, kMaxZip, [&](std::size_t done, std::size_t total) {
+        const int pct = total ? static_cast<int>(done * 100 / total) : -1;
+        if (pct != last && progress) {
+            last = pct;
+            progress(pct, pct >= 0 ? "DOWNLOADING V" + info.version + "... " + std::to_string(pct) + "%"
+                                   : "DOWNLOADING V" + info.version + "...");
+        }
+    }, 60000);
+    if (!ok || img.status != 200) {
+        std::fprintf(stderr, "actualizacion: descarga: %s %d\n", img.error.c_str(), img.status);
+        error_en = "THE DOWNLOAD FAILED (CHECK THE INTERNET CONNECTION)";
+        return false;
+    }
+    if (progress) progress(100, "INSTALLING...");
+    return kofxi_update_apply_appimage(img.body, expected, target, error_en);
+}
+}  // namespace
+
 bool kofxi_update_install(const KofxiUpdateInfo& info, const fs::path& root, const KofxiUpdateProgress& progress,
                           std::string& error_en) {
+#if defined(__linux__)
+    if (const char* app = std::getenv("APPIMAGE"); app && *app) {
+        if (!info.installable_appimage()) {
+            error_en = "THIS RELEASE HAS NO APPIMAGE OR SHA256_LINUX.TXT";
+            return false;
+        }
+        if (!install_appimage(info, fs::path(app), progress, error_en)) return false;
+        // El relanzamiento tiene que abrir el AppImage nuevo, no el programa del montaje viejo (kofxi_restart).
+        ::setenv("KOFXI_RESTART_APPIMAGE", app, 1);
+        return true;
+    }
+#endif
     if (!info.installable()) {
         error_en = "THIS RELEASE HAS NO WINDOWS ZIP OR SHA256.TXT";
         return false;
