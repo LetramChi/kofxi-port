@@ -87,12 +87,20 @@ struct KofxiNetStatus {
     // sube en 1 con cada set nuevo hecho asi (para el cartel SET n).
     bool endset_starting = false;
     unsigned newset_count = 0;
+    // 0.9.26: BACK TO SELECT. can_back_select: este es el anfitrion y se puede pedir ahora; backselect_count sube
+    // en 1 cada vez que los dos vuelven a la seleccion asi (para el aviso).
+    bool can_back_select = false;
+    unsigned backselect_count = 0;
 };
 bool kofxi_net_status(KofxiNetStatus& out);
 
 // 0.9.25: fin de set. 1 NEW SET (o quitarlo), 2 LEAVE, 3 / 4 formato siguiente / anterior para el proximo set
 // (FT3, FT5, FT10, CASUAL). Sin efecto si la votacion no esta abierta o ya se decidio.
 void kofxi_net_endset_action(int action);
+
+// 0.9.26: BACK TO SELECT (solo el anfitrion): los dos vuelven a la seleccion de personajes; el marcador del set sigue
+// y la pelea en curso no cuenta. false si ahora no se puede.
+bool kofxi_net_back_to_select();
 // Pruebas (banco de red): abre la votacion como si P1 hubiera ganado un FT5 por 5 - 3.
 void kofxi_net_endset_test_open();
 

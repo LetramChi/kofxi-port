@@ -194,6 +194,22 @@ int main(int argc, char** argv) {
                         std::_Exit(0);
                     }
                 }
+                // 0.9.26: BACK TO SELECT. KOFXI_HARNESS_BACKSEL=<cuadro>: el anfitrion lo pide en ese cuadro; los dos
+                // lados anotan cuando vuelven y al final se comparan las huellas.
+                if (const char* bs = std::getenv("KOFXI_HARNESS_BACKSEL"); bs && !kofxi_net_resim()) {
+                    static bool asked = false, said = false;
+                    if (!asked && G.frame >= std::atoll(bs)) {
+                        asked = true;
+                        std::printf("backsel: pedido %s\n", kofxi_net_back_to_select() ? "OK" : "rechazado");
+                        std::fflush(stdout);
+                    }
+                    KofxiNetStatus bst;
+                    if (!said && kofxi_net_status(bst) && bst.backselect_count > 0) {
+                        said = true;
+                        std::printf("backsel: vuelta a la seleccion\n");
+                        std::fflush(stdout);
+                    }
+                }
                 if (expect_desync) {  // tras detectarla sigue 90 cuadros: el otro lado tambien tiene que verla
                     static long long seen_at = -1;
                     KofxiNetStatus st;
@@ -214,7 +230,8 @@ int main(int argc, char** argv) {
         }
     }
 done:
-    if (KofxiNetStatus ns; std::getenv("KOFXI_HARNESS_ENDSET") && kofxi_net_status(ns) && ns.newset_count > 0) {
+    if (KofxiNetStatus ns; (std::getenv("KOFXI_HARNESS_ENDSET") || std::getenv("KOFXI_HARNESS_BACKSEL")) &&
+                           kofxi_net_status(ns) && (ns.newset_count > 0 || ns.backselect_count > 0)) {
         // 0.9.26: hubo set nuevo en la sesion: se escriben las huellas para comparar con el otro lado.
         kofxi_net_finish();
         if (FILE* o = std::fopen(argv[3], "w")) {

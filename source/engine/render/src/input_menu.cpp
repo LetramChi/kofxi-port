@@ -255,7 +255,12 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
     if (page == kNetplayPage) {
         // TEST CONTROLLER tambien mientras se espera al rival y durante la partida (fase 9.4).
         if (net_.state == 1) return {kNetStartRow, kGapRow, kNetOverlayRow, kNetPadTestRow};
-        if (net_.state == 2) return {kNetChatRow, kNetQuickRow, kNetWheelRow, kNetPhrasesRow, kGapRow3, kNetDelayRow, kGapRow, kNetOverlayRow, kNetPadTestRow, kGapRow2, kNetLeaveRow};
+        if (net_.state == 2) {
+            std::vector<int> r{kNetChatRow, kNetQuickRow, kNetWheelRow, kNetPhrasesRow, kGapRow3, kNetDelayRow, kGapRow, kNetOverlayRow, kNetPadTestRow, kGapRow2};
+            if (net_.can_back_select) r.push_back(kNetBackSelectRow);  // 0.9.26: solo el anfitrion
+            r.push_back(kNetLeaveRow);
+            return r;
+        }
         std::vector<int> rows{kNetNameRow, kNetModeRow};
         if (settings_.net_host) {
             rows.push_back(kNetDelayRow);
@@ -634,6 +639,7 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
                 : settings_.net_host ? "WAIT FOR PLAYER 2" : settings_.net_watch ? "WATCH THE MATCH" : "CONNECT");
             break;
         case kNetLeaveRow: act(armed_ == kNetLeaveRow ? "REALLY LEAVE?" : "LEAVE NETPLAY"); break;
+        case kNetBackSelectRow: act(armed_ == kNetBackSelectRow ? "REALLY GO BACK?" : "BACK TO SELECT"); break;
         // --- REPLAYS ---
         case kReplaySaveRow: val("SAVE REPLAYS", onoff(settings_.save_replays)); break;
         default:
@@ -775,6 +781,9 @@ std::string SystemMenu::help_of(int id) const {
         case kNetOverlayRow: return "WHAT YOU SEE DURING NETPLAY.";
         case kNetStartRow: return net_.state == 1 ? "STOPS WAITING." : "STARTS.";
         case kNetLeaveRow: return armed_ == kNetLeaveRow ? "ENTER AGAIN: LEAVES AND RESTARTS OFFLINE." : "LEAVES AND RESTARTS OFFLINE.";
+        case kNetBackSelectRow:
+            return armed_ == kNetBackSelectRow ? "ENTER AGAIN: BOTH PLAYERS GO BACK TO CHARACTER SELECT. ANYTHING ELSE: NO."
+                                               : "BOTH PLAYERS PICK AGAIN. THE SET SCORE STAYS; THIS FIGHT DOES NOT COUNT.";
         case kReplaySaveRow: return "EVERY FIGHT IS SAVED BY ITSELF (OFFLINE AND NETPLAY).";
         default:
             if (id >= kNetFound0 && id <= kNetFound3) return "A MATCH WAITING ON YOUR NETWORK. ENTER JOINS IT.";
@@ -835,6 +844,11 @@ void SystemMenu::open(const SystemSettings& settings, bool launcher) {
         const int n = static_cast<int>(visible_rows().size());
         row_ = n > 0 ? std::clamp(resume_row_, 0, n - 1) : 0;
         if (n == 0) { page_ = kHomePage; row_ = 0; }
+    }
+    // 0.9.26: en una partida en red F1 abre siempre en NETPLAY, en la primera fila (chat, delay, BACK TO SELECT...).
+    if (!launcher && net_.state == 2) {
+        page_ = kNetplayPage;
+        row_ = 0;
     }
 }
 
@@ -1381,6 +1395,14 @@ SystemMenu::Action SystemMenu::activate() {
         }
         armed_ = -1;
         return Action::NetLeave;
+    }
+    if (id == kNetBackSelectRow) {  // 0.9.26: dos veces, como LEAVE NETPLAY
+        if (armed_ != id) {
+            armed_ = id;
+            return Action::None;
+        }
+        armed_ = -1;
+        return Action::NetBackSelect;
     }
     if (id >= kNetFound0 && id <= kNetFound3) {
         const auto i = static_cast<std::size_t>(id - kNetFound0);

@@ -604,7 +604,8 @@ void client_run(std::string host, std::string name) {
                         while (contig < have.size() && have[contig]) ++contig;
                     }
                 } else if (type == 'N' && sid != 0) {
-                    // 0.9.26: set nuevo: se deja lo que se veia y se vuelve a entrar (mismo anfitrion).
+                    // 0.9.26: set nuevo o vuelta a la seleccion: se deja lo que se veia y se vuelve a entrar.
+                    const unsigned why_n = r.u8();
                     if (started_live) kofxi_replay_live_end();
                     started_live = have_frames_reply = waiting_start = desync_saved = false;
                     sid = raw = chunks = got_count = 0;
@@ -616,8 +617,8 @@ void client_run(std::string host, std::string name) {
                     contig = fed = live_frame = 0;
                     last_hello = 0;
                     deadline = t + 60.0;
-                    set_status(2, "NEXT SET: LOADING THE MATCH...", 0);
-                    std::fprintf(stderr, "espectador: set nuevo; vuelve a entrar\n");
+                    set_status(2, why_n == 1 ? "BACK TO CHARACTER SELECT: LOADING..." : "NEXT SET: LOADING THE MATCH...", 0);
+                    std::fprintf(stderr, "espectador: %s; vuelve a entrar\n", why_n == 1 ? "vuelta a la seleccion" : "set nuevo");
                 } else if (type == 'X') {
                     finish(4, "THE MATCH IS OVER");
                     net->free_data(x->addr.data);
@@ -773,12 +774,14 @@ bool kofxi_spect_host_packet(const void* addr, unsigned addr_len, const unsigned
 
 // 0.9.26: NEW SET en la misma sesion. Lo que tienen los espectadores ya no sigue (el juego cargo la foto de la
 // seleccion de personajes): se les avisa con N, vuelven a entrar solos y bajan un estado nuevo, tomado despues.
-void kofxi_spect_host_newset() {
+// why: 0 set nuevo, 1 el anfitrion volvio a la seleccion de personajes.
+void kofxi_spect_host_newset(unsigned why) {
     if (!H.on) return;
     for (const auto& sp : H.specs)
-        for (int i = 0; i < 3; ++i) send_to(sp.addr, W('N').u8(0));
+        for (int i = 0; i < 3; ++i) send_to(sp.addr, W('N').u8(why));
     if (!H.specs.empty())
-        std::fprintf(stderr, "espectadores: set nuevo; %zu vuelven a entrar con un estado nuevo\n", H.specs.size());
+        std::fprintf(stderr, "espectadores: %s; %zu vuelven a entrar con un estado nuevo\n",
+                     why == 1 ? "vuelta a la seleccion" : "set nuevo", H.specs.size());
     H.specs.clear();
     H.snap.reset();
     publish_count();

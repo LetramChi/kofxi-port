@@ -2096,6 +2096,7 @@ struct Live {
     mutable std::uint16_t input_gate[2] = {0, 0};
     bool endset_block = false;  // 0.9.25: SET OVER abierta
     unsigned newset_seen = 0;   // 0.9.26: sets nuevos ya anunciados
+    unsigned backsel_seen = 0;  // 0.9.26: vueltas a la seleccion ya anunciadas
     bool menu_was_open = false;
     void arm_input_gate() {
         for (unsigned p = 0; p < 2; ++p) {
@@ -2482,6 +2483,14 @@ struct Live {
                               2500);
                 newset_seen = nsn.newset_count;
             }
+            if (kofxi_net_status(nsn) && nsn.backselect_count != backsel_seen) {  // 0.9.26: BACK TO SELECT
+                if (nsn.backselect_count > backsel_seen)
+                    show_note(std::string(nsn.player == 1 ? "BACK TO CHARACTER SELECT" : "HOST: BACK TO CHARACTER SELECT") +
+                                  (nsn.ft ? "  -  SET " + std::to_string(nsn.score[0]) + " - " + std::to_string(nsn.score[1])
+                                          : std::string()),
+                              3000);
+                backsel_seen = nsn.backselect_count;
+            }
         }
         {   // 0.9.25: SET OVER: A / Enter NEW SET, B / Esc LEAVE. 0.9.25.1: sin cambiar el formato (el siguiente set
             // es el mismo; para otro, LEAVE y Netplay > Set del anfitrion): con propuestas cruzadas podia no haber acuerdo.
@@ -2740,6 +2749,11 @@ struct Live {
                 }
                 else if (action == dream::render::SystemMenu::Action::NetLeave)
                     net_leave();
+                else if (action == dream::render::SystemMenu::Action::NetBackSelect) {
+                    const bool ok = kofxi_net_back_to_select();
+                    close_system();
+                    if (!ok) show_note("BACK TO SELECT IS NOT POSSIBLE RIGHT NOW", 2500);
+                }
                 else if (action == dream::render::SystemMenu::Action::ReplayPlay) {
                     const int pick = system.replay_pick();
                     std::string why;
@@ -3221,6 +3235,7 @@ struct Live {
             }
             st.delay = static_cast<int>(ns.delay);
             st.delay_auto = ns.delay_auto;
+            st.can_back_select = ns.can_back_select;
             st.line2 = "PING " + std::to_string(ns.ping) + " MS  DELAY YOU " + std::to_string(ns.delay) + " / RIVAL " +
                        std::to_string(ns.rival_delay) + "  ROLLBACK " + std::to_string(ns.window);
             st.line3 = ns.desync              ? "DESYNC DETECTED"

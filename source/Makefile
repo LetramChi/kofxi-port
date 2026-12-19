@@ -708,6 +708,15 @@ endset-test: net-harness-test
 	  run "P2 sale" "260:new" "300:leave" "endset: END why 2" "endset: END why 1" && \
 	  run "nadie confirma" "" "" "endset: END why 3" "endset: END why 3" && \
 	  echo "fin de set: los dos lados deciden lo mismo en los 4 casos"
+	# 0.9.26: BACK TO SELECT del anfitrion: los dos vuelven en el mismo cuadro y siguen iguales.
+	cd build/net-harness && K=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef && rm -rf logs b0.txt b1.txt && \
+	  export KOFXI_NET_SIM=lat=30,jitter=10,loss=2 KOFXI_NET_NO_CHECKSUM=1 KOFXI_HARNESS_BACKSEL=400 && \
+	  (KOFXI_NET="port=7307,peer=127.0.0.1:7308,player=0,delay=2,window=8,ft=5,key=$$K" timeout 60 ./harness 0 1200 b0.txt > b0.out 2>&1 &); \
+	  KOFXI_NET="port=7308,peer=127.0.0.1:7307,player=1,delay=2,window=8,key=$$K" timeout 60 ./harness 1 1200 b1.txt > b1.out 2>&1; sleep 2; \
+	  grep -q "^backsel: pedido OK" b0.out && grep -q "^backsel: vuelta" b0.out && grep -q "^backsel: vuelta" b1.out && \
+	  python3 -c "import sys; a=dict(l.split() for l in open('b0.txt')); b=dict(l.split() for l in open('b1.txt')); \
+	  c=[f for f in a if f in b and int(f) < 1150]; bad=[f for f in c if a[f]!=b[f]]; \
+	  print('BACK TO SELECT: %d cuadros comparados, %d distintos' % (len(c), len(bad))); sys.exit(1 if bad or len(c) < 1000 else 0)"
 .PHONY: endset-test
 
 # Sala (0.9.17): dos procesos se saludan por UDP local y acuerdan la misma clave de partida (nueva cada vez).

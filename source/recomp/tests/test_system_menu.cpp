@@ -420,6 +420,12 @@ TEST_CASE("during a netplay session the left column hides training, game and res
     st.state = 2;
     menu.set_net_status(st);
     menu.open(SystemSettings{});
+    // 0.9.26: en partida F1 abre ya en NETPLAY, en la primera fila (SAY); BACK vuelve a la columna izquierda.
+    CHECK(menu.right_focus());
+    CHECK(menu.current_label() == "SAY");
+    CHECK_FALSE(menu.select_label("BACK TO SELECT"));  // solo el anfitrion
+    CHECK(menu.back() == SystemMenu::Action::None);
+    CHECK_FALSE(menu.right_focus());
     CHECK_FALSE(menu.select_label("TRAINING"));
     CHECK_FALSE(menu.select_label("PRACTICE"));
     CHECK_FALSE(menu.select_label("GAME"));
@@ -614,7 +620,7 @@ TEST_CASE("NETPLAY > NETPLAY INFO: stats detail, spectator count and live info")
     st.state = 2;
     net.set_net_status(st);
     net.open(SystemSettings{});
-    go(net, "NETPLAY");
+    CHECK(net.right_focus());  // 0.9.26: ya en NETPLAY
     pick(net, "NETPLAY INFO");
     CHECK(net.activate() == SystemMenu::Action::None);
     CHECK(net.current_label() == "STATS DETAIL");
@@ -816,4 +822,26 @@ TEST_CASE("0.9.25: GAME > ARCADE BOARD holds free play and, once the board is kn
     pick(known, "ATTRACT SOUND");
     known.activate();
     CHECK_FALSE(known.settings().board_attract_sound);
+}
+
+TEST_CASE("0.9.26: the host gets BACK TO SELECT in NETPLAY; it asks twice") {
+    SystemMenu menu;
+    NetMenuStatus st;
+    st.state = 2;
+    st.can_back_select = true;
+    menu.set_net_status(st);
+    menu.open(SystemSettings{});
+    CHECK(menu.right_focus());
+    pick(menu, "BACK TO SELECT");
+    CHECK(menu.activate() == SystemMenu::Action::None);  // primera pulsacion arma
+    CHECK(menu.current_label() == "REALLY GO BACK?");
+    CHECK(menu.activate() == SystemMenu::Action::NetBackSelect);
+    // Cerrado en otra pagina, vuelve a abrir en NETPLAY igual.
+    CHECK(menu.back() == SystemMenu::Action::None);
+    go(menu, "SYSTEM");
+    menu.close();
+    menu.open(SystemSettings{});
+    CHECK(menu.right_focus());
+    CHECK(menu.current_label() == "SAY");
+    draw_ok(menu);
 }

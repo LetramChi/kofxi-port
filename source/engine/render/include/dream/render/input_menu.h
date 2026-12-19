@@ -283,6 +283,7 @@ struct NetFoundHost {
 // Lo que el menu muestra de la red; lo llena el anfitrion de la ventana (boot_main).
 struct NetMenuStatus {
     int state = 0;           // 0 sin red, 1 conectando, 2 en partida
+    bool can_back_select = false;  // 0.9.26: en partida, el anfitrion puede pedir BACK TO SELECT
     bool watching = false;   // con state 1: mirando como espectador (9.9.2)
     int delay = -1;          // en partida: retraso del control propio (fase 10.3), se cambia desde el menu
     bool delay_auto = false; // 0.9.17: ese retraso lo ajusta el ping (hasta que se cambia a mano)
@@ -298,7 +299,8 @@ public:
                         TakeOver, TakeRetry, TakeResume, ReplayStop,
                         Pause, FrameStep,  // 9.13: TRAINING > PAUSE / ONE FRAME ON
                         CopyReport,        // 0.9.19: SYSTEM > COPY REPORT
-                        ChatSend };        // 0.9.20: NETPLAY > SAY / QUICK MESSAGE (el texto: take_chat())
+                        ChatSend,          // 0.9.20: NETPLAY > SAY / QUICK MESSAGE (el texto: take_chat())
+                        NetBackSelect };   // 0.9.26: NETPLAY > BACK TO SELECT (solo el anfitrion)        // 0.9.20: NETPLAY > SAY / QUICK MESSAGE (el texto: take_chat())
     // Pagina REPLAYS (fase 11): una fila por repeticion, de 10 en 10.
     struct ReplayRow {
         std::string label, value, team1, team2;
@@ -549,7 +551,8 @@ private:
         kBoardStereoRow,    // 0.9.25: AUDIO (STEREO / MONO)
         kBoardCreditsRow,   // 0.9.25 (S3): CREDITS, COINS IN, GAMES PLAYED (solo lectura)
         kBoardCoinsRow,
-        kBoardGamesRow
+        kBoardGamesRow,
+        kNetBackSelectRow   // 0.9.26: BACK TO SELECT (anfitrion, en partida)
     };
     std::vector<ReplayRow> replays_;
     int replay_page_ = 0;

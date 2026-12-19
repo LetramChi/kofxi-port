@@ -35,7 +35,7 @@ bool kofxi_spect_host_packet(const void* addr, unsigned addr_len, const unsigned
 // Aqui se toma el estado para un espectador nuevo y se manda lo pendiente.
 void kofxi_spect_host_frame(dream::System& sys, int frame, bool session_started);
 // 0.9.26: set nuevo en la misma sesion: los espectadores vuelven a entrar con un estado nuevo.
-void kofxi_spect_host_newset();
+void kofxi_spect_host_newset(unsigned why = 0);  // why: 0 set nuevo, 1 vuelta a la seleccion
 unsigned kofxi_spect_host_count();
 // Ultimo espectador que entro y hace cuanto (segundos); vacio si ninguno.
 std::string kofxi_spect_host_last_join(double& seconds_ago);
