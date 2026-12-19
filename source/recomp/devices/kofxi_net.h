@@ -83,6 +83,10 @@ struct KofxiNetStatus {
     unsigned endset_left = 0, endset_ft = 0, endset_next_ft = 0, endset_set_ft = 0, endset_mine = 0, endset_theirs = 0;
     unsigned endset_score[2] = {0, 0}, endset_hist_n = 0;
     unsigned char endset_hist[64] = {};
+    // 0.9.26: NEW SET en la misma sesion: endset_starting mientras se espera el cuadro del set nuevo; newset_count
+    // sube en 1 con cada set nuevo hecho asi (para el cartel SET n).
+    bool endset_starting = false;
+    unsigned newset_count = 0;
 };
 bool kofxi_net_status(KofxiNetStatus& out);
 

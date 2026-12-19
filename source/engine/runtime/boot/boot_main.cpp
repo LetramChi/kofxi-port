@@ -2095,6 +2095,7 @@ struct Live {
     // juego hasta soltarlos. Antes, salir del menu con un boton tambien elegia un personaje.
     mutable std::uint16_t input_gate[2] = {0, 0};
     bool endset_block = false;  // 0.9.25: SET OVER abierta
+    unsigned newset_seen = 0;   // 0.9.26: sets nuevos ya anunciados
     bool menu_was_open = false;
     void arm_input_gate() {
         for (unsigned p = 0; p < 2; ++p) {
@@ -2472,6 +2473,16 @@ struct Live {
                 return;
             }
         }
+        {   // 0.9.26: set nuevo en la misma sesion: cartel "SET 2 · FT3".
+            KofxiNetStatus nsn;
+            if (kofxi_net_status(nsn) && nsn.newset_count != newset_seen) {
+                if (nsn.newset_count > newset_seen)
+                    show_note("SET " + std::to_string(nsn.sets[0] + nsn.sets[1] + 1) +
+                                  (nsn.ft ? "  -  FT" + std::to_string(nsn.ft) : std::string()),
+                              2500);
+                newset_seen = nsn.newset_count;
+            }
+        }
         {   // 0.9.25: SET OVER: A / Enter NEW SET, B / Esc LEAVE. 0.9.25.1: sin cambiar el formato (el siguiente set
             // es el mismo; para otro, LEAVE y Netplay > Set del anfitrion): con propuestas cruzadas podia no haber acuerdo.
             KofxiNetStatus es;
@@ -2486,6 +2497,7 @@ struct Live {
                 }
             }
             if (open && !system.is_open() && !menu.is_open()) {
+                if (es.endset_starting) return;  // 0.9.26: ya decidido; empieza el set nuevo
                 if (window.pressed(Control::A) || window.pressed(Control::Start)) kofxi_net_endset_action(1);
                 else if (window.pressed(Control::B) || window.pressed(Control::Back)) kofxi_net_endset_action(2);
                 return;
@@ -3197,8 +3209,9 @@ struct Live {
         }
         if (kofxi_net_status(ns) && ns.remote_gone && ns.remote_reason == 1 && ns.started && !reconnect_tried && net_lobby == 0)
             reconnect_start(ns);
-        if (kofxi_net_status(ns) && ns.endset_result == 1 && ns.started && !reconnect_tried && net_lobby == 0)
-            reconnect_start(ns, static_cast<int>(ns.endset_next_ft));  // 0.9.25: NEW SET
+        // 0.9.25: NEW SET por una sesion nueva. 0.9.26: solo de respaldo (motivo 5); lo normal es en esta misma sesion.
+        if (kofxi_net_status(ns) && ns.remote_gone && ns.remote_reason == 5 && ns.started && !reconnect_tried && net_lobby == 0)
+            reconnect_start(ns, static_cast<int>(ns.endset_next_ft));
         if (kofxi_net_status(ns)) {
             st.state = 2;
             {
@@ -3701,7 +3714,7 @@ struct Live {
                 for (int x0 = -period + ((yy + shift) % period); x0 < static_cast<int>(w); x0 += period)
                     fill_rect(px, w, w, h, x0, yy, band, step, fade(0x142D8BEEu));
         }
-        const int bw = std::min(static_cast<int>(w) - 8 * si, gx(w, 460)), bh = gy(h, 150);
+        const int bw = std::min(static_cast<int>(w) - 8 * si, gx(w, 460)), bh = gy(h, 160);
         const int bx = (static_cast<int>(w) - bw) / 2;
         const int by = (static_cast<int>(h) - bh) / 2 + static_cast<int>((1.0f - t) * static_cast<float>(gy(h, 24)));
         fill_rect(px, w, w, h, bx, by, bw, bh, fade(0xE0141418u));
@@ -3751,6 +3764,10 @@ struct Live {
             }
             y += lh + si;
         }
+        {   // 0.9.26: sets de esta sesion
+            center(y, "SETS   " + n1 + "  " + std::to_string(ns.sets[0]) + " - " + std::to_string(ns.sets[1]) + "  " + n2, kHudGrey, s);
+            y += lh;
+        }
         if (ns.streak[0] >= 2 || ns.streak[1] >= 2) {
             const int sd = ns.streak[0] >= 2 ? 0 : 1;
             center(y, (sd == 0 ? n1 : n2) + "  " + std::to_string(ns.streak[sd]) + " WIN STREAK", kHudYellow, s);
@@ -3762,6 +3779,10 @@ struct Live {
         // 0.9.25.1: el proximo set es del mismo formato.
         center(y, "NEXT SET   " + ft_text(ns.endset_set_ft), kHudWhite, s);
         y += lh + si;
+        if (ns.endset_starting) {  // 0.9.26: decidido NEW SET: empieza en un momento, en esta misma sesion
+            center(y + lh / 2, "STARTING THE NEXT SET...", 0xFF50DC46u, s);
+            return true;
+        }
         // Lo que eligio cada uno.
         auto choice = [](unsigned c) { return c == 1 ? std::string("NEW SET") : c == 2 ? std::string("LEAVE") : std::string("CHOOSING..."); };
         auto choice_ink = [](unsigned c) { return c == 1 ? 0xFF50DC46u : c == 2 ? 0xFF5546EBu : 0xFFBEBEBEu; };

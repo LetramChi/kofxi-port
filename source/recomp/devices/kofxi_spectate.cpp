@@ -12,6 +12,7 @@
 //     C  pedazo del estado comprimido
 //     I  cuadros: id, ultimo cuadro confirmado, primero que va, cuantos, y por cada uno entrada y huella
 //     X  la partida termino
+//     N  set nuevo en la misma sesion (0.9.26): el espectador vuelve a saludar y baja un estado nuevo
 //
 // El estado se toma al empezar un cuadro real y se comprime en otro hilo. Puede venir de un cuadro
 // que despues corrige un rollback: solo se entrega cuando ese cuadro esta confirmado y su huella
@@ -602,6 +603,21 @@ void client_run(std::string host, std::string name) {
                         }
                         while (contig < have.size() && have[contig]) ++contig;
                     }
+                } else if (type == 'N' && sid != 0) {
+                    // 0.9.26: set nuevo: se deja lo que se veia y se vuelve a entrar (mismo anfitrion).
+                    if (started_live) kofxi_replay_live_end();
+                    started_live = have_frames_reply = waiting_start = desync_saved = false;
+                    sid = raw = chunks = got_count = 0;
+                    packed.clear();
+                    got.clear();
+                    have.clear();
+                    in_buf.clear();
+                    hash_buf.clear();
+                    contig = fed = live_frame = 0;
+                    last_hello = 0;
+                    deadline = t + 60.0;
+                    set_status(2, "NEXT SET: LOADING THE MATCH...", 0);
+                    std::fprintf(stderr, "espectador: set nuevo; vuelve a entrar\n");
                 } else if (type == 'X') {
                     finish(4, "THE MATCH IS OVER");
                     net->free_data(x->addr.data);
@@ -753,6 +769,19 @@ bool kofxi_spect_host_packet(const void* addr, unsigned addr_len, const unsigned
     R r{data + 5, data + len};
     host_handle(a, r, static_cast<char>(data[4]));
     return true;
+}
+
+// 0.9.26: NEW SET en la misma sesion. Lo que tienen los espectadores ya no sigue (el juego cargo la foto de la
+// seleccion de personajes): se les avisa con N, vuelven a entrar solos y bajan un estado nuevo, tomado despues.
+void kofxi_spect_host_newset() {
+    if (!H.on) return;
+    for (const auto& sp : H.specs)
+        for (int i = 0; i < 3; ++i) send_to(sp.addr, W('N').u8(0));
+    if (!H.specs.empty())
+        std::fprintf(stderr, "espectadores: set nuevo; %zu vuelven a entrar con un estado nuevo\n", H.specs.size());
+    H.specs.clear();
+    H.snap.reset();
+    publish_count();
 }
 
 void kofxi_spect_host_frame(dream::System& sys, int frame, bool session_started) {

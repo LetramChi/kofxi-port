@@ -20,6 +20,7 @@ void kofxi_spect_host_init(GekkoNetAdapter*, const std::string&, const std::stri
                            KofxiSpectHostSource) {}
 bool kofxi_spect_host_packet(const void*, unsigned, const unsigned char*, unsigned) { return false; }
 void kofxi_spect_host_frame(dream::System&, int, bool) {}
+void kofxi_spect_host_newset() {}
 unsigned kofxi_spect_host_count() { return 0; }
 std::string kofxi_spect_host_last_join(double& s) {
     s = 0;

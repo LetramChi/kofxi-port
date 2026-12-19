@@ -172,7 +172,19 @@ int main(int argc, char** argv) {
                         }
                     }
                     KofxiNetStatus es;
-                    if (opened && kofxi_net_status(es) && es.endset_result) {
+                    static bool said_new = false, said_done = false;
+                    // 0.9.26: NEW SET en la misma sesion: se sigue jugando; al final se comparan los dos lados.
+                    if (opened && kofxi_net_status(es) && es.endset_result == 1 && !es.remote_gone) {
+                        if (!said_new) {
+                            said_new = true;
+                            std::printf("endset: NEW %s\n", es.endset_next_ft ? ("FT" + std::to_string(es.endset_next_ft)).c_str() : "CASUAL");
+                            std::fflush(stdout);
+                        }
+                    } else if (!said_done && kofxi_net_status(es) && es.newset_count > 0) {
+                        said_done = true;
+                        std::printf("newset: set nuevo en la misma sesion\n");
+                        std::fflush(stdout);
+                    } else if (opened && kofxi_net_status(es) && es.endset_result) {
                         if (es.endset_result == 1)
                             std::printf("endset: NEW %s\n", es.endset_next_ft ? ("FT" + std::to_string(es.endset_next_ft)).c_str() : "CASUAL");
                         else
@@ -202,6 +214,17 @@ int main(int argc, char** argv) {
         }
     }
 done:
+    if (KofxiNetStatus ns; std::getenv("KOFXI_HARNESS_ENDSET") && kofxi_net_status(ns) && ns.newset_count > 0) {
+        // 0.9.26: hubo set nuevo en la sesion: se escriben las huellas para comparar con el otro lado.
+        kofxi_net_finish();
+        if (FILE* o = std::fopen(argv[3], "w")) {
+            for (auto& [f, h] : hashes) std::fprintf(o, "%lld %016llx\n", (long long)f, (unsigned long long)h);
+            std::fclose(o);
+        }
+        std::printf("newset: huellas en %s\n", argv[3]);
+        std::fflush(stdout);
+        std::_Exit(0);
+    }
     if (std::getenv("KOFXI_HARNESS_ENDSET")) {
         KofxiNetStatus es;
         for (int i = 0; i < 200 && kofxi_net_status(es) && !es.endset_result; ++i)  // el anfitrion espera medio segundo

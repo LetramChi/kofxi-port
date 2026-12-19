@@ -6,6 +6,7 @@ Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. 
 
 ## 0.9.26 — unreleased
 
+- **NEW SET without leaving the session.** When both players choose NEW SET, the screen says **STARTING THE NEXT SET...** and about two seconds later both games go back to character select together, in the same window and the same netplay session (before, the game closed and opened again to reconnect). A **SET 2 - FT3** notice shows the new set, the SET OVER screen shows the sets of the session, and spectators load the new set by themselves without typing the code again. If that cannot be done, the game falls back to the old way.
 - **Update notice.** When a newer stable version is published, a **NEW UPDATE AVAILABLE** window comes up over the title screen: **UPDATE NOW**, **SKIP THIS VERSION** or **REMIND ME LATER**. Before, the new version only showed inside the F1 menu.
 
 ## 0.9.25.1 — unreleased

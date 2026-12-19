@@ -278,6 +278,14 @@ struct Net {
     std::vector<int> es_hist;
     unsigned es_score[2] = {0, 0}, es_set_ft = 0;
     int es_winner = -1;
+    // 0.9.26: NEW SET dentro de la misma sesion (sin relanzar). Foto del cuadro 0 de la sesion (los dos en la
+    // seleccion de personajes, con los creditos dados): en el cuadro ns_frame que fija el anfitrion, los dos la
+    // cargan (tambien al re-simular por rollback: depende solo del numero de cuadro). Sin foto o si el invitado se
+    // entera tarde, se usa el camino anterior (relanzar, motivo 5).
+    std::vector<std::uint8_t> ns_payload;
+    std::int32_t ns_frame = -1, last_adv_frame = 0;
+    bool ns_reset_pass = false, ns_done = false;
+    unsigned ns_count = 0;
     // 0.9.20: chat. Cada linea propia se reenvia hasta que el rival la confirma; las recibidas se cuentan una vez.
     std::deque<std::string> chat_out;
     unsigned char chat_seq = 0, chat_seen = 0;
@@ -441,10 +449,13 @@ void endset_peer(unsigned char ft, unsigned char seq) {
 
 void endset_send() {
     if (!N.base || N.solo) return;
-    const unsigned char pkt[11] = {static_cast<unsigned char>(kControlMagic[0]), static_cast<unsigned char>(kControlMagic[1]),
+    const std::uint32_t f = static_cast<std::uint32_t>(N.ns_frame);  // 0.9.26: cuadro del set nuevo (-1: relanzar)
+    const unsigned char pkt[15] = {static_cast<unsigned char>(kControlMagic[0]), static_cast<unsigned char>(kControlMagic[1]),
                                    static_cast<unsigned char>(kControlMagic[2]), static_cast<unsigned char>(kControlMagic[3]),
                                    'V', N.es_round, N.es_choice, N.es_ft, N.es_seq,
-                                   static_cast<unsigned char>(N.player == 0 ? N.es_final : 0), N.es_final_ft};
+                                   static_cast<unsigned char>(N.player == 0 ? N.es_final : 0), N.es_final_ft,
+                                   static_cast<unsigned char>(f), static_cast<unsigned char>(f >> 8),
+                                   static_cast<unsigned char>(f >> 16), static_cast<unsigned char>(f >> 24)};
     for (int i = 0; i < (pkt[9] ? 3 : 1); ++i) base_send_peer(reinterpret_cast<const char*>(pkt), sizeof pkt);
     N.es_sent_us = now_us();
 }
@@ -455,11 +466,16 @@ void endset_conclude() {
     N.es_result = N.es_final == 1 ? 1 : 2;
     if (N.es_result == 1) {
         netlog("kofxi red: fin de set: NEW SET %s\n", N.es_final_ft ? ("FT" + std::to_string(N.es_final_ft)).c_str() : "CASUAL");
-        // El juego se detiene aqui (como al irse el rival, motivo 5): el set nuevo empieza en una sesion nueva desde
-        // la seleccion de personajes (el juego vuelve a la sala con la clave de esta sesion, como la reconexion).
-        N.remote_gone = true;
-        N.remote_reason = 5;
-        N.unstable = false;
+        if (N.ns_frame >= 0) {  // 0.9.26: en esta misma sesion, en el cuadro ns_frame
+            netlog("kofxi red: fin de set: el set nuevo empieza en el cuadro %d, en esta sesion\n", N.ns_frame);
+        } else {
+            // Camino anterior: el juego se detiene (motivo 5) y el set nuevo empieza en una sesion nueva desde la
+            // seleccion de personajes (vuelve a la sala con la clave de esta sesion, como la reconexion).
+            netlog("kofxi red: fin de set: el set nuevo va por una sesion nueva (relanzar)\n");
+            N.remote_gone = true;
+            N.remote_reason = 5;
+            N.unstable = false;
+        }
     } else {
         static const char* const why[] = {"", "salio este jugador", "salio el rival", "sin confirmar a tiempo", "se corto la conexion"};
         netlog("kofxi red: fin de set: se termina la sesion (%s)\n", why[std::min<unsigned>(N.es_why, 4)]);
@@ -472,6 +488,8 @@ void endset_conclude() {
 
 void endset_open(int winner, const unsigned score[2], unsigned ft) {
     N.es_open = true;
+    N.ns_frame = -1;  // 0.9.26
+    N.ns_done = false;
     N.es_round = static_cast<unsigned char>(N.sets[0] + N.sets[1]);
     N.es_choice = 0;
     N.es_ft = static_cast<unsigned char>(ft);
@@ -520,6 +538,8 @@ void endset_pump() {
         } else if (N.es_choice == 1 && peer_choice == 1 && peer_here && N.es_peer_ft == N.es_ft) {
             N.es_final = 1;
             N.es_final_ft = N.es_ft;
+            // 0.9.26: unos 2 s por delante: le da tiempo al invitado de saberlo antes de simular ese cuadro.
+            N.ns_frame = N.ns_payload.empty() || std::getenv("KOFXI_NET_NEWSET_RELAUNCH") ? -1 : N.last_adv_frame + 120;
         } else if (now > N.es_deadline_us) {
             N.es_final = 2;
             N.es_why = 3;
@@ -555,6 +575,16 @@ void handle_control(const unsigned char* d, unsigned len) {
         N.peer_chat_state &= ~1u;  // el que manda ya no esta escribiendo
         return;
     }
+    if (d[4] == 'L') {  // 0.9.26: el invitado no alcanzo el cuadro del set nuevo: los dos por el camino anterior
+        if (N.es_result == 1 && !N.remote_gone) {
+            netlog("kofxi red: fin de set: el rival no alcanzo el cuadro %d: se relanza\n", N.ns_frame);
+            N.ns_frame = -1;
+            N.remote_gone = true;
+            N.remote_reason = 5;
+            N.unstable = false;
+        }
+        return;
+    }
     if (d[4] == 'V') {  // 0.9.25: fin de set: KXC1 'V' ronda eleccion formato seq final formato_final
         if (len < 11) return;
         N.es_peer_round = d[5];
@@ -569,6 +599,17 @@ void handle_control(const unsigned char* d, unsigned len) {
         if (N.player == 1 && d[9] && !N.es_final) {  // el invitado sigue la decision del anfitrion
             N.es_final = d[9];
             N.es_final_ft = d[10];
+            if (N.es_final == 1) {  // 0.9.26: el cuadro del set nuevo; tarde o sin foto: los dos relanzan
+                std::int32_t f = -1;
+                if (len >= 15) f = static_cast<std::int32_t>(d[11] | d[12] << 8 | d[13] << 16 | static_cast<std::uint32_t>(d[14]) << 24);
+                if (f >= 0 && (N.ns_payload.empty() || N.last_adv_frame + 10 >= f)) {
+                    netlog("kofxi red: fin de set: el cuadro %d llego tarde (aqui %d) o falta la foto: se relanza\n", f,
+                           N.last_adv_frame);
+                    for (int i = 0; i < 3; ++i) send_control('L', 0);
+                    f = -1;
+                }
+                N.ns_frame = f;
+            }
             if (N.es_final == 2 && !N.es_why) N.es_why = N.es_choice == 2 ? 1 : N.es_peer_choice == 2 ? 2 : 3;
             endset_conclude();
         }
@@ -1235,12 +1276,10 @@ bool kofxi_net_status(KofxiNetStatus& out) {
     out.event_winner = N.event_winner;
     out.event_set_won = N.event_set_won;
     if (N.es_open) {  // 0.9.25: fin de set
-        out.endset_open = N.es_result == 0;
-        // El anfitrion da el NEW SET por hecho medio segundo despues de decidirlo: mientras, repite la decision.
-        out.endset_result = N.es_result == 1 && N.player == 0 && !(N.remote_gone && N.remote_reason != 5) && now_us() < N.es_final_until_us - 1000000.0
-                                 ? 0
-                                 : N.es_result;
-        if (out.endset_result == 0 && N.es_result == 1) out.endset_open = true;
+        // 0.9.26: con NEW SET la pantalla sigue (STARTING...) hasta el cuadro del set nuevo.
+        out.endset_open = N.es_result == 0 || (N.es_result == 1 && N.ns_frame >= 0 && !N.ns_done);
+        out.endset_starting = N.es_result == 1 && N.ns_frame >= 0 && !N.ns_done;
+        out.endset_result = N.es_result;
         out.endset_why = N.es_why;
         out.endset_proposer = N.es_proposer;
         out.endset_winner = N.es_winner;
@@ -1256,6 +1295,7 @@ bool kofxi_net_status(KofxiNetStatus& out) {
         out.endset_hist_n = static_cast<unsigned>(std::min<std::size_t>(N.es_hist.size(), 64));
         for (unsigned i = 0; i < out.endset_hist_n; ++i) out.endset_hist[i] = static_cast<unsigned char>(N.es_hist[i]);
     }
+    out.newset_count = N.ns_count;  // 0.9.26
     out.peer_typing = (N.peer_chat_state & 1u) != 0;
     out.peer_chat_off = (N.peer_chat_state & 2u) != 0;
     out.spectators = kofxi_spect_host_count();
@@ -1549,6 +1589,8 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
                 *s.state_len = sizeof hdr;
                 *s.checksum = state_checksum(sys, s.frame);
                 trace_put(sys, s.frame);
+                // 0.9.26: foto del cuadro 0 (seleccion de personajes, igual en los dos lados) para NEW SET.
+                if (s.frame == 0 && N.ns_payload.empty() && !kofxi_state_save_portable(sys, N.ns_payload)) N.ns_payload.clear();
                 ++N.saves;
                 if (!N.in_episode) N.save_us += now_us() - save_t0;
                 break;
@@ -1577,6 +1619,31 @@ void kofxi_net_frame_point(dream::sh4::Ctx& c, dream::System& sys) {
             }
             case GekkoAdvanceEvent: {
                 auto& a = e->data.adv;
+                if (a.frame > N.last_adv_frame) N.last_adv_frame = a.frame;
+                // 0.9.26: NEW SET en esta sesion. En el cuadro ns_frame se carga la foto del cuadro 0 y se vuelve a
+                // entrar al punto de cuadro para este mismo avance (ns_reset_pass evita cargarla otra vez).
+                if (N.ns_frame >= 0 && a.frame == N.ns_frame && !N.ns_reset_pass && !N.ns_payload.empty()) {
+                    N.ns_reset_pass = true;
+                    --N.idx;
+                    if (!a.rolling_back && !N.ns_done) {
+                        N.ns_done = true;
+                        ++N.ns_count;
+                        N.es_open = false;          // la pantalla SET OVER se va
+                        N.set_id = 0;               // otro grupo en las repeticiones
+                        N.match_sig = 0xFFFFFFFFu;  // el seguimiento de la pelea empieza de nuevo
+                        N.win_pending_side = -1;
+                        N.kos_seen = 0xFFFFFFFFu;
+                        netlog("kofxi red: cuadro %d: set nuevo (%u en esta sesion), desde la seleccion de personajes\n",
+                               a.frame, N.ns_count);
+                        if (N.player == 0) kofxi_spect_host_newset();  // los espectadores vuelven a entrar
+                    }
+                    kofxi_dsp_keep_capture(sys);
+                    kofxi_state_load_portable(sys, N.ns_payload);
+                    kofxi_dsp_keep_restore(sys);
+                    N.skip_once = true;
+                    kofxi_state_resume(sys, kFramePointEntry);
+                }
+                N.ns_reset_pass = false;
                 apply_inputs(a.inputs, a.input_len);
                 if (!a.rolling_back && N.player == 0 && !N.solo) kofxi_spect_host_frame(sys, a.frame, N.started);
                 // Modo arcade, como Fightcade (etapa 3c): el ganador sigue contra la CPU y el perdedor
