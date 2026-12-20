@@ -716,8 +716,8 @@ std::string SystemMenu::help_of(int id) const {
         case kExitRow:
             return armed_ == kExitRow ? "ENTER AGAIN: THE GAME ENDS. ANYTHING ELSE: NO." : "ENDS THE GAME.";
         case kDisplayModeRow: return "FULL SCREEN OR A WINDOW.";
-        case kWindowShapeRow: return "16:9 OPENS THE WINDOW WIDE, WITH THE OVERLAY BESIDE THE GAME'S 4:3 PICTURE; 4:3 THE SIZE OF THE PICTURE.";
-        case kOverlayRow: return "THE ART BESIDE THE PICTURE, WITH EACH PLAYER, TEAM AND INPUT HISTORY ON IT (16:9 WINDOW OR A WIDE SCREEN).";
+        case kWindowShapeRow: return "16:9: THE GAME WITH THE OVERLAY AND THE PANELS BESIDE IT. 4:3: ONLY THE GAME, ALSO IN FULL SCREEN.";
+        case kOverlayRow: return "THE ART BESIDE THE PICTURE, WITH EACH PLAYER, TEAM AND INPUT HISTORY ON IT (WINDOW SHAPE 16:9).";
         case kOvlImageRow: return "KOFXI.PNG (OVERLAYS FOLDER), THE PORT'S BUILT-IN ART, OR ANY OTHER .PNG OF THE OVERLAYS FOLDER.";
         case kOvlLabelsRow: return "P1 AND P2 AT THE TOP OF THE OVERLAY, IN THE PLAYERS' COLOURS.";
         case kScaleRow: return "THE RESOLUTION THE GAME IS DRAWN AT. USED THE NEXT TIME THE GAME STARTS.";

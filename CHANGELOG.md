@@ -7,6 +7,7 @@ Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. 
 ## 0.9.27.1 — unreleased
 
 - **Fixed: the CPU's team stayed in the side panel** after you lost against the CPU (continue, GAME OVER, back to the title). Out of a fight the CPU's side now shows **---**; its team shows again when the next fight starts.
+- **Fixed: WINDOW SHAPE 4:3 in full screen still showed the side panels** (names, teams, input history, results) in the black bars of a wide monitor. With 4:3 only the game is shown, in a window and in full screen; FPS + STATS (FPS and LAG) go on the picture.
 
 ## 0.9.27 — 2026-12-19
 

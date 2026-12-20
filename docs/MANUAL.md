@@ -144,7 +144,7 @@ An existing installation keeps the buttons saved in its **config/kofxi.toml**. T
 **F1 → Video → Window Shape** chooses the shape of the picture, windowed and in fullscreen:
 
 - **16:9** (default): a 1280 x 720 window with the 4:3 game in the middle and the overlay at the sides.
-- **4:3**: only the game, without overlay. In fullscreen on a wide monitor the sides stay black.
+- **4:3**: only the game, without overlay or side panels (names, teams, input history, results). In fullscreen on a wide monitor the sides stay black; **FPS + Stats** shows on the picture (since 0.9.27.1; before, the side panels still showed in fullscreen).
 
 Dragging the window border resizes it by hand without changing the setting. **Video → Overlay Beside the Picture** shows or hides the overlay.
 

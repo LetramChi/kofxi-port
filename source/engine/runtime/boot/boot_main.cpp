@@ -1790,7 +1790,9 @@ struct Live {
             // 9.9.3: con WINDOW 16:9 y franjas de ancho suficiente la informacion va a los lados.
             // Con espacio a los lados (16:9, o 4:3 en pantalla completa) la informacion va en las franjas.
             layout = dream::render::compute_screen_layout(window.extent().width, window.extent().height);
-            panels_active = panel_ok && layout.panels;
+            // 0.9.27.1: con WINDOW SHAPE 4:3 solo el juego, tambien en pantalla completa (las franjas negras de un
+            // monitor ancho quedan vacias, igual que el arte): sin paneles; FPS y LAG van sobre el cuadro.
+            panels_active = panel_ok && layout.panels && settings.window_wide;
 #endif
             // Con el aviso grande el juego suele estar detenido (esperando o congelado) y el cuadro no
             // se vuelve a dibujar: dibujar encima del mismo buffer oscureceria la imagen cada vez.
