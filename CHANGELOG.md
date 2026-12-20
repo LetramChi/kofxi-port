@@ -9,6 +9,8 @@ Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. 
 - **Fixed: the CPU's team stayed in the side panel** after you lost against the CPU (continue, GAME OVER, back to the title). Out of a fight the CPU's side now shows **---**; its team shows again when the next fight starts.
 - **Fixed: WINDOW SHAPE 4:3 in full screen still showed the side panels** (names, teams, input history, results) in the black bars of a wide monitor. With 4:3 only the game is shown, in a window and in full screen; FPS + STATS (FPS and LAG) go on the picture.
 
+- **LAG is now LATENCY, in colour.** The readout next to the FPS says **LATENCY n MS**, in green up to 10 ms (excellent), yellow up to 17 ms (up to a frame) and orange above. **System → Input Lag** is now **Latency Mode**, and its help says what LOW gains. The manual explains the number and RA1.
+
 ## 0.9.27 — 2026-12-19
 
 - **Netplay menu by role.** **F1 → Netplay** now starts with your name and three choices: **CREATE MATCH**, **JOIN MATCH** and **WATCH A MATCH (BETA)**, each with its own page (before, a MODE value changed the rows below it). Create Match has the set, the input delay and the **CREATE MATCH** button on top; **Max Rollback** and **Router Port** are in **Advanced**, and the quick chat button and messages in **Chat Settings**.

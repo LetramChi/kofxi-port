@@ -4323,16 +4323,20 @@ struct Live {
         const std::string fps = show_fps ? [&] {
             char b[32];
             std::snprintf(b, sizeof b, "%.0f FPS %.2fX", fps_shown, speed_shown);
-            return std::string(b) + lag_text();
+            return std::string(b);
         }() : std::string();
+        const std::string lag = show_fps ? lag_text() : std::string();  // 0.9.27.1: en su color
         // A la derecha entre CREDIT(S) y el anillo de P2; a la izquierda (cuando el nombre de P2 ocupa la
         // derecha) entre el anillo de P1 y CREDIT(S).
         const int right = on_left ? gx(w, 252) : gx(w, raised ? 634 : 590), left = on_left ? gx(w, 54) : gx(w, 356);
         auto build = [&](const std::string& st, bool with_fps) {
             std::vector<HudPiece> line;
             // Con un aviso de red (rival se fue, esperando...) los FPS sobran: el juego esta detenido.
-            if (with_fps && !fps.empty() && (st.empty() || status_is_stats))
-                line.push_back({fps + (st.empty() ? "" : "   "), kHudGrey});
+            if (with_fps && !fps.empty() && (st.empty() || status_is_stats)) {
+                line.push_back({fps, kHudGrey});
+                if (!lag.empty()) line.push_back({lag, lag_ink()});
+                if (!st.empty()) line.push_back({"   ", kHudGrey});
+            }
             if (!st.empty()) line.push_back({st, status_is_stats ? kHudGrey : kHudWhite});
             return line;
         };
@@ -5387,7 +5391,7 @@ struct Live {
             char b[32];
             std::snprintf(b, sizeof b, "%.0f FPS %.2fX", fps_shown, speed_shown);
             data[0].foot.push_back({b, kHudGrey});
-            if (const std::string lag = lag_text(); !lag.empty()) data[0].foot.push_back({lag.substr(2), kHudGrey});
+            if (const std::string lag = lag_text(); !lag.empty()) data[0].foot.push_back({lag.substr(2), lag_ink()});
         }
         if (net) {
             std::string status, short_status;
@@ -5440,13 +5444,18 @@ struct Live {
 
     // 0.9.23: lectura de input lag junto a los FPS: lo que tarda en llegar a la pantalla lo que se leyo del control
     // (este PC; no incluye los cuadros propios del juego ni el monitor). RA1: el run-ahead esta quitando un cuadro.
+    // 0.9.27.1: LATENCY (antes LAG, que sonaba a problema) y en color segun el valor: verde hasta 10 ms (excelente),
+    // amarillo hasta 17 ms (menos de un cuadro), naranja sobre eso.
     std::string lag_text() const {
         if (lat_shown_ms <= 0) return {};
         char b[40];
         const unsigned ra = kofxi_runahead_active() ? 1u : 0u;
-        if (ra) std::snprintf(b, sizeof b, "  LAG %.0fMS RA%u", lat_shown_ms, ra);
-        else std::snprintf(b, sizeof b, "  LAG %.0fMS", lat_shown_ms);
+        if (ra) std::snprintf(b, sizeof b, "  LATENCY %.0fMS RA%u", lat_shown_ms, ra);
+        else std::snprintf(b, sizeof b, "  LATENCY %.0fMS", lat_shown_ms);
         return b;
+    }
+    std::uint32_t lag_ink() const {
+        return lat_shown_ms <= 10.0 ? kHudLeader : lat_shown_ms <= 17.0 ? kHudYellow : 0xFF2E8CFFu;  // naranja
     }
 
     void draw_counter(std::uint32_t* px, std::uint32_t w, std::uint32_t h) {

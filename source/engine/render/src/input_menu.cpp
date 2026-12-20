@@ -563,7 +563,7 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
             break;
         }
         // --- SYSTEM ---
-        case kLatencyRow: val("INPUT LAG", settings_.low_latency ? "LOW" : "CLASSIC"); break;
+        case kLatencyRow: val("LATENCY MODE", settings_.low_latency ? "LOW" : "CLASSIC"); break;
         case kRunAheadRow: val("RUN-AHEAD", settings_.run_ahead == 2 ? "AUTO" : settings_.run_ahead ? "1 FRAME" : "OFF"); break;
         case kPresentRow: {
             static const char* const kPresent[] = {"VSYNC", "IMMEDIATE", "MAILBOX"};
@@ -703,7 +703,7 @@ std::string SystemMenu::help_of(int id) const {
         case kPracticeRow: return "THE DUMMY, RECORDING AND FIGHT HELPERS (LIFE, SUPER, TAG, CPU STOP). OFFLINE ONLY.";
         case kCheatsRow: return "RULES OF THE MATCH: BOSSES, STAGE, TIMERS, JUDGEMENT. OFFLINE ONLY.";
         case kControllersRow: return "KEYS AND BUTTONS OF THE KEYBOARD AND THE CONTROLLERS.";
-        case kSystemRow: return "INPUT LAG, RUN-AHEAD, PRESENT MODE, GRAPHICS CARD, VOLUME AND THE BOARD'S TEST MENU.";
+        case kSystemRow: return "LATENCY MODE, RUN-AHEAD, PRESENT MODE, GRAPHICS CARD, VOLUME AND THE BOARD'S TEST MENU.";
         case kNetplayRow: return "PLAY OR WATCH ONLINE: HOST, JOIN WITH AN IP OR CODE, OR WATCH.";
         case kReplaysRow: return "THE RECORDED FIGHTS, NEWEST FIRST.";
         case kUpdateRow:
@@ -792,7 +792,7 @@ std::string SystemMenu::help_of(int id) const {
                 case 2: return "WHEN OPPOSITE DIRECTIONS ARE HELD, THE LAST ONE PRESSED WINS.";
                 default: return "OPPOSITE DIRECTIONS REACH THE GAME AS THEY ARE (LEAVE IT TO YOUR CONTROLLER).";
             }
-        case kLatencyRow: return "LOW: THE CONTROLLERS ARE READ RIGHT BEFORE EACH FRAME.";
+        case kLatencyRow: return "LOW: THE CONTROLLERS ARE READ RIGHT BEFORE EACH FRAME, UP TO A FRAME (16 MS) LESS THAN CLASSIC. CLASSIC: READ EARLIER, AS BEFORE.";
         case kRunAheadRow: return "1 FRAME: ONE FRAME LESS OF DELAY OFFLINE, AT THE COST OF MORE CPU. AUTO: TURNS ON ONLY IF THIS PC HAS ROOM.";
         case kPresentRow: return "VSYNC: NO TEARING. IMMEDIATE AND MAILBOX: LESS DELAY.";
         case kGpuRow: return "ON PCS WITH TWO: AUTO AND DEDICATED USE THE FAST ONE. USED THE NEXT TIME THE GAME STARTS.";
