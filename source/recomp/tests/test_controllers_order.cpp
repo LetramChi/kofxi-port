@@ -21,7 +21,7 @@ TEST_CASE("CONTROLLERS lists Start, Coin, A-E, directions, then the rest") {
         // terminar en el control esperado para esa posicion.
         InputMenu m;
         m.open(Bindings::defaults());
-        m.move(1);  // CONTROLLERS abre en QUICK REMAP; START es la fila siguiente (fase 10.5)
+        // 0.9.27: CHANGE KEYS abre en el primer boton (START)
         for (unsigned i = 0; i < n; ++i) m.move(1);
         m.activate();
         REQUIRE(m.awaiting());
@@ -38,8 +38,7 @@ TEST_CASE("an empty capture clears only the row being edited") {
     InputMenu m;
     const Bindings d = Bindings::defaults();
     m.open(d);
-    // Fila 0 de la lista de controles: START, justo debajo de QUICK REMAP.
-    m.move(1);
+    // Fila 0 de la lista de controles: START (0.9.27: CHANGE KEYS abre ahi).
     m.activate();
     REQUIRE(m.awaiting());
     m.apply_capture(Binding{}, false);
@@ -55,7 +54,6 @@ TEST_CASE("escape during a capture keeps the old binding") {
     InputMenu m;
     const Bindings d = Bindings::defaults();
     m.open(d);
-    m.move(1);
     m.activate();
     m.apply_capture(Binding{}, true);
     CHECK(m.bindings().keyboard[PadControl::Start] == d.keyboard[PadControl::Start]);
@@ -70,12 +68,16 @@ TEST_CASE("a cleared row survives the bindings file round trip") {
 }
 
 // Fase 10.5: con mando conectado DEVICE empieza en el mando del jugador (el teclado queda despues);
-// sin mando, en el teclado. CONTROLLERS abre en QUICK REMAP.
-TEST_CASE("CONTROLLERS starts on the player's gamepad and on QUICK REMAP") {
+// sin mando, en el teclado. 0.9.27: abre en el primer boton, y arriba no se puede llegar a otras filas.
+TEST_CASE("CHANGE KEYS starts on the player's gamepad and on the first button") {
     InputMenu m;
     m.open(Bindings::defaults(), {"KEYBOARD", "PAD UNO"});
     CHECK(m.device() == 1);
-    CHECK(m.activate() == InputMenu::Action::QuickRemap);
+    m.activate();
+    CHECK(m.awaiting());  // START pide una tecla
+    m.apply_capture(Binding{}, true);
+    for (int i = 0; i < 40; ++i) m.move(-1);  // da la vuelta sin pasar por filas de arriba
+    CHECK(m.activate() != InputMenu::Action::QuickRemap);
     m.set_player(1);  // P2 sin mando
     CHECK(m.device() == 0);
     InputMenu k;

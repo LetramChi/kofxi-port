@@ -85,17 +85,15 @@ TEST_CASE("pad slots: SWAP CONTROLLERS swaps the players and survives a reconnec
 
 #include "dream/render/input_menu.h"
 
-TEST_CASE("CONTROLLERS: SWAP CONTROLLERS row, and a player without a gamepad starts on the keyboard") {
+TEST_CASE("CHANGE KEYS: a player without a gamepad starts on the keyboard; CONTROLS chooses the device") {
     using dream::render::InputMenu;
     InputMenu m;
     m.open(dream::render::Bindings::defaults(), {"KEYBOARD", "", "PAD B"});  // P1 sin mando, P2 con mando
     CHECK(m.device() == 0);
     m.set_player(1);
     CHECK(m.device() == 1);
-    m.set_player(0);
-    m.focus_quick_rows(false);  // TEST CONTROLLER
-    m.move(-3);                 // TRIGGER RAMP, DEAD ZONE, SWAP CONTROLLERS
-    CHECK(m.activate() == InputMenu::Action::SwapPads);
+    m.set_device(0);  // 0.9.27: CONTROLS > DEVICE
+    CHECK(m.device() == 0);
     m.set_devices({"KEYBOARD", "PAD B", ""});
     m.set_player(0);
     CHECK(m.device() == 1);

@@ -22,7 +22,7 @@ void InputMenu::open(const Bindings& b, const std::vector<std::string>& devices)
     open_ = true;
     awaiting_ = false;
     dirty_ = false;
-    row_ = kRemapRow;  // fase 10.5: abrir y Enter configura el mando de una vez
+    row_ = kFirstBinding;  // 0.9.27: solo los botones (PLAYER, DEVICE y lo demas estan en CONTROLS)
 }
 
 void InputMenu::set_devices(const std::vector<std::string>& devices) {
@@ -80,8 +80,9 @@ bool InputMenu::on_binding(int row, PadControl& out) const {
 void InputMenu::move(int delta) {
     if (awaiting_)
         return;  // the screen is modal while it waits: moving would bind the wrong row
-    const int n = row_count();
-    row_ = (row_ + delta % n + n) % n;
+    // 0.9.27: las filas de arriba (PLAYER ... QUICK REMAP) pasaron a CONTROLS: aqui solo los botones, RESET y BACK.
+    const int n = row_count() - kFirstBinding;
+    row_ = kFirstBinding + ((row_ - kFirstBinding + delta % n + n) % n);
 }
 
 void InputMenu::adjust(int delta, unsigned device_count) {
@@ -210,7 +211,12 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
             kScaleRow, kFilterRow, kTspFilterRow};
         return rows;
     }
-    if (page == kControlsPage) return {kCtlKeysRow, kCtlTestRow, kCtlMenuButtonRow, kCtlSocdRow};
+    if (page == kControlsPage) {
+        // 0.9.27 (como el port PS2): primero para quien (PLAYER) y con que (DEVICE), y lo que se hace con eso; despues
+        // los mandos (DEAD ZONE y TRIGGER RAMP valen para todos), lo comun y SWAP aparte.
+        return {kCtlPlayerRow, kCtlDeviceRow, kCtlKeysRow, kCtlRemapRow, kCtlTestRow, kGapRow,
+                kCtlDeadzoneRow, kCtlRampRow, kCtlMenuButtonRow, kCtlSocdRow, kGapRow2, kCtlSwapRow};
+    }
     if (page == kReplaysPage) {
         std::vector<int> rows{kReplaySaveRow, kOvlReplayInfoRow, kGapRow};
         const int first = replay_page_ * kReplaysPerPage;
@@ -254,35 +260,37 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
                 kRecPlayRow, kRecClearRow};
     if (page == kNetplayPage) {
         // TEST CONTROLLER tambien mientras se espera al rival y durante la partida (fase 9.4).
-        if (net_.state == 1) return {kNetStartRow, kGapRow, kNetOverlayRow, kNetPadTestRow};
+        if (net_.state == 1) {  // 0.9.27: sala de espera (el panel con el codigo lo dibuja draw)
+            std::vector<int> r;
+            if (!net_.code.empty() && !net_.watching) r.push_back(kNetCopyCodeRow);
+            r.insert(r.end(), {kNetStartRow, kGapRow, kNetOverlayRow, kNetPadTestRow});
+            return r;
+        }
         if (net_.state == 2) {
             std::vector<int> r{kNetChatRow, kNetQuickRow, kNetWheelRow, kNetPhrasesRow, kGapRow3, kNetDelayRow, kGapRow, kNetOverlayRow, kNetPadTestRow, kGapRow2};
             if (net_.can_back_select) r.push_back(kNetBackSelectRow);  // 0.9.26 (0.9.26.1: los dos jugadores)
             r.push_back(kNetLeaveRow);
             return r;
         }
-        std::vector<int> rows{kNetNameRow, kNetModeRow};
-        if (settings_.net_host) {
-            rows.push_back(kNetDelayRow);
-            rows.push_back(kNetWindowRow);
-            rows.push_back(kNetSetRow);
-        } else {
-            // Unirse: las partidas que esperan en la red local, la IP a mano y las recientes. El
-            // retraso lo elige el anfitrion.
-            if (!settings_.net_watch)
-                for (std::size_t i = 0; i < net_.found.size() && i < 4; ++i) rows.push_back(kNetFound0 + static_cast<int>(i));
-            rows.push_back(kNetAddressRow);
-            if (!settings_.net_recent.empty()) rows.push_back(kNetRecentRow);
-        }
-        if (!settings_.net_watch || settings_.net_host) rows.push_back(kNetUpnpRow);
-        if (!settings_.net_watch) {  // 0.9.24
-            rows.push_back(kNetWheelRow);
-            rows.push_back(kNetPhrasesRow);
-        }
+        // 0.9.27: sin red, el nombre y las tres maneras de jugar en red, cada una con su pagina.
+        return {kNetNameRow, kNetCreateRow, kNetJoinRow, kNetWatchRow, kGapRow, kNetChatSetRow, kNetOverlayRow, kNetPadTestRow};
+    }
+    if (page == kNetHostPage) return {kNetSetRow, kNetDelayRow, kNetStartRow, kGapRow, kNetAdvRow};
+    if (page == kNetAdvPage) return {kNetWindowRow, kNetUpnpRow};
+    if (page == kNetChatPage) return {kNetWheelRow, kNetPhrasesRow};
+    if (page == kNetJoinPage || page == kNetWatchPage) {
+        std::vector<int> rows;
+        // Unirse: las partidas que esperan en la red local, el codigo o la IP y las recientes. El retraso lo elige
+        // el anfitrion.
+        if (page == kNetJoinPage)
+            for (std::size_t i = 0; i < net_.found.size() && i < 4; ++i) rows.push_back(kNetFound0 + static_cast<int>(i));
+        rows.push_back(kNetAddressRow);
+        if (!settings_.net_recent.empty()) rows.push_back(kNetRecentRow);
         rows.push_back(kNetStartRow);
-        rows.push_back(kGapRow);
-        rows.push_back(kNetOverlayRow);
-        rows.push_back(kNetPadTestRow);
+        if (page == kNetJoinPage) {
+            rows.push_back(kGapRow);
+            rows.push_back(kNetUpnpRow);
+        }
         return rows;
     }
     if (page == kCheatsPage)
@@ -325,9 +333,10 @@ int SystemMenu::home_row_of(Page page) const {
         case kCheatsPage: case kBoardPage: return kCheatsRow;
         case kControlsPage: return kControllersRow;
         case kSystemPage: return kSystemRow;
-        case kNetplayPage: case kNetInfoPage: case kPhrasesPage: return kNetplayRow;
+        case kNetplayPage: case kNetInfoPage: case kPhrasesPage: case kNetHostPage: case kNetJoinPage: case kNetWatchPage:
+        case kNetAdvPage: case kNetChatPage: return kNetplayRow;
         case kReplaysPage: return kReplaysRow;
-        case kPadTestPage: return pad_test_from_controllers_ ? kControllersRow : kNetplayRow;
+        case kPadTestPage: return pad_test_from_controllers_ || pad_test_from_controls_ ? kControllersRow : kNetplayRow;
         default: return -1;
     }
 }
@@ -539,7 +548,7 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
             break;
         }
         // --- CONTROLS ---
-        case kCtlKeysRow: act("CHANGE KEYS"); break;
+        case kCtlKeysRow: act("CHANGE KEYS", ">"); break;
         case kCtlTestRow: act("TEST CONTROLLER"); break;
         case kCtlMenuButtonRow: {
             static const char* const kMenuButton[] = {"GUIDE", "SELECT + RB", "SELECT + START"};
@@ -636,9 +645,30 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
         case kNetOverlayRow: act("NETPLAY INFO", ">"); break;
         case kNetPadTestRow: act("TEST CONTROLLER"); break;
         case kNetStartRow:
-            act(net_.state == 1 ? (net_.watching ? "STOP WATCHING" : "CANCEL")
-                : settings_.net_host ? "WAIT FOR PLAYER 2" : settings_.net_watch ? "WATCH THE MATCH" : "CONNECT");
+            act(net_.state == 1 ? (net_.watching ? "STOP WATCHING" : settings_.net_host ? "CANCEL MATCH" : "CANCEL")
+                : settings_.net_host ? "CREATE MATCH" : settings_.net_watch ? "WATCH THE MATCH" : "CONNECT");
             break;
+        // 0.9.27
+        case kNetCreateRow: act("CREATE MATCH", ">"); break;
+        case kNetJoinRow: act("JOIN MATCH", ">"); break;
+        case kNetWatchRow: act("WATCH A MATCH (BETA)", ">"); break;
+        case kNetAdvRow: act("ADVANCED", ">"); break;
+        case kNetChatSetRow: act("CHAT SETTINGS", ">"); break;
+        case kNetCopyCodeRow: act("COPY CODE AGAIN"); break;
+        case kCtlPlayerRow: val("PLAYER", ctl_player_ == 0 ? "1" : "2"); break;
+        case kCtlDeviceRow: {
+            const std::string pad = ctl_.pad[ctl_player_];
+            std::string shown = ctl_device_ == 0 ? std::string("KEYBOARD") : pad.empty() ? std::string("CONTROLLER (NOT CONNECTED)") : pad;
+            for (auto& c : shown)
+                if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+            if (shown.size() > 26) shown = shown.substr(0, 26);
+            val("DEVICE", shown);
+            break;
+        }
+        case kCtlRemapRow: act("QUICK REMAP"); break;
+        case kCtlDeadzoneRow: val("DEAD ZONE", std::to_string(ctl_.deadzone) + "%"); break;
+        case kCtlRampRow: val("TRIGGER RAMP", onoff(ctl_.ramp)); break;
+        case kCtlSwapRow: act("SWAP CONTROLLERS", "P1 <> P2"); break;
         case kNetLeaveRow: act(armed_ == kNetLeaveRow ? "REALLY LEAVE?" : "LEAVE NETPLAY"); break;
         case kNetBackSelectRow: act(armed_ == kNetBackSelectRow ? "REALLY GO BACK?" : "BACK TO SELECT"); break;
         // --- REPLAYS ---
@@ -750,7 +780,7 @@ std::string SystemMenu::help_of(int id) const {
         case kCheatRoundTime: return "THE MOST TIME A ROUND CAN HAVE.";
         case kCheatSelectTime: return "INFINITE TIME TO PICK THE CHARACTERS, THE LEADER AND THE ORDER.";
         case kCheatJudge: return "WHO WINS WHEN THE TIME RUNS OUT.";
-        case kCtlKeysRow: return "GIVE EACH OF THE GAME'S BUTTONS THE KEYS AND CONTROLLER BUTTONS YOU WANT.";
+        case kCtlKeysRow: return "EVERY BUTTON OF THE GAME WITH THIS PLAYER'S KEYS OR CONTROLLER BUTTONS.";
         case kCtlTestRow: case kNetPadTestRow: return "WHAT REACHES THE GAME FROM YOUR CONTROLLER. HOLD ESC TO LEAVE.";
         case kCtlMenuButtonRow: return "HOW A CONTROLLER OPENS THIS MENU. GUIDE ALWAYS WORKS; SELECT + RB OR SELECT + START ADD A CHORD.";
         case kCtlSocdRow:
@@ -771,7 +801,7 @@ std::string SystemMenu::help_of(int id) const {
             return armed_ == kBoardTestRow ? "ENTER AGAIN: OPENS THE ATOMISWAVE TEST MENU." : "THE ATOMISWAVE BOARD'S TEST MENU.";
         case kNetNameRow: return "YOUR NAME FOR THE OTHER PLAYER. TYPE IT, OR ENTER FOR THE CONTROLLER.";
         case kNetModeRow: return "HOST (YOU ARE P1), JOIN (P2) OR WATCH A MATCH.";
-        case kNetAddressRow: return "THE HOST'S IP, OR THE INTERNET CODE. TYPE IT OR PRESS ENTER.";
+        case kNetAddressRow: return "THE HOST'S CODE OR IP. TYPE IT, PASTE IT WITH CTRL+V, OR PRESS ENTER TO CHOOSE IT WITH THE CONTROLLER.";
         case kNetRecentRow: return "THE LAST HOSTS YOU JOINED. ENTER CONNECTS.";
         case kNetDelayRow: return net_.state == 2 ? "ONLY YOUR SIDE. BEST BETWEEN ROUNDS." : "FRAMES OF DELAY. AUTO GOES BY THE PING.";
         case kNetWindowRow: return "THE MOST FRAMES THE GAME CAN GO BACK.";
@@ -781,7 +811,23 @@ std::string SystemMenu::help_of(int id) const {
         case kNetChatRow: return "TYPE ON THE KEYBOARD AND PRESS ENTER TO SEND. DURING THE MATCH, T OR TAB OPENS A CHAT LINE OVER THE GAME.";
         case kNetQuickRow: return "LEFT / RIGHT CHOOSE A MESSAGE, ENTER OR A SENDS IT.";
         case kNetOverlayRow: return "WHAT YOU SEE DURING NETPLAY.";
-        case kNetStartRow: return net_.state == 1 ? "STOPS WAITING." : "STARTS.";
+        case kNetStartRow:
+            return net_.state == 1 ? (settings_.net_host ? "CLOSES THE MATCH: NOBODY CAN JOIN IT ANY MORE." : "STOPS TRYING.")
+                   : settings_.net_host ? "OPENS YOUR MATCH AND GIVES YOU A CODE TO SHARE. YOU ARE PLAYER 1."
+                   : settings_.net_watch ? "WATCHES THE MATCH OF THAT HOST (CODE OR IP)."
+                                         : "JOINS THE MATCH OF THAT HOST (CODE OR IP). YOU ARE PLAYER 2.";
+        case kNetCreateRow: return "YOU HOST THE MATCH (PLAYER 1): CHOOSE THE SET AND GET A CODE TO SHARE.";
+        case kNetJoinRow: return "JOIN A FRIEND'S MATCH (PLAYER 2) WITH THEIR CODE, THEIR IP OR FROM YOUR NETWORK.";
+        case kNetWatchRow: return "WATCH A MATCH WITHOUT PLAYING, WITH THE HOST'S CODE OR IP.";
+        case kNetAdvRow: return "MAX ROLLBACK AND ROUTER PORT. THE DEFAULTS ARE FINE FOR MOST PLAYERS.";
+        case kNetChatSetRow: return "THE QUICK CHAT BUTTON AND YOUR QUICK MESSAGES.";
+        case kNetCopyCodeRow: return "COPIES THE CODE AGAIN, TO PASTE IT IN WHATSAPP OR DISCORD.";
+        case kCtlPlayerRow: return "WHICH PLAYER THE LINES BELOW ARE FOR. EACH PLAYER HAS A CONTROLLER AND KEYS OF THEIR OWN.";
+        case kCtlDeviceRow: return "KEYBOARD: THIS PLAYER'S KEYS. CONTROLLER: THE BUTTONS OF THIS PLAYER'S CONTROLLER.";
+        case kCtlRemapRow: return "ASKS FOR THE BUTTONS ONE AFTER THE OTHER: A, B, C, D, E, START, COIN. HOLD ESC TO STOP.";
+        case kCtlDeadzoneRow: return "HOW FAR A STICK MUST MOVE BEFORE IT COUNTS. ALL CONTROLLERS.";
+        case kCtlRampRow: return "ANALOG TRIGGERS AS BUTTONS: ON PRESSES THEM A LITTLE EARLIER. ALL CONTROLLERS.";
+        case kCtlSwapRow: return "PLAYER 1'S CONTROLLER BECOMES PLAYER 2'S AND THE OTHER WAY ROUND.";
         case kNetLeaveRow: return armed_ == kNetLeaveRow ? "ENTER AGAIN: LEAVES AND RESTARTS OFFLINE." : "LEAVES AND RESTARTS OFFLINE.";
         case kNetBackSelectRow:
             return armed_ == kNetBackSelectRow ? "ENTER AGAIN: BOTH PLAYERS GO BACK TO CHARACTER SELECT. ANYTHING ELSE: NO."
@@ -891,7 +937,7 @@ bool SystemMenu::on_text_row() const {
     if (open_ && page_ == kPhrasesPage) return current_row() >= kPhrase0Row && current_row() <= kPhrase7Row;  // 0.9.24
     if (open_ && page_ == kOverlayPage) return current_row() == kOvlP2NameRow;
     if (open_ && page_ == kNetplayPage && net_.state == 2) return current_row() == kNetChatRow;
-    if (!open_ || page_ != kNetplayPage || net_.state != 0) return false;
+    if (!open_ || !(page_ == kNetplayPage || page_ == kNetJoinPage || page_ == kNetWatchPage) || net_.state != 0) return false;
     const auto rows = visible_rows();
     return row_ >= 0 && row_ < static_cast<int>(rows.size()) &&
            (rows[static_cast<std::size_t>(row_)] == kNetNameRow || rows[static_cast<std::size_t>(row_)] == kNetAddressRow);
@@ -1007,10 +1053,32 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
     }
     if (!describe(id).has_value) {
         if (delta < 0) return back();
-        if (id == kTrainDummyPageRow || id == kTrainRecPageRow || id == kNetOverlayRow || id == kNetPhrasesRow || id == kBoardPageRow) return activate();
+        if (id == kTrainDummyPageRow || id == kTrainRecPageRow || id == kNetOverlayRow || id == kNetPhrasesRow || id == kBoardPageRow ||
+            id == kNetCreateRow || id == kNetJoinRow || id == kNetWatchRow || id == kNetAdvRow || id == kNetChatSetRow || id == kCtlKeysRow)
+            return activate();
         return Action::None;
     }
     if (id >= kPhrase0Row && id <= kPhrase7Row) return delta < 0 ? back() : Action::None;  // 0.9.24: se escriben
+    // 0.9.27: CONTROLS
+    if (id == kCtlPlayerRow) {
+        ctl_player_ ^= 1u;
+        ctl_device_ = ctl_.pad[ctl_player_].empty() ? 0u : 1u;
+        ctl_device_set_ = false;
+        return Action::None;
+    }
+    if (id == kCtlDeviceRow) {
+        ctl_device_ ^= 1u;
+        ctl_device_set_ = true;
+        return Action::None;
+    }
+    if (id == kCtlDeadzoneRow) {
+        ctl_.deadzone = std::clamp(ctl_.deadzone + (delta > 0 ? 5 : -5), 0, 90);
+        return Action::CtlBindings;
+    }
+    if (id == kCtlRampRow) {
+        ctl_.ramp = !ctl_.ramp;
+        return Action::CtlBindings;
+    }
     const int step = delta > 0 ? 1 : -1;
     auto cycle = [step](unsigned value, unsigned count) {
         return static_cast<unsigned>((static_cast<int>(value) + step + static_cast<int>(count)) %
@@ -1286,10 +1354,13 @@ SystemMenu::Action SystemMenu::activate() {
     if (id == kWindowShapeRow) return adjust(1);
     if (is_gap(id)) return Action::None;
     if (id == kCtlKeysRow) return Action::Controllers;
+    if (id == kCtlPlayerRow || id == kCtlDeviceRow || id == kCtlDeadzoneRow || id == kCtlRampRow) return adjust(1);
+    if (id == kCtlRemapRow) return Action::CtlRemap;
+    if (id == kCtlSwapRow) return Action::CtlSwap;
     if (id == kCtlTestRow) {
         page_ = kPadTestPage;
         pad_test_from_controls_ = true;
-        pad_test_player_ = 0;
+        pad_test_player_ = ctl_player_;
         pad_test_ = 0xFFFFu;
         return Action::None;
     }
@@ -1314,6 +1385,26 @@ SystemMenu::Action SystemMenu::activate() {
         armed_ = -1;
         return Action::None;
     }
+    // 0.9.27: NETPLAY por rol. Entrar a una pagina elige el rol (lo que antes era MODE).
+    if (id == kNetCreateRow || id == kNetJoinRow || id == kNetWatchRow) {
+        settings_.net_host = id == kNetCreateRow;
+        settings_.net_watch = id == kNetWatchRow;
+        dirty_ = true;
+        page_ = id == kNetCreateRow ? kNetHostPage : id == kNetJoinRow ? kNetJoinPage : kNetWatchPage;
+        row_ = 0;
+        if (id == kNetCreateRow) {  // el cursor en CREATE MATCH: lo normal es crear con lo de siempre
+            const auto r = visible_rows();
+            for (std::size_t i = 0; i < r.size(); ++i)
+                if (r[i] == kNetStartRow) row_ = static_cast<int>(i);
+        }
+        return Action::Changed;
+    }
+    if (id == kNetAdvRow || id == kNetChatSetRow) {
+        page_ = id == kNetAdvRow ? kNetAdvPage : kNetChatPage;
+        row_ = 0;
+        return Action::None;
+    }
+    if (id == kNetCopyCodeRow) return Action::NetCopyCode;
     if (id == kNetModeRow) {
         cycle_net_mode(1);
         // El cursor sigue en MODE (desde la fase 10.1 NAME va arriba).
@@ -1537,11 +1628,11 @@ SystemMenu::Action SystemMenu::back() {
             if (rows[i] == id) row_ = static_cast<int>(i);
     };
     if (page_ == kPadTestPage && pad_test_from_controllers_) {
-        // Abierta desde CONTROLLERS (fase 10.4): se vuelve alli.
+        // 0.9.27: QUICK REMAP (y TEST desde otro lado) vuelven a CONTROLS, en QUICK REMAP.
         pad_test_from_controllers_ = false;
         pad_test_player_ = 0;
-        focus(kControlsPage, kCtlKeysRow);
-        return Action::BackToControllers;
+        focus(kControlsPage, kCtlRemapRow);
+        return Action::None;
     }
     if (page_ == kPadTestPage && pad_test_from_controls_) {
         pad_test_from_controls_ = false;
@@ -1560,9 +1651,22 @@ SystemMenu::Action SystemMenu::back() {
         focus(kCheatsPage, kBoardPageRow);
         return Action::None;
     }
-    if (page_ == kPhrasesPage) {  // 0.9.24
+    if (page_ == kPhrasesPage) {  // 0.9.24 (0.9.27: sin red, desde CHAT SETTINGS)
         phrase_blank_ = -1;
-        focus(kNetplayPage, kNetPhrasesRow);
+        if (net_.state == 2) focus(kNetplayPage, kNetPhrasesRow);
+        else focus(kNetChatPage, kNetPhrasesRow);
+        return Action::None;
+    }
+    if (page_ == kNetHostPage || page_ == kNetJoinPage || page_ == kNetWatchPage) {  // 0.9.27
+        focus(kNetplayPage, page_ == kNetHostPage ? kNetCreateRow : page_ == kNetJoinPage ? kNetJoinRow : kNetWatchRow);
+        return Action::None;
+    }
+    if (page_ == kNetAdvPage) {
+        focus(kNetHostPage, kNetAdvRow);
+        return Action::None;
+    }
+    if (page_ == kNetChatPage) {
+        focus(kNetplayPage, kNetChatSetRow);
         return Action::None;
     }
     if (page_ == kDummyPage || page_ == kRecordPage) {  // vuelve a PRACTICE, a la fila de la que salio
@@ -1606,7 +1710,7 @@ void SystemMenu::type_text(const std::string& text) {
         return;
     }
     const bool p2_row = page_ == kOverlayPage && current_row() == kOvlP2NameRow;
-    if (!p2_row && (page_ != kNetplayPage || net_.state != 0)) return;
+    if (!p2_row && (!(page_ == kNetplayPage || page_ == kNetJoinPage || page_ == kNetWatchPage) || net_.state != 0)) return;
     if (ip_edit_) ip_edit_end();
     if (name_edit_) name_edit_end();
     const auto rows = visible_rows();
@@ -1743,19 +1847,12 @@ void InputMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height,
         device_ == 0 ? std::string("KEYBOARD")
                      : (player_ + 1 < devices.size() && !devices[player_ + 1].empty() ? devices[player_ + 1]
                                                                                        : std::string("NO GAMEPAD"));
-    f.text(f.u(pad), f.u(top), 2 * f.us, "CONTROLS > CONTROLLERS", kMTitle);
+    f.text(f.u(pad), f.u(top), 2 * f.us, "CONTROLS > CHANGE KEYS", kMTitle);
 
     // Las filas, con sus separaciones (-1). Cada fila: etiqueta, valor, si el valor cambia con izq./der.
     struct Item { int row; std::string label, value; bool has_value; };
     std::vector<Item> items;
-    items.push_back({kPlayerRow, "PLAYER", player_ == 0 ? "1" : "2", true});
-    items.push_back({kDeviceRow, "DEVICE", device_name, true});
-    items.push_back({kSwapRow, "SWAP CONTROLLERS", "P1 <> P2", false});
-    items.push_back({kDeadzoneRow, "DEAD ZONE", std::to_string(bindings_.deadzone_percent) + "%", true});
-    items.push_back({kRampRow, "TRIGGER RAMP", bindings_.trigger_ramp ? "ON" : "OFF", true});
-    items.push_back({kTestRow, "TEST CONTROLLER", "", false});
-    items.push_back({kRemapRow, "QUICK REMAP", "A-E, START, COIN", false});
-    items.push_back({-1, "", "", false});
+    // 0.9.27: para quien y con que se eligen en CONTROLS (arriba a la derecha se ve cual es).
     int binding_row = kFirstBinding;
     for (const PadControl c : kMenuOrder) {
         if (!pad_control_menu_visible(c)) continue;
@@ -1773,7 +1870,7 @@ void InputMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height,
     int sel = 0;
     for (int i = 0; i < n; ++i)
         if (items[static_cast<std::size_t>(i)].row == row_) sel = i;
-    auto item_h = [&](int i) { return items[static_cast<std::size_t>(i)].row < 0 ? MenuFrame::kGap : MenuFrame::kOptionH; };
+    auto item_h = [&](int i) { return items[static_cast<std::size_t>(i)].row == -1 ? MenuFrame::kGap : MenuFrame::kOptionH; };
     const int list_top = top + 22, list_h = MenuFrame::kBody - 22;
     auto fits = [&](int from, int to) {
         int sum = 0;
@@ -1792,6 +1889,11 @@ void InputMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height,
         if (y - list_top + item_h(i) > list_h) break;
         last = i;
         const Item& it = items[static_cast<std::size_t>(i)];
+        if (it.row == -2) {  // 0.9.27: para quien es la lista (no se elige)
+            f.text(f.u(lx), f.u(y + 3), f.us, MenuFrame::fit(it.label, 60), kMTitle);
+            y += MenuFrame::kOptionH;
+            continue;
+        }
         if (it.row < 0) {
             f.rect(f.u(lx), f.u(y + MenuFrame::kGap / 2 - 1), f.u(lw), f.line, kMOff);
             y += MenuFrame::kGap;
@@ -1869,10 +1971,7 @@ bool SystemMenu::select_at(int x, int y) {
         const int code = h[4];
         if (code <= -1000) {  // una fila de la columna izquierda
             const int index = -1000 - code;
-            if (page_ != kHomePage) {
-                if (page_ == kDummyPage || page_ == kRecordPage || page_ == kNetInfoPage || page_ == kPhrasesPage || page_ == kBoardPage) back();
-                back();
-            }
+            for (int guard = 0; page_ != kHomePage && guard < 4; ++guard) back();  // 0.9.27: paginas de hasta 3 niveles
             if (index != row_) armed_ = -1;
             row_ = index;
         } else {
@@ -2000,6 +2099,12 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
                            : right_page == kSystemPage   ? "SYSTEM"
                            : right_page == kNetInfoPage  ? "NETPLAY > INFO"
                            : right_page == kPhrasesPage  ? "NETPLAY > QUICK CHAT"
+                           : right_page == kNetHostPage  ? "CREATE MATCH"
+                           : right_page == kNetJoinPage  ? "JOIN MATCH"
+                           : right_page == kNetWatchPage ? "WATCH A MATCH"
+                           : right_page == kNetAdvPage   ? "CREATE MATCH > ADVANCED"
+                           : right_page == kNetChatPage  ? "NETPLAY > CHAT"
+                           : right_page == kPhrasesPage  ? "NETPLAY > QUICK CHAT"
                            : right_page == kBoardPage    ? "GAME > ARCADE BOARD"
                            : right_page == kReplaysPage  ? "REPLAYS"
                                                          : "NETPLAY";
@@ -2071,6 +2176,29 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
             hits_.push_back({ox + u(rx - 4), oy + u(y), u(rw + 4), u(option_h - 2), ii});
             y += option_h;
         }
+        // 0.9.27: sala de espera del anfitrion: el codigo para compartir, grande, bajo las filas.
+        if (right_page == kNetplayPage && net_.state == 1 && settings_.net_host && !net_.watching) {
+            int py = y + 8;
+            rect(u(rx), u(py), u(rw), line, kMOff);
+            py += 6;
+            text(u(rx), u(py), us, "MATCH CREATED - WAITING FOR PLAYER 2", kMTitle);
+            py += 13;
+            if (!net_.code.empty()) {
+                text(u(rx), u(py + 4), us, "CODE", kMDim);
+                text(u(rx + 6 * 6), u(py), 2 * us, net_.code, kMText);
+                py += 20;
+                text(u(rx), u(py), us,
+                     net_.code_copied ? "COPIED: PASTE IT IN WHATSAPP OR DISCORD" : "SHARE IT WITH PLAYER 2", kMDim);
+                py += 11;
+            } else {
+                text(u(rx), u(py), us, "GETTING A CODE FOR THE INTERNET...", kMDim);
+                py += 11;
+            }
+            std::string info;
+            if (!net_.lan.empty()) info += "ON YOUR NETWORK: " + net_.lan;
+            if (!net_.set_text.empty()) info += (info.empty() ? "" : "    ") + std::string("SET: ") + net_.set_text;
+            if (!info.empty()) text(u(rx), u(py), us, fit(info, 60), kMDim);
+        }
         // Flechas de scroll junto al titulo de la pagina (triangulos): hay filas arriba / abajo.
         {
             const bool up = scroll_ > 0, down = last_shown < n - 1;
@@ -2094,10 +2222,13 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
     u32 help_color = kMDim;
     const int sel_id = focus_right ? current_row()
                        : left_sel >= 0 && left_sel < static_cast<int>(left_rows.size()) ? left_rows[static_cast<std::size_t>(left_sel)] : -1;
-    if (page_ == kNetplayPage && (!net_.line1.empty() || !net_.line2.empty())) {
+    // 0.9.27: en NETPLAY el estado de la red va en la primera linea y la ayuda de la fila debajo (antes el estado la
+    // tapaba).
+    std::string status;
+    if (is_net_page(page_) && page_ != kNetInfoPage && page_ != kPhrasesPage)
         for (const std::string* l : {&net_.line1, &net_.line2, &net_.line3})
-            if (!l->empty()) help += (help.empty() ? "" : "  ") + *l;
-        help_color = kMText;
+            if (!l->empty()) status += (status.empty() ? "" : "  ") + *l;
+    if (false) {
     } else if (!focus_right && sel_id == kUpdateRow && !update_line_.empty()) {
         help = update_line_;
         help_color = kMTitle;
@@ -2111,9 +2242,15 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
             help_color = kMTitle;
         }
     }
-    const auto lines = wrap_text(help, static_cast<std::size_t>((units_w - 2 * pad) / 6));
-    for (int i = 0; i < std::min(desc_lines, static_cast<int>(lines.size())); ++i)
-        text(u(pad), u(dy + 5 + i * 10), us, lines[static_cast<std::size_t>(i)], help_color);
+    const std::size_t wrap_at = static_cast<std::size_t>((units_w - 2 * pad) / 6);
+    int first_help = 0;
+    if (!status.empty()) {
+        text(u(pad), u(dy + 5), us, fit(status, static_cast<int>(wrap_at)), kMText);
+        first_help = 1;
+    }
+    const auto lines = wrap_text(help, wrap_at);
+    for (int i = 0; i + first_help < desc_lines && i < static_cast<int>(lines.size()); ++i)
+        text(u(pad), u(dy + 5 + (i + first_help) * 10), us, lines[static_cast<std::size_t>(i)], help_color);
     const Entry cur = describe(sel_id);
     const std::string keys = name_edit_ || ip_edit_ ? "UP/DOWN CHANGE   LEFT/RIGHT MOVE   ENTER DONE   ESC DONE"
                              : !focus_right ? (page_of_home_row(sel_id) != kHomePage

@@ -277,22 +277,49 @@ TEST_CASE("VIDEO: overlay image goes through kofxi.png, the built-in art and the
 }
 #endif
 
-TEST_CASE("CONTROLS: change keys opens the controllers screen; test controller comes back to CONTROLS") {
+TEST_CASE("0.9.27 CONTROLS: PLAYER and DEVICE first, then what is done with them, as in the PS2 port") {
     SystemMenu menu;
     menu.open(SystemSettings{});
+    dream::render::CtlMenuStatus cs;
+    cs.pad[1] = "Xbox 360 Controller";  // solo P2 tiene mando
+    cs.deadzone = 25;
+    menu.set_ctl_status(cs);
     go(menu, "CONTROLS");
-    CHECK(menu.current_label() == "CHANGE KEYS");
+    CHECK(menu.current_label() == "PLAYER");
+    CHECK(menu.ctl_player() == 0);
+    CHECK(menu.ctl_device() == 0);  // P1 sin mando: teclado
+    CHECK(menu.adjust(1) == SystemMenu::Action::None);
+    CHECK(menu.ctl_player() == 1);
+    CHECK(menu.ctl_device() == 1);  // P2: su mando
+    pick(menu, "DEVICE");
+    menu.adjust(1);
+    CHECK(menu.ctl_device() == 0);
+    pick(menu, "CHANGE KEYS");
     CHECK(menu.activate() == SystemMenu::Action::Controllers);
+    pick(menu, "QUICK REMAP");
+    CHECK(menu.activate() == SystemMenu::Action::CtlRemap);
+    pick(menu, "DEAD ZONE");
+    CHECK(menu.adjust(1) == SystemMenu::Action::CtlBindings);
+    CHECK(menu.ctl_deadzone() == 30);
+    pick(menu, "TRIGGER RAMP");
+    CHECK(menu.activate() == SystemMenu::Action::CtlBindings);
+    CHECK(menu.ctl_ramp());
+    pick(menu, "SWAP CONTROLLERS");
+    CHECK(menu.activate() == SystemMenu::Action::CtlSwap);
+    CHECK(menu.select_label("MENU BUTTON"));
+    CHECK(menu.select_label("OPPOSITE DIRECTIONS"));
     pick(menu, "TEST CONTROLLER");
     CHECK(menu.activate() == SystemMenu::Action::None);
     CHECK(menu.pad_test_open());
+    CHECK(menu.pad_test_player() == 1);  // el jugador elegido arriba
     draw_ok(menu);
     CHECK(menu.back() == SystemMenu::Action::None);
     CHECK(menu.current_label() == "TEST CONTROLLER");
-    // Desde la pantalla CONTROLLERS (fase 10.4) se vuelve a ella.
+    // QUICK REMAP (pantalla de prueba con el remapeo) vuelve a CONTROLS, en QUICK REMAP.
     menu.open_pad_test(1);
-    CHECK(menu.back() == SystemMenu::Action::BackToControllers);
-    CHECK(menu.right_focus());
+    CHECK(menu.back() == SystemMenu::Action::None);
+    CHECK(menu.current_label() == "QUICK REMAP");
+    draw_ok(menu);
 }
 
 TEST_CASE("ON-SCREEN INFO: players, team names and input history") {
@@ -378,10 +405,16 @@ TEST_CASE("the mouse highlights the row under the pointer, in either column") {
     CHECK(menu.current_label() == "VIDEO");
 }
 
-TEST_CASE("netplay page: host waits, join needs an address, connecting can be cancelled") {
+TEST_CASE("0.9.27 netplay: CREATE MATCH, JOIN MATCH, the waiting room and cancelling") {
     SystemMenu menu;
     menu.open(SystemSettings{});
     go(menu, "NETPLAY");
+    CHECK(menu.current_label() == "NAME");
+    CHECK_FALSE(menu.select_label("MODE"));  // el rol ya no es un valor: son tres filas
+    pick(menu, "CREATE MATCH");
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    CHECK(menu.settings().net_host);
+    CHECK(menu.current_label() == "CREATE MATCH");  // el cursor queda en la accion
     pick(menu, "INPUT DELAY");
     CHECK(menu.adjust(1) == SystemMenu::Action::Changed);  // AUTO -> AUTO LOW (0.9.17)
     CHECK(menu.settings().net_delay == dream::render::kNetDelayAutoLow);
@@ -391,25 +424,57 @@ TEST_CASE("netplay page: host waits, join needs an address, connecting can be ca
     menu.adjust(1);
     menu.adjust(1);
     CHECK(menu.settings().net_delay == 3);
+    CHECK_FALSE(menu.select_label("MAX ROLLBACK"));  // en ADVANCED
+    pick(menu, "ADVANCED");
+    CHECK(menu.activate() == SystemMenu::Action::None);
     pick(menu, "MAX ROLLBACK");
     CHECK(menu.adjust(1) == SystemMenu::Action::Changed);
     CHECK(menu.settings().net_window == 7);
-    pick(menu, "WAIT FOR PLAYER 2");
+    CHECK(menu.select_label("ROUTER PORT"));
+    CHECK(menu.back() == SystemMenu::Action::None);
+    CHECK(menu.current_label() == "ADVANCED");
+    pick(menu, "CREATE MATCH");
     CHECK(menu.activate() == SystemMenu::Action::NetStart);
+    // Sala de espera: el codigo grande y COPY CODE AGAIN.
+    NetMenuStatus st;
+    st.state = 1;
+    st.line1 = "WAITING FOR PLAYER 2";
+    st.code = "K7Q29XM";
+    st.code_copied = true;
+    st.lan = "192.168.1.20";
+    st.set_text = "FT5";
+    menu.set_net_status(st);
+    CHECK(menu.current_label() == "COPY CODE AGAIN");
+    CHECK(menu.activate() == SystemMenu::Action::NetCopyCode);
+    pick(menu, "CANCEL MATCH");
+    draw_ok(menu);
+    CHECK(menu.activate() == SystemMenu::Action::NetCancel);
+    menu.set_net_status(NetMenuStatus{});  // cancelada: de vuelta en CREATE MATCH, en la accion
+    CHECK(menu.current_label() == "CREATE MATCH");
+    CHECK(menu.back() == SystemMenu::Action::None);
+    CHECK(menu.current_label() == "CREATE MATCH");  // la fila de NETPLAY
     // Invitado: sin IP no conecta; la IP se teclea en su fila.
-    pick(menu, "MODE");
+    pick(menu, "JOIN MATCH");
     CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK_FALSE(menu.settings().net_host);
+    CHECK(menu.wants_discovery());
     pick(menu, "HOST IP / CODE");
     menu.type_text("192.168.1.55\b");
     CHECK(menu.settings().net_address == "192.168.1.5");
     pick(menu, "CONNECT");
     CHECK(menu.activate() == SystemMenu::Action::NetStart);
-    NetMenuStatus st;
+    st = NetMenuStatus{};
     st.state = 1;
-    menu.set_net_status(st);  // al cambiar de estado el cursor vuelve a la primera fila: CANCEL
+    menu.set_net_status(st);
     CHECK(menu.current_label() == "CANCEL");
     CHECK(menu.activate() == SystemMenu::Action::NetCancel);
+    st = NetMenuStatus{};
+    st.line1 = "COULD NOT CONNECT:";
+    st.line2 = "NO ANSWER FROM THE HOST";
+    menu.set_net_status(st);
+    CHECK(menu.current_label() == "CONNECT");  // para intentar otra vez
+    draw_ok(menu);
+    CHECK(menu.back() == SystemMenu::Action::None);
     CHECK(menu.back() == SystemMenu::Action::None);
     CHECK(menu.back() == SystemMenu::Action::Close);
 }
@@ -476,6 +541,8 @@ TEST_CASE("host ip can be entered with arrows only") {
     s.net_host = false;
     menu.open(s);
     go(menu, "NETPLAY");
+    pick(menu, "JOIN MATCH");
+    menu.activate();
     pick(menu, "HOST IP / CODE");
     CHECK(menu.activate() == SystemMenu::Action::None);  // entra a editar: 192.168.1.1
     CHECK(menu.settings().net_address == "192.168.1.1");
@@ -499,6 +566,8 @@ TEST_CASE("a match code can be entered with arrows only") {
     s.net_address = "9";
     menu.open(s);
     go(menu, "NETPLAY");
+    pick(menu, "JOIN MATCH");
+    menu.activate();
     pick(menu, "HOST IP / CODE");
     menu.activate();
     menu.move(-2);    // sube: 9 -> . -> A
@@ -582,18 +651,15 @@ TEST_CASE("left column: UPDATE appears with a newer version, asks twice, and fal
     CHECK_FALSE(c.select_label("UPDATE GAME"));
 }
 
-TEST_CASE("netplay: MODE cycles HOST, JOIN and WATCH, and WATCH asks for the host IP (9.9.2)") {
+TEST_CASE("netplay: WATCH A MATCH asks for the host IP; each page picks its role (9.9.2, 0.9.27)") {
     SystemMenu menu;
     menu.open(SystemSettings{});
     go(menu, "NETPLAY");
-    pick(menu, "MODE");
-    CHECK(menu.settings().net_host);
-    CHECK(menu.activate() == SystemMenu::Action::Changed);  // JOIN
-    CHECK_FALSE(menu.settings().net_host);
-    CHECK_FALSE(menu.settings().net_watch);
-    CHECK(menu.activate() == SystemMenu::Action::Changed);  // WATCH
+    pick(menu, "WATCH A MATCH (BETA)");
+    CHECK(menu.activate() == SystemMenu::Action::Changed);
     CHECK_FALSE(menu.settings().net_host);
     CHECK(menu.settings().net_watch);
+    CHECK_FALSE(menu.wants_discovery());
     pick(menu, "HOST IP / CODE");
     menu.type_text("10.0.0.7");
     CHECK(menu.settings().net_address == "10.0.0.7");
@@ -605,13 +671,13 @@ TEST_CASE("netplay: MODE cycles HOST, JOIN and WATCH, and WATCH asks for the hos
     menu.set_net_status(st);
     CHECK(menu.current_label() == "STOP WATCHING");
     CHECK(menu.activate() == SystemMenu::Action::NetCancel);
-    st = NetMenuStatus{};
-    menu.set_net_status(st);
-    pick(menu, "MODE");
-    CHECK(menu.activate() == SystemMenu::Action::Changed);
+    menu.set_net_status(NetMenuStatus{});
+    CHECK(menu.current_label() == "WATCH THE MATCH");
+    CHECK(menu.back() == SystemMenu::Action::None);
+    pick(menu, "CREATE MATCH");
+    CHECK(menu.adjust(1) == SystemMenu::Action::Changed);  // derecha tambien entra
     CHECK(menu.settings().net_host);
-    CHECK(menu.adjust(-1) == SystemMenu::Action::Changed);
-    CHECK(menu.settings().net_watch);
+    CHECK_FALSE(menu.settings().net_watch);
 }
 
 TEST_CASE("NETPLAY > NETPLAY INFO: stats detail, spectator count and live info") {
@@ -760,6 +826,8 @@ TEST_CASE("0.9.24: QUICK CHAT MESSAGES are typed per direction and RESET MESSAGE
     SystemMenu menu;
     menu.open(SystemSettings{});
     go(menu, "NETPLAY");
+    pick(menu, "CHAT SETTINGS");
+    CHECK(menu.activate() == SystemMenu::Action::None);
     pick(menu, "QUICK CHAT MESSAGES");
     CHECK(menu.activate() == SystemMenu::Action::None);  // abre la pagina, en UP
     CHECK(menu.current_label() == "UP");

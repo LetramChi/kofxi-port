@@ -63,6 +63,7 @@ public:
         player_ = p > 1 ? 1 : p;
         device_ = pad_connected_[player_] ? 1 : 0;
     }
+    void set_device(unsigned d) noexcept { device_ = d ? 1u : 0u; }  // 0.9.27: lo elige CONTROLS
     // Deja el cursor en TEST CONTROLLER o en QUICK REMAP (al volver de esa pantalla).
     void focus_quick_rows(bool remap) noexcept { row_ = remap ? kRemapRow : kTestRow; }
 
@@ -290,6 +291,18 @@ struct NetMenuStatus {
     bool delay_auto = false; // 0.9.17: ese retraso lo ajusta el ping (hasta que se cambia a mano)
     std::string line1, line2, line3;
     std::vector<NetFoundHost> found;  // hasta 4
+    // 0.9.27: sala de espera del anfitrion (state 1): el codigo de internet (vacio si aun no hay), la IP de la red
+    // local y el set elegido, en un panel grande en NETPLAY.
+    std::string code, lan, set_text;
+    bool code_copied = false;
+};
+
+// 0.9.27: lo que muestra CONTROLS de los mandos (lo da boot_main en cada cuadro): el nombre del mando de cada jugador
+// ("" sin mando), y DEAD ZONE y TRIGGER RAMP, que valen para todos los mandos.
+struct CtlMenuStatus {
+    std::string pad[2];
+    int deadzone = 0;
+    bool ramp = false;
 };
 
 class SystemMenu {
@@ -301,7 +314,11 @@ public:
                         Pause, FrameStep,  // 9.13: TRAINING > PAUSE / ONE FRAME ON
                         CopyReport,        // 0.9.19: SYSTEM > COPY REPORT
                         ChatSend,          // 0.9.20: NETPLAY > SAY / QUICK MESSAGE (el texto: take_chat())
-                        NetBackSelect };   // 0.9.26: NETPLAY > BACK TO SELECT (solo el anfitrion)        // 0.9.20: NETPLAY > SAY / QUICK MESSAGE (el texto: take_chat())
+                        NetBackSelect,     // 0.9.26: NETPLAY > BACK TO SELECT
+                        NetCopyCode,       // 0.9.27: sala de espera > COPY CODE AGAIN
+                        CtlRemap,          // 0.9.27: CONTROLS > QUICK REMAP (para ctl_player())
+                        CtlSwap,           // 0.9.27: CONTROLS > SWAP CONTROLLERS
+                        CtlBindings };     // 0.9.27: CONTROLS > DEAD ZONE / TRIGGER RAMP cambiaron (ctl_deadzone/ramp)   // 0.9.26: NETPLAY > BACK TO SELECT (solo el anfitrion)        // 0.9.20: NETPLAY > SAY / QUICK MESSAGE (el texto: take_chat())
     // Pagina REPLAYS (fase 11): una fila por repeticion, de 10 en 10.
     struct ReplayRow {
         std::string label, value, team1, team2;
@@ -338,17 +355,27 @@ public:
     }
     void set_net_status(const NetMenuStatus& s) {
         // Al cambiar de estado cambian las filas de NETPLAY: el cursor vuelve a la primera.
-        if (s.state != net_.state && page_ == kNetplayPage) {
-            row_ = 0;
+        // 0.9.27: al crear, unirse o mirar se pasa a NETPLAY (sala de espera o partida); si se cancela o falla, se
+        // vuelve a la pagina del rol, en la fila de la accion, para intentar otra vez.
+        if (s.state != net_.state && is_net_page(page_) && page_ != kNetInfoPage && page_ != kPhrasesPage) {
+            const int before = net_.state;
             armed_ = -1;
             net_ = s;
+            row_ = 0;
+            page_ = kNetplayPage;
+            if (s.state == 0 && before == 1) {
+                page_ = settings_.net_host ? kNetHostPage : settings_.net_watch ? kNetWatchPage : kNetJoinPage;
+                const auto r = visible_rows();
+                for (std::size_t i = 0; i < r.size(); ++i)
+                    if (r[i] == kNetStartRow) row_ = static_cast<int>(i);
+            }
             return;
         }
         // Si aparecen o desaparecen partidas en la lista, el cursor sigue en la misma fila.
         const auto before = visible_rows();
         const int id = row_ >= 0 && row_ < static_cast<int>(before.size()) ? before[static_cast<std::size_t>(row_)] : -1;
         net_ = s;
-        if (page_ == kNetplayPage && id >= 0) {
+        if (page_ == kNetJoinPage && id >= 0) {
             const auto after = visible_rows();
             for (std::size_t i = 0; i < after.size(); ++i)
                 if (after[i] == id) row_ = static_cast<int>(i);
@@ -390,9 +417,18 @@ public:
     // 0 sin repeticion, 1 viendo una repeticion, 2 en TAKE OVER (TRAINING muestra las filas de TAKE OVER).
     void set_replay_state(int st) { replay_state_ = st; }
     void set_remap_hold(float progress) noexcept { remap_hold_ = progress; }
-    bool wants_discovery() const noexcept {
-        return open_ && page_ == kNetplayPage && net_.state == 0 && !settings_.net_host && !settings_.net_watch;
+    bool wants_discovery() const noexcept { return open_ && page_ == kNetJoinPage && net_.state == 0; }
+    // 0.9.27: CONTROLS. El jugador y el dispositivo elegidos arriba (CHANGE KEYS, QUICK REMAP y TEST CONTROLLER son
+    // para ellos) y los ajustes de los mandos.
+    void set_ctl_status(const CtlMenuStatus& s) {
+        const bool had = !ctl_.pad[ctl_player_].empty();
+        ctl_ = s;
+        if (!ctl_device_set_ || had != !ctl_.pad[ctl_player_].empty()) ctl_device_ = ctl_.pad[ctl_player_].empty() ? 0u : 1u;
     }
+    unsigned ctl_player() const noexcept { return ctl_player_; }
+    unsigned ctl_device() const noexcept { return ctl_device_; }
+    int ctl_deadzone() const noexcept { return ctl_.deadzone; }
+    bool ctl_ramp() const noexcept { return ctl_.ramp; }
     // Al cerrar recuerda la pagina y la fila: F2 vuelve a abrir ahi (despues de la 9.11). remember=false
     // (reinicio del juego) vuelve a abrir en el inicio.
     void close(bool remember = true) {
@@ -436,7 +472,8 @@ private:
     enum Page : int { kHomePage, kSystemPage, kCheatsPage, kNetplayPage, kPadTestPage, kOverlayPage, kReplaysPage,
                       kTrainingPage, kNetInfoPage, kDummyPage, kRecordPage,
                       kVideoPage, kControlsPage,
-                      kPracticePage, kPhrasesPage, kBoardPage };  // 9.13: PRACTICE (muneco, grabacion y ayudas; propio de este port)  // 9.13: VIDEO y CONTROLS, como en el port PS2
+                      kPracticePage, kPhrasesPage, kBoardPage,
+                      kNetHostPage, kNetJoinPage, kNetWatchPage, kNetAdvPage, kNetChatPage };  // 0.9.27: NETPLAY por rol  // 9.13: PRACTICE (muneco, grabacion y ayudas; propio de este port)  // 9.13: VIDEO y CONTROLS, como en el port PS2
     static constexpr int kReplaysPerPage = 10;
     int replay_pages() const noexcept {
         return std::max(1, (static_cast<int>(replays_.size()) + kReplaysPerPage - 1) / kReplaysPerPage);
@@ -554,8 +591,18 @@ private:
         kBoardCreditsRow,   // 0.9.25 (S3): CREDITS, COINS IN, GAMES PLAYED (solo lectura)
         kBoardCoinsRow,
         kBoardGamesRow,
-        kNetBackSelectRow   // 0.9.26: BACK TO SELECT (anfitrion, en partida)
+        kNetBackSelectRow,  // 0.9.26: BACK TO SELECT (en partida)
+        // 0.9.27: NETPLAY por rol y CONTROLS como en el port PS2
+        kNetCreateRow, kNetJoinRow, kNetWatchRow, kNetAdvRow, kNetChatSetRow, kNetCopyCodeRow,
+        kCtlPlayerRow, kCtlDeviceRow, kCtlRemapRow, kCtlDeadzoneRow, kCtlRampRow, kCtlSwapRow
     };
+    static bool is_net_page(Page p) noexcept {
+        return p == kNetplayPage || p == kNetHostPage || p == kNetJoinPage || p == kNetWatchPage || p == kNetAdvPage ||
+               p == kNetChatPage || p == kNetInfoPage || p == kPhrasesPage;
+    }
+    CtlMenuStatus ctl_{};
+    unsigned ctl_player_ = 0, ctl_device_ = 0;
+    bool ctl_device_set_ = false;  // DEVICE se cambio a mano (si no, sigue al mando conectado)
     std::vector<ReplayRow> replays_;
     int replay_page_ = 0;
     int replay_pick_ = -1;

@@ -4,6 +4,13 @@ What changed in each version of the KOF XI Atomiswave PC port. Downloads are on 
 
 Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. Version 0.9.13 follows 9.12.1.
 
+## 0.9.27 — unreleased
+
+- **Netplay menu by role.** **F1 → Netplay** now starts with your name and three choices: **CREATE MATCH**, **JOIN MATCH** and **WATCH A MATCH (BETA)**, each with its own page (before, a MODE value changed the rows below it). Create Match has the set, the input delay and the **CREATE MATCH** button on top; **Max Rollback** and **Router Port** are in **Advanced**, and the quick chat button and messages in **Chat Settings**.
+- **Waiting room.** After CREATE MATCH the page shows **MATCH CREATED - WAITING FOR PLAYER 2** with the **code in large letters** (already copied), **COPY CODE AGAIN**, your IP on the local network and the set. **CANCEL MATCH** closes it. If connecting fails or is cancelled, you are back on the same page, on the button, to try again.
+- **The help line shows in Netplay again.** The network status no longer hides what the selected row does: the status goes on the first line and the help under it.
+- **Controls as in the PS2 port.** **F1 → Controls** starts with **Player** and **Device**, then **Change Keys**, **Quick Remap** and **Test Controller** for them, then **Dead Zone**, **Trigger Ramp**, **Menu Button**, **Opposite Directions** and **Swap Controllers**. **Change Keys** is now only the list of buttons (and reset).
+
 ## 0.9.26.1 — 2026-12-19
 
 - **Fixed: the end-of-session notice was wider than the game picture** when the session summary was shown (the text went past both sides). The summary is shorter now (**P1 SETS 1 - 0 FIGHTS 3 - 2 P2 BEST STREAK P1 2**: P1 and P2 as in the side panels, the names are already there), and the whole notice gets smaller when a line would not fit.

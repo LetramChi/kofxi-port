@@ -2670,9 +2670,48 @@ struct Live {
             if (window.pressed(Control::Down))
                 system.move(1);
             // Retraso propio en plena partida (fase 10.3): se aplica en el cuadro siguiente.
+            // 0.9.27: CONTROLS (PLAYER, DEVICE, DEAD ZONE, TRIGGER RAMP) y lo que piden sus filas.
+            {
+                dream::render::CtlMenuStatus cs;
+                const auto devs = window.devices();
+                if (devs.size() > 1) cs.pad[0] = devs[1];
+                if (devs.size() > 2) cs.pad[1] = devs[2];
+                cs.deadzone = window.bindings().deadzone_percent;
+                cs.ramp = window.bindings().trigger_ramp;
+                system.set_ctl_status(cs);
+            }
+            auto ctl_action = [&](dream::render::SystemMenu::Action a) {
+                using A = dream::render::SystemMenu::Action;
+                if (a == A::Controllers) {
+                    open_menu();
+                    menu.set_player(system.ctl_player());
+                    menu.set_device(system.ctl_device());
+                } else if (a == A::CtlRemap) {
+                    remap_from_controllers = true;
+                    system.open_pad_test(system.ctl_player());
+                    remap_hold_blocked = true;
+                    remap_begin();
+                } else if (a == A::CtlSwap) {
+                    window.swap_pads();
+                    show_note("CONTROLLERS SWAPPED: P1 <> P2", 2000);
+                } else if (a == A::CtlBindings) {
+                    auto b = window.bindings();
+                    b.deadzone_percent = system.ctl_deadzone();
+                    b.trigger_ramp = system.ctl_ramp();
+                    window.set_bindings(b);
+                    if (!bindings_path.empty() && !save_bindings())
+                        std::fprintf(stderr, "cannot write the bindings to %s\n", bindings_path.c_str());
+                } else if (a == A::NetCopyCode) {
+                    if (!copied_code.empty()) {
+                        window.set_clipboard(copied_code);
+                        show_note("CODE COPIED: PASTE IT IN WHATSAPP OR DISCORD", 2500);
+                    }
+                }
+            };
             auto adjust_system = [&](int step) {
                 const auto a = system.adjust(step);
                 apply_display_action(a);
+                ctl_action(a);
                 if (a == dream::render::SystemMenu::Action::NetDelay && system.net_session_delay() >= 0)
                     kofxi_net_set_local_delay(static_cast<unsigned>(system.net_session_delay()));
             };
@@ -2686,8 +2725,10 @@ struct Live {
             if (!typing && (window.pressed(Control::Start) || window.pressed(Control::A) || mouse_choose)) {
                 const auto action = system.activate();
                 apply_display_action(action);
-                if (action == dream::render::SystemMenu::Action::Controllers)
-                    open_menu();
+                if (action == dream::render::SystemMenu::Action::Controllers || action == dream::render::SystemMenu::Action::CtlRemap ||
+                    action == dream::render::SystemMenu::Action::CtlSwap || action == dream::render::SystemMenu::Action::CtlBindings ||
+                    action == dream::render::SystemMenu::Action::NetCopyCode)
+                    ctl_action(action);
                 else if (action == dream::render::SystemMenu::Action::Exit)
                     exit_from_system();
                 else if (action == dream::render::SystemMenu::Action::Reset)
@@ -3312,6 +3353,8 @@ struct Live {
             std::lock_guard<std::mutex> lock(net_mutex);
             st.line1 = upper_ascii(net_last);
             st.line2 = kofxi_net_lobby_internet();  // codigo de partida por internet (anfitrion)
+            st.set_text = system.settings().net_set ? "FT" + std::to_string(system.settings().net_set) : std::string("CASUAL");
+            if (system.settings().net_host) st.lan = local_ips();
             // Fase 10.5: el codigo queda copiado para pegarlo en WhatsApp/Discord sin escribirlo.
             static const std::string kCodePrefix = "INTERNET CODE: ";
             if (st.line2.rfind(kCodePrefix, 0) == 0) {
@@ -3322,6 +3365,10 @@ struct Live {
                     std::printf("codigo de partida copiado al portapapeles\n");
                 }
                 st.line2 += "  (COPIED)";
+                // 0.9.27: el codigo va grande en el panel de la sala de espera; abajo solo el estado.
+                st.code = code;
+                st.code_copied = true;
+                if (system.settings().net_host) st.line2.clear();
             }
         } else if (net_lobby == 3) {
             std::lock_guard<std::mutex> lock(net_mutex);
