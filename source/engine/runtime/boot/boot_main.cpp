@@ -5132,6 +5132,7 @@ struct Live {
         bool team_ko[3] = {false, false, false};  // 9.13: derrotados
         int on_screen = -1;  // 9.13: el que esta en pantalla (-1 no se sabe)
         bool team_pending = false;  // 0.9.17: TEAM sin personajes todavia (solo el titulo)
+        bool cpu = false;  // 0.9.27.1 (memo): en la ultima pelea este lado lo jugaba la CPU
         std::vector<std::pair<std::uint16_t, std::uint32_t>> history;
         std::vector<HudPiece> foot;  // lineas al pie, de abajo hacia arriba no: en el orden en que se leen
     };
@@ -5316,6 +5317,10 @@ struct Live {
             // 0.9.17: fuera de la pelea (seleccion de personajes, pantalla del ganador, NEXT STAGE) el nombre y el
             // equipo de la ultima pelea siguen a la vista en los dos paneles, hasta que empieza la siguiente.
             PanelData& memo = panel_memo[side];
+            // 0.9.27.1: fuera de la pelea el equipo de la CPU no se guarda: no lo eligio nadie, y cuando la persona
+            // pierde (continue, GAME OVER, vuelta al titulo) quedaba a la vista. Vuelve a "---"; el nombre CPU sigue.
+            if (fight_known) memo.cpu = fv.cpu[side];
+            if (!fight_known && memo.cpu && !net && !rs.playing) memo.show_team = false;
             if (!d.name.empty()) {
                 memo.name = d.name;
                 memo.name_ink = d.name_ink;
