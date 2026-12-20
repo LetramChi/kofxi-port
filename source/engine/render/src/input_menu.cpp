@@ -213,9 +213,11 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
     }
     if (page == kControlsPage) {
         // 0.9.27 (como el port PS2): primero para quien (PLAYER) y con que (DEVICE), y lo que se hace con eso; despues
-        // los mandos (DEAD ZONE y TRIGGER RAMP valen para todos), lo comun y SWAP aparte.
+        // DEAD ZONE (todos los mandos), lo comun y SWAP aparte.
         return {kCtlPlayerRow, kCtlDeviceRow, kCtlKeysRow, kCtlRemapRow, kCtlTestRow, kGapRow,
-                kCtlDeadzoneRow, kCtlRampRow, kCtlMenuButtonRow, kCtlSocdRow, kGapRow2, kCtlSwapRow};
+                kCtlDeadzoneRow, kCtlMenuButtonRow, kCtlSocdRow, kGapRow2, kCtlSwapRow};
+        // TRIGGER RAMP no va (0.9.27): era del motor (gatillos de juegos de manejo); en KOF XI los botones son
+        // apretado o suelto y el gatillo cuenta al primer movimiento, con o sin rampa. Queda en el archivo.
     }
     if (page == kReplaysPage) {
         std::vector<int> rows{kReplaySaveRow, kOvlReplayInfoRow, kGapRow};

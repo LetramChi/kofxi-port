@@ -301,9 +301,7 @@ TEST_CASE("0.9.27 CONTROLS: PLAYER and DEVICE first, then what is done with them
     pick(menu, "DEAD ZONE");
     CHECK(menu.adjust(1) == SystemMenu::Action::CtlBindings);
     CHECK(menu.ctl_deadzone() == 30);
-    pick(menu, "TRIGGER RAMP");
-    CHECK(menu.activate() == SystemMenu::Action::CtlBindings);
-    CHECK(menu.ctl_ramp());
+    CHECK_FALSE(menu.select_label("TRIGGER RAMP"));  // no sirve en KOF XI: fuera del menu
     pick(menu, "SWAP CONTROLLERS");
     CHECK(menu.activate() == SystemMenu::Action::CtlSwap);
     CHECK(menu.select_label("MENU BUTTON"));
