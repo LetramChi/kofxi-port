@@ -4,11 +4,10 @@ What changed in each version of the KOF XI Atomiswave PC port. Downloads are on 
 
 Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. Version 0.9.13 follows 9.12.1.
 
-## 0.9.27.1 — unreleased
+## 0.9.27.1 — 2026-12-20
 
 - **Fixed: the CPU's team stayed in the side panel** after you lost against the CPU (continue, GAME OVER, back to the title). Out of a fight the CPU's side now shows **---**; its team shows again when the next fight starts.
-- **Fixed: WINDOW SHAPE 4:3 in full screen still showed the side panels** (names, teams, input history, results) in the black bars of a wide monitor. With 4:3 only the game is shown, in a window and in full screen; FPS + STATS (FPS and LAG) go on the picture.
-
+- **Fixed: WINDOW SHAPE 4:3 in full screen still showed the side panels** (names, teams, input history, results) in the black bars of a wide monitor. With 4:3 only the game is shown, in a window and in full screen; FPS + STATS (FPS and LATENCY) go on the picture.
 - **LAG is now LATENCY, in colour.** The readout next to the FPS says **LATENCY n MS**, in green up to 10 ms (excellent), yellow up to 17 ms (up to a frame) and orange above. **System → Input Lag** is now **Latency Mode**, and its help says what LOW gains. The manual explains the number and RA1.
 
 ## 0.9.27 — 2026-12-19

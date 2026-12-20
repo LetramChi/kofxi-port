@@ -100,6 +100,8 @@ Netplay fixes (2026-12-19, 0.9.26.1). BACK TO SELECT for both players, only befo
 
 Menus (2026-12-19, 0.9.27). NETPLAY by role (CREATE MATCH / JOIN MATCH / WATCH A MATCH pages, ADVANCED for MAX ROLLBACK and ROUTER PORT, CHAT SETTINGS), a waiting room with the code in large letters and COPY CODE AGAIN, the network status and the row's help on separate lines. CONTROLS as in the PS2 port (PLAYER, DEVICE, CHANGE KEYS, QUICK REMAP, TEST CONTROLLER, DEAD ZONE, MENU BUTTON, OPPOSITE DIRECTIONS, SWAP CONTROLLERS); CHANGE KEYS is only the list of buttons; TRIGGER RAMP left the menu (no effect in KOF XI). The PS2 port got OPPOSITE DIRECTIONS the same day (transversal). Menu code only: outside `KOFXI_SIM_ID` (still 33e1d20a).
 
+Display fixes (2026-12-20, 0.9.27.1). Out of a fight the CPU's team goes back to --- in the side panel; WINDOW SHAPE 4:3 shows no side panels in full screen either (FPS and LATENCY on the picture); the LAG readout is now LATENCY, coloured by value (green up to 10 ms, yellow up to 17, orange above), and System > Input Lag is Latency Mode. Display code only: outside `KOFXI_SIM_ID` (still 33e1d20a).
+
 ## 4. State of the project (2026-11-13, quoted; Sessions row corrected 2026-11-15)
 
 This is a snapshot for orientation, not live state; package files hold the current state.
