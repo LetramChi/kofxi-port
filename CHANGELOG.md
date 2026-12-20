@@ -4,7 +4,7 @@ What changed in each version of the KOF XI Atomiswave PC port. Downloads are on 
 
 Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. Version 0.9.13 follows 9.12.1.
 
-## 0.9.27 — unreleased
+## 0.9.27 — 2026-12-20
 
 - **Netplay menu by role.** **F1 → Netplay** now starts with your name and three choices: **CREATE MATCH**, **JOIN MATCH** and **WATCH A MATCH (BETA)**, each with its own page (before, a MODE value changed the rows below it). Create Match has the set, the input delay and the **CREATE MATCH** button on top; **Max Rollback** and **Router Port** are in **Advanced**, and the quick chat button and messages in **Chat Settings**.
 - **Waiting room.** After CREATE MATCH the page shows **MATCH CREATED - WAITING FOR PLAYER 2** with the **code in large letters** (already copied), **COPY CODE AGAIN**, your IP on the local network and the set. **CANCEL MATCH** closes it. If connecting fails or is cancelled, you are back on the same page, on the button, to try again.
