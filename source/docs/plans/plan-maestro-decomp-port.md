@@ -102,6 +102,8 @@ Menus (2026-12-19, 0.9.27). NETPLAY by role (CREATE MATCH / JOIN MATCH / WATCH A
 
 Display fixes (2026-12-20, 0.9.27.1). Out of a fight the CPU's team goes back to --- in the side panel; WINDOW SHAPE 4:3 shows no side panels in full screen either (FPS and LATENCY on the picture); the LAG readout is now LATENCY, coloured by value (green up to 10 ms, yellow up to 17, orange above), and System > Input Lag is Latency Mode. Display code only: outside `KOFXI_SIM_ID` (still 33e1d20a).
 
+Performance on slow PCs and Report a Problem (2026-12-21, 0.9.28, issue #7: Celeron N4020 with UHD 600). Direct main-RAM paths for 8/16-bit writes and tagged reads (test_sq_mmu compares both paths); side-panel blending with SSE2 (4x, same pixels); Windows build with clang PGO from a real play profile; the overlay is not drawn behind the opaque game frame and the text layer is scissored to its non-empty box (screenshots identical apart from the FPS digits); dsp_pack uses countl_zero (6x, identical for all 2^25 inputs); VRAM change checks and decoding of changed textures split across two cores (test_texture_parallel: same digest with 1 and 2 threads). Moving the effects DSP to another core was dropped: the ARM7 reads the DSP ring in sound RAM. `KOFXI_SIM_ID` 33006511, declared equivalent to 33e1d20a and 8cb46f3b for replays. System > Report a Problem saves logs/report.txt, copies it and opens the issue page and the logs folder; the report and startup.log list CPU and RAM.
+
 ## 4. State of the project (2026-11-13, quoted; Sessions row corrected 2026-11-15)
 
 This is a snapshot for orientation, not live state; package files hold the current state.
