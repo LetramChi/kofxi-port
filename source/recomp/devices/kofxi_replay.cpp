@@ -1651,8 +1651,9 @@ bool kofxi_replay_play(const std::string& path, std::string& error) {
     const std::string version = meta_of(f, "version"), sim = sim_of(f.meta);
     // 0.9.28: versiones de simulacion que dan la misma pelea que esta. 33e1d20a (0.9.14-0.9.27.1): 0.9.28 solo
     // agrego caminos directos a la RAM en las lecturas y escrituras de 8/16 bits, con el mismo resultado byte a byte
-    // (recomp/tests/test_sq_mmu.cpp); la huella cambio porque cambio el archivo.
-    static const char* const kSameSim[] = {"33e1d20a"};
+    // (recomp/tests/test_sq_mmu.cpp); la huella cambio porque cambio el archivo. 8cb46f3b: las pruebas test1/test2
+    // de 0.9.28, antes de que dsp_pack contara el exponente con countl_zero (mismo resultado para todo valor).
+    static const char* const kSameSim[] = {"33e1d20a", "8cb46f3b"};
     bool same_sim = sim == KOFXI_SIM_ID;
     for (const char* other : kSameSim) same_sim = same_sim || sim == other;
     if (!same_sim && !version.empty())

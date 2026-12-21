@@ -4,6 +4,7 @@
 #include "dream/runtime/aica/mixer.h"
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -130,24 +131,15 @@ SampleType decode_adpcm(u32 sample, s32 prev, s32& quant) {
 
 // DSP float format (Audio Overload SDK)
 u16 dsp_pack(s32 val) {
-    const int sign = (val >> 23) & 1;
-    u32 temp = (static_cast<u32>(val) ^ (static_cast<u32>(val) << 1)) & 0xFFFFFFu;
-    int exponent = 0;
-    for (int k = 0; k < 12; k++) {
-        if (temp & 0x800000u)
-            break;
-        temp <<= 1;
-        exponent += 1;
-    }
-    u32 uval = static_cast<u32>(val);
-    if (exponent < 12)
-        uval <<= exponent;
-    else
-        uval <<= 11;
+    // 0.9.28: el exponente (ceros a la izquierda de val ^ val<<1 dentro de los 24 bits, hasta 12) con
+    // countl_zero en vez de un bucle de hasta 12 vueltas. Mismo resultado para todo val (probado con los
+    // 2^25 valores de 24 bits con signo y 50 millones al azar); era lo mas repetido del DSP en el perfil.
+    const u32 sign = (static_cast<u32>(val) >> 23) & 1u;
+    const u32 temp = (static_cast<u32>(val) ^ (static_cast<u32>(val) << 1)) & 0xFFFFFFu;
+    const u32 exponent = temp ? std::min<u32>(12u, static_cast<u32>(std::countl_zero(temp)) - 8u) : 12u;
+    u32 uval = static_cast<u32>(val) << (exponent < 12u ? exponent : 11u);
     uval = (uval >> 11) & 0x7FFu;
-    uval |= static_cast<u32>(sign) << 15;
-    uval |= static_cast<u32>(exponent) << 11;
-    return static_cast<u16>(uval);
+    return static_cast<u16>(uval | (sign << 15) | (exponent << 11));
 }
 
 s32 dsp_unpack(u16 val) {
