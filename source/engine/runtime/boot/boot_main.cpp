@@ -7903,6 +7903,10 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
                     "per frame; %u refreshes\n",
                     cache_get_ms, vram_track_ms,
                     live->renderer.textures().guest_updates);
+        std::printf("texturas en paralelo: %llu decodificadas antes en los dos nucleos (%llu cuadros)%s\n",
+                    static_cast<unsigned long long>(live->renderer.textures().predecoded_used),
+                    static_cast<unsigned long long>(live->renderer.textures().predecode_batches),
+                    std::thread::hardware_concurrency() < 2 ? ", un solo nucleo" : "");
         std::printf("texture resources: %u allocations, %u reused uploads\n",
                     live->renderer.textures().resource_allocations,
                     live->renderer.textures().reused_uploads);

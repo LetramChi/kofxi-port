@@ -505,8 +505,16 @@ void Renderer::prepare(VkCommandBuffer upload, const Frame& frame) {
             u.tsp = p.tsp;
             u.tiled = u.tiled || polygon_tiles(frame, p);
         }
+    // 0.9.28: las que hay que decodificar, en paralelo antes; get() las sube en el mismo orden de siempre.
+    {
+        std::vector<TextureCache::Want> wants;
+        wants.reserve(used.size());
+        for (const auto& [key, u] : used) wants.push_back({u.tcw, u.tsp, u.tiled});
+        textures_.predecode(wants);
+    }
     for (const auto& [key, u] : used)
         frame_sets_[key] = textures_.get(upload, u.tcw, u.tsp, u.tiled);
+    textures_.drop_predecoded();
 }
 
 void Renderer::draw(VkCommandBuffer cmd, const Frame& frame, const FrameGeometry& geometry,

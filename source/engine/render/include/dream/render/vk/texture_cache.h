@@ -71,6 +71,16 @@ public:
     // every quad. It is part of the key: the same texture can be tiled by one polygon and not by
     // another, and the two need different samplers.
     VkDescriptorSet get(VkCommandBuffer cmd, std::uint32_t tcw, std::uint32_t tsp, bool tiled);
+    // 0.9.28: antes de los get() de un cuadro, decodifica en los nucleos libres las texturas que esos get()
+    // tendrian que decodificar (nuevas o cambiadas). get() usa ese resultado, que es el mismo que daria
+    // decodificarla ahi. Con KOFXI_RENDER_THREADS=1, o un solo nucleo, no hace nada.
+    struct Want {
+        std::uint32_t tcw = 0, tsp = 0;
+        bool tiled = false;
+    };
+    void predecode(const std::vector<Want>& wants);
+    void drop_predecoded() { predecoded_.clear(); }
+    std::uint64_t predecoded_used = 0, predecode_batches = 0;
 
     // A 1x1 opaque white texture, bound when a polygon's own texture could not be decoded. The
     // shader is told not to sample, but Vulkan still wants a valid set bound, and a white texel
@@ -99,6 +109,12 @@ public:
     const std::string& error() const noexcept { return error_; }
 
 private:
+    struct Predecoded {
+        TextureInfo info;
+        bool ok = false;
+        std::vector<std::uint32_t> pixels;
+    };
+    std::unordered_map<std::uint64_t, Predecoded> predecoded_;
     // HostBuffer owns a mapping, so an Entry moves but never copies.
     struct Entry {
         Entry() = default;
@@ -151,6 +167,7 @@ private:
     static constexpr std::size_t kPageBytes = 4096;
     std::vector<std::uint32_t> page_users_;
     std::vector<std::uint8_t> vram_snapshot_;
+    std::vector<std::uint8_t> page_changed_;  // 0.9.28: resultado de la revision por pagina (en paralelo)
     std::uint32_t palette_[1024]{};
     std::vector<MemoryBlock> blocks_;
     bool pool_enabled_ = true;

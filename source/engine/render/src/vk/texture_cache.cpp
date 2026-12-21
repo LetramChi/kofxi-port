@@ -2,6 +2,11 @@
 #include "dream/render/vk/texture_cache.h"
 
 #include <cstring>
+#include <atomic>
+#include <condition_variable>
+#include <functional>
+#include <mutex>
+#include <thread>
 #include <chrono>
 #include <algorithm>
 #include <cstdio>
@@ -12,6 +17,93 @@
 namespace dream::render::vk {
 
 namespace {
+
+// 0.9.28: un ayudante en otro nucleo para el trabajo del cuadro que se puede repartir (revisar la memoria de
+// video y decodificar texturas). run() reparte los indices 0..n-1 entre este hilo y el ayudante y vuelve
+// cuando estan todos; cada indice escribe solo lo suyo, asi el resultado no depende del reparto. Sin un
+// segundo nucleo, o con KOFXI_RENDER_THREADS=1, todo corre en este hilo como antes.
+class WorkPool {
+public:
+    static WorkPool& get() {
+        static WorkPool* pool = new WorkPool();  // nunca se destruye: el ayudante vive lo que el proceso
+        return *pool;
+    }
+    bool helper() const noexcept { return helper_; }
+    void run(std::size_t n, const std::function<void(std::size_t)>& fn) {
+        if (!helper_ || n < 2) {
+            for (std::size_t i = 0; i < n; ++i) fn(i);
+            return;
+        }
+        Job job;
+        job.n = n;
+        job.fn = &fn;
+        {
+            std::lock_guard<std::mutex> lock(m_);
+            job_ = &job;
+            done_ = false;
+            ++generation_;
+        }
+        start_.notify_one();
+        work(job);
+        std::unique_lock<std::mutex> lock(m_);
+        finished_.wait(lock, [&] { return done_; });
+        job_ = nullptr;
+    }
+
+private:
+    struct Job {
+        std::size_t n = 0;
+        std::atomic<std::size_t> next{0};
+        const std::function<void(std::size_t)>* fn = nullptr;
+    };
+    WorkPool() {
+        const char* v = std::getenv("KOFXI_RENDER_THREADS");
+        if (std::thread::hardware_concurrency() < 2 || (v && std::strcmp(v, "1") == 0)) return;
+        try {
+            std::thread([this] { loop(); }).detach();
+            helper_ = true;
+        } catch (...) {
+            helper_ = false;
+        }
+    }
+    static void work(Job& job) {
+        for (;;) {
+            const std::size_t i = job.next.fetch_add(1, std::memory_order_relaxed);
+            if (i >= job.n) return;
+            (*job.fn)(i);
+        }
+    }
+    void loop() {
+        std::uint64_t seen = 0;
+        for (;;) {
+            Job* job = nullptr;
+            {
+                std::unique_lock<std::mutex> lock(m_);
+                start_.wait(lock, [&] { return generation_ != seen; });
+                seen = generation_;
+                job = job_;
+            }
+            if (job) work(*job);
+            {
+                std::lock_guard<std::mutex> lock(m_);
+                done_ = true;
+            }
+            finished_.notify_one();
+        }
+    }
+    bool helper_ = false;
+    std::mutex m_;
+    std::condition_variable start_, finished_;
+    Job* job_ = nullptr;
+    std::uint64_t generation_ = 0;
+    bool done_ = true;
+};
+
+bool same_texture(const TextureInfo& a, const TextureInfo& b) {
+    return a.address == b.address && a.width == b.width && a.height == b.height && a.format == b.format &&
+           a.twiddled == b.twiddled && a.vq == b.vq && a.mipmapped == b.mipmapped && a.stride == b.stride &&
+           a.palette_base == b.palette_base;
+}
 
 struct AccumulateMillis {
     double& total;
@@ -183,13 +275,25 @@ void TextureCache::invalidate_changed_vram() {
         return;
     if (g_texture_stats_on)
         ++g_texture_stats.vram_tracking_calls;
+    // 0.9.28: las paginas se comparan en tramos de 32 repartidos entre los nucleos; los tramos cambiados se
+    // juntan despues en orden, igual que antes.
+    constexpr std::size_t kChunk = 32;
+    const std::size_t pages = page_users_.size();
+    page_changed_.assign(pages, 0);
+    WorkPool::get().run((pages + kChunk - 1) / kChunk, [&](std::size_t chunk) {
+        const std::size_t end_page = std::min(pages, (chunk + 1) * kChunk);
+        for (std::size_t page = chunk * kChunk; page < end_page; ++page) {
+            if (!page_users_[page]) continue;
+            const auto begin = page * kPageBytes;
+            const auto size = std::min(kPageBytes, vram_size_ - begin);
+            page_changed_[page] = std::memcmp(vram_ + begin, vram_snapshot_.data() + begin, size) != 0;
+        }
+    });
     std::vector<std::pair<std::size_t, std::size_t>> changed;
-    for (std::size_t page = 0; page < page_users_.size(); ++page) {
-        if (!page_users_[page]) continue;
+    for (std::size_t page = 0; page < pages; ++page) {
+        if (!page_changed_[page]) continue;
         const auto begin = page * kPageBytes;
         const auto size = std::min(kPageBytes, vram_size_ - begin);
-        if (std::memcmp(vram_ + begin, vram_snapshot_.data() + begin, size) == 0)
-            continue;
         if (!changed.empty() && changed.back().second == begin)
             changed.back().second = begin + size;
         else
@@ -199,34 +303,47 @@ void TextureCache::invalidate_changed_vram() {
         return;
     if (g_texture_stats_on)
         g_texture_stats.vram_changed_ranges += changed.size();
-    std::vector<std::uint64_t> doomed;
-    for (const auto& [key, e] : entries_) {
-        // Retire an entry only when changed bytes overlap the data this decoder reads. The size
-        // includes a mip chain, and stride width is reflected in the TextureInfo used to decode.
-        // Failed decodes with a known size are retried when their own source bytes change.
-        if (!e.info.size_bytes())
-            continue;
-        bool dirty = false;
-        const unsigned ranges = e.info.decoded_range_count();
-        for (unsigned r = 0; r < ranges && !dirty; ++r) {
-            std::uint32_t range_begin = 0, range_end = 0;
-            e.info.decoded_range(r, range_begin, range_end);
-            const std::size_t lo = range_begin, hi = range_end;
-            for (const auto& [begin, end] : changed) {
-                const auto overlap_begin = std::max(lo, begin);
-                const auto overlap_end = std::min(hi, end);
-                if (overlap_begin < overlap_end &&
-                    std::memcmp(vram_ + overlap_begin,
-                                vram_snapshot_.data() + overlap_begin,
-                                overlap_end - overlap_begin) != 0) {
-                    dirty = true;
-                    break;
+    // 0.9.28: cada textura revisa sus bytes en paralelo (solo lee); la lista de las que cambiaron sale en el
+    // orden de entries_, igual que antes.
+    std::vector<std::pair<std::uint64_t, const Entry*>> all;
+    all.reserve(entries_.size());
+    for (const auto& [key, e] : entries_) all.emplace_back(key, &e);
+    std::vector<std::uint8_t> dirty_flag(all.size(), 0);
+    constexpr std::size_t kEntryChunk = 16;
+    WorkPool::get().run((all.size() + kEntryChunk - 1) / kEntryChunk, [&](std::size_t chunk) {
+        const std::size_t end_i = std::min(all.size(), (chunk + 1) * kEntryChunk);
+        for (std::size_t i = chunk * kEntryChunk; i < end_i; ++i) {
+            const Entry& e = *all[i].second;
+            // Retire an entry only when changed bytes overlap the data this decoder reads. The size
+            // includes a mip chain, and stride width is reflected in the TextureInfo used to decode.
+            // Failed decodes with a known size are retried when their own source bytes change.
+            if (!e.info.size_bytes())
+                continue;
+            bool dirty = false;
+            const unsigned ranges = e.info.decoded_range_count();
+            for (unsigned r = 0; r < ranges && !dirty; ++r) {
+                std::uint32_t range_begin = 0, range_end = 0;
+                e.info.decoded_range(r, range_begin, range_end);
+                const std::size_t lo = range_begin, hi = range_end;
+                for (const auto& [begin, end] : changed) {
+                    const auto overlap_begin = std::max(lo, begin);
+                    const auto overlap_end = std::min(hi, end);
+                    if (overlap_begin < overlap_end &&
+                        std::memcmp(vram_ + overlap_begin,
+                                    vram_snapshot_.data() + overlap_begin,
+                                    overlap_end - overlap_begin) != 0) {
+                        dirty = true;
+                        break;
+                    }
                 }
             }
+            dirty_flag[i] = dirty;
         }
-        if (dirty)
-            doomed.push_back(key);
-    }
+    });
+    std::vector<std::uint64_t> doomed;
+    for (std::size_t i = 0; i < all.size(); ++i)
+        if (dirty_flag[i])
+            doomed.push_back(all[i].first);
     // Keep the old snapshot until every entry has checked its own overlapping
     // bytes: unrelated textures may share a changed page. Clamp all reads to
     // the backing memory via the changed ranges (including rejected decodes).
@@ -595,14 +712,22 @@ VkDescriptorSet TextureCache::get(VkCommandBuffer cmd, std::uint32_t tcw, std::u
     };
     TraceGet trace_get{*this, trace.file, tcw, tsp, decoded, hits, decode_ms, upload_ms,
                        std::chrono::steady_clock::now()};
-    const auto decode = [&](const TextureInfo& info, std::vector<std::uint32_t>& pixels) {
-        AccumulateMillis decode_timing{decode_ms};
-        return decode_texture(info, vram_, vram_size_, palette_, pixels);
-    };
     // The size lives in the TSP word, the rest in the TCW; together they identify the texture, and
     // the addressing the polygons need decides the sampler bound with it.
     const std::uint64_t key =
         (static_cast<std::uint64_t>(tcw) << 32) | (tsp & 0x3Fu) | (tiled ? 0x40u : 0u);
+    const auto decode = [&](const TextureInfo& info, std::vector<std::uint32_t>& pixels) {
+        // 0.9.28: si predecode() ya la decodifico (la misma textura, con la misma memoria), se usa eso.
+        if (auto it = predecoded_.find(key); it != predecoded_.end() && same_texture(it->second.info, info)) {
+            pixels = std::move(it->second.pixels);
+            const bool ok = it->second.ok;
+            predecoded_.erase(it);
+            ++predecoded_used;
+            return ok;
+        }
+        AccumulateMillis decode_timing{decode_ms};
+        return decode_texture(info, vram_, vram_size_, palette_, pixels);
+    };
     if (entries_.find(key) == entries_.end()) {
         TextureInfo info;
         // Every uploaded image is RGBA8 regardless of guest encoding. A dirty
@@ -730,6 +855,32 @@ VkDescriptorSet TextureCache::get(VkCommandBuffer cmd, std::uint32_t tcw, std::u
     VkDescriptorSet set = e.set;
     entries_.emplace(key, std::move(e));
     return set;
+}
+
+void TextureCache::predecode(const std::vector<Want>& wants) {
+    predecoded_.clear();
+    if (!vram_ || !ctx_ || !WorkPool::get().helper())
+        return;
+    AccumulateMillis timing{texture_get_ms};
+    // Las que get() decodificaria: sin entrada o con la entrada marcada como cambiada. La informacion es la
+    // misma que get() va a usar (describe_texture de la misma TCW/TSP); get() la compara antes de usarla.
+    std::vector<std::pair<std::uint64_t, Predecoded>> jobs;
+    for (const Want& w : wants) {
+        const std::uint64_t key =
+            (static_cast<std::uint64_t>(w.tcw) << 32) | (w.tsp & 0x3Fu) | (w.tiled ? 0x40u : 0u);
+        if (auto it = entries_.find(key); it != entries_.end() && !it->second.dirty) continue;
+        Predecoded p;
+        if (!describe_texture(w.tcw, w.tsp, 0, p.info)) continue;
+        jobs.emplace_back(key, std::move(p));
+    }
+    if (jobs.size() < 2) return;  // una sola: no hay nada que repartir
+    AccumulateMillis decode_timing{decode_ms};
+    WorkPool::get().run(jobs.size(), [&](std::size_t i) {
+        Predecoded& p = jobs[i].second;
+        p.ok = decode_texture(p.info, vram_, vram_size_, palette_, p.pixels);
+    });
+    ++predecode_batches;
+    for (auto& [key, p] : jobs) predecoded_.emplace(key, std::move(p));
 }
 
 VkDescriptorSet TextureCache::fallback(VkCommandBuffer cmd) {
