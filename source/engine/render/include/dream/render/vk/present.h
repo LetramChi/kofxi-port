@@ -49,7 +49,11 @@ public:
                        std::uint32_t height);
     // Draws the uploaded image, fitted to `target`. Call inside the window's render pass. False
     // when nothing has been uploaded yet, which leaves the cleared background showing.
-    bool draw(VkCommandBuffer cmd, VkExtent2D target);
+    // 0.9.28: `hole` (en pixeles de `target`) queda sin dibujar: el overlay no se pinta detras del cuadro del
+    // juego, que lo tapa entero (es opaco). Mismo resultado con menos pixeles para la GPU.
+    bool draw(VkCommandBuffer cmd, VkExtent2D target, const VkRect2D* hole = nullptr);
+    // 0.9.28: lo que draw() cubre en `target` (su tijera). Vacio si todavia no hay imagen.
+    VkRect2D frame_rect(VkExtent2D target) const;
 
     // The sampler's own filter, which now only decides how a *magnified* image is stretched: the
     // guest's pixels shown as pixels, or blurred between them. Minification no longer goes through
@@ -69,7 +73,9 @@ public:
     // as the window on each axis so the centred quad starts on a whole pixel.
     static VkExtent2D layer_extent(VkExtent2D target, std::uint32_t w, std::uint32_t h);
     // Draws the uploaded layer centred in `target` at exactly its own size.
-    bool draw_layer(VkCommandBuffer cmd, VkExtent2D target);
+    // 0.9.28: `box` (en pixeles de la capa) limita el dibujo a la parte con algo: afuera la capa es
+    // transparente y no cambia nada. Con solo el contador de FPS es una esquina, no todo el cuadro.
+    bool draw_layer(VkCommandBuffer cmd, VkExtent2D target, const VkRect2D* box = nullptr);
     // 9.9.3: igual, pero con la esquina superior izquierda de la capa en (x, y) de `target` en vez de
     // centrada (paneles laterales a cada lado del cuadro).
     bool draw_layer_at(VkCommandBuffer cmd, VkExtent2D target, int x, int y);
@@ -84,6 +90,9 @@ public:
     const std::string& error() const noexcept { return error_; }
 
 private:
+    // 0.9.28: las constantes y la tijera de draw(), para draw() y frame_rect() (los dos iguales).
+    struct Fit;
+    bool fit(VkExtent2D target, Fit& out) const;
     bool ensure_image(std::uint32_t width, std::uint32_t height);
     void destroy_image();
 

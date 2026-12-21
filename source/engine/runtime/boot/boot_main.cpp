@@ -224,7 +224,30 @@ void kofxi_attach_input(dream::System& sys, dream::maple::Bus& maple,
 #include "player_display.h"
 #include "portable_profile.h"
 #include "portable_win.h"
+
 #endif
+
+// 0.9.28: el rectangulo con algun pixel no transparente de una capa premultiplicada (alfa en el byte alto);
+// vacio si no hay nada. Se calcula solo al subir la capa (cuando cambia lo que muestra).
+static VkRect2D layer_box(const std::uint32_t* px, std::uint32_t w, std::uint32_t h) {
+    std::uint32_t x0 = w, y0 = h, x1 = 0, y1 = 0;
+    for (std::uint32_t y = 0; y < h; ++y) {
+        const std::uint32_t* row = px + static_cast<std::size_t>(y) * w;
+        std::uint32_t first = w, last = 0;
+        for (std::uint32_t x = 0; x < w; ++x)
+            if (row[x]) { first = x; break; }
+        if (first == w) continue;
+        for (std::uint32_t x = w; x-- > first;)
+            if (row[x]) { last = x; break; }
+        x0 = std::min(x0, first);
+        x1 = std::max(x1, last + 1);
+        if (y0 == h) y0 = y;
+        y1 = y + 1;
+    }
+    if (x1 <= x0 || y1 <= y0) return VkRect2D{{0, 0}, {0, 0}};
+    return VkRect2D{{static_cast<std::int32_t>(x0), static_cast<std::int32_t>(y0)}, {x1 - x0, y1 - y0}};
+}
+
 #endif
 
 namespace {
@@ -1954,6 +1977,7 @@ struct Live {
                     draw_ui(ui_buf.data());
                     dream::render::end_layer();
                     ui_uploaded = ui_layer.upload(cmd, ui_buf.data(), lay.width, lay.height);
+                    ui_box = layer_box(ui_buf.data(), lay.width, lay.height);
                     ui_hash = hash;
                     ++ui_uploads;
                 }
@@ -2026,8 +2050,11 @@ struct Live {
             vkCmdSetScissor(cmd, 0, 1, &scissor);
 #ifdef KOFXI_WINDOWS_UI
             // 9.13 (como el port PS2): los laterales son el fondo; el juego se dibuja encima.
-            if (display.overlay_enabled && artwork_ready && overlay_fits())
-                artwork.draw(cmd, window.extent());
+            if (display.overlay_enabled && artwork_ready && overlay_fits()) {
+                // 0.9.28: no detras del cuadro del juego, que es opaco y lo tapa (misma imagen, menos pixeles).
+                const VkRect2D hole = presenter.frame_rect(window.extent());
+                artwork.draw(cmd, window.extent(), &hole);
+            }
 #endif
             presenter.draw(cmd, window.extent());
 #ifdef KOFXI_WINDOWS_UI
@@ -2037,7 +2064,7 @@ struct Live {
                         panel_layer[i].draw_layer_at(cmd, window.extent(), i == 0 ? layout.left_x : layout.right_x, 0);
 #endif
             if (ui_visible)
-                ui_layer.draw_layer(cmd, window.extent());
+                ui_layer.draw_layer(cmd, window.extent(), &ui_box);
             vkCmdEndRenderPass(cmd);
         }
         { PresentStageTiming stage_timing{*this, 5};
@@ -5651,6 +5678,8 @@ struct Live {
     bool ui_ok = false, ui_uploaded = false, ui_visible = false;
     std::uint64_t ui_hash = 0, ui_frames = 0, ui_uploads = 0;
     std::vector<std::uint32_t> ui_buf;
+    // 0.9.28: la parte de la capa con algo (lo demas es transparente): la GPU solo dibuja ese rectangulo.
+    VkRect2D ui_box{{0, 0}, {0, 0}};
     // 9.9.3: paneles laterales (P1 a la izquierda, P2 a la derecha): una capa propia por franja, que se
     // sube a la GPU solo cuando cambia lo que dice (igual que la capa de texto del juego).
     bool panels_active = false;  // WINDOW 16:9 y las franjas miden lo suficiente: la info va al costado

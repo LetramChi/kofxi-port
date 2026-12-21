@@ -410,7 +410,12 @@ bool Presenter::upload_buffer(VkCommandBuffer cmd, VkBuffer buffer, std::uint32_
     return true;
 }
 
-bool Presenter::draw(VkCommandBuffer cmd, VkExtent2D target) {
+struct Presenter::Fit {
+    PushConstants push;
+    VkRect2D clip;
+};
+
+bool Presenter::fit(VkExtent2D target, Fit& out) const {
     if (!uploaded_ || !pipeline_ || target.width == 0 || target.height == 0)
         return false;
     // Fit the guest's aspect ratio inside the window: shrink whichever axis has room to spare.
@@ -422,6 +427,7 @@ bool Presenter::draw(VkCommandBuffer cmd, VkExtent2D target) {
         push.scale[0] = image_aspect / target_aspect;
     else
         push.scale[1] = target_aspect / image_aspect;
+    VkRect2D clip{{0, 0}, target};
 
 #ifdef KOFXI_WINDOWS_UI
     if (artwork) {
@@ -436,8 +442,7 @@ bool Presenter::draw(VkCommandBuffer cmd, VkExtent2D target) {
         return std::clamp(static_cast<int>(std::round(size * (1.0f - scale) * 0.5f)), 0, int(size / 2));
     };
     const int x = edge(target.width, push.scale[0]), y = edge(target.height, push.scale[1]);
-    const VkRect2D clip{{x, y}, {target.width - 2u * unsigned(x), target.height - 2u * unsigned(y)}};
-    vkCmdSetScissor(cmd, 0, 1, &clip);
+    clip = {{x, y}, {target.width - 2u * unsigned(x), target.height - 2u * unsigned(y)}};
 #endif
     // How many source pixels each drawn pixel covers. --scale draws the guest's 640x480 at a
     // multiple of that and the window is usually smaller than the result, so this is normally
@@ -452,12 +457,50 @@ bool Presenter::draw(VkCommandBuffer cmd, VkExtent2D target) {
         push.taps[0] = static_cast<float>(width_) / drawn_w;
     if (drawn_h > 0.0f)
         push.taps[1] = static_cast<float>(height_) / drawn_h;
+    out.push = push;
+    out.clip = clip;
+    return true;
+}
 
+VkRect2D Presenter::frame_rect(VkExtent2D target) const {
+    Fit f{};
+    if (!fit(target, f)) return VkRect2D{{0, 0}, {0, 0}};
+    return f.clip;
+}
+
+bool Presenter::draw(VkCommandBuffer cmd, VkExtent2D target, const VkRect2D* hole) {
+    Fit f{};
+    if (!fit(target, f))
+        return false;
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &set_, 0, nullptr);
     vkCmdPushConstants(cmd, layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                       sizeof push, &push);
-    vkCmdDraw(cmd, 3, 1, 0, 0);
+                       sizeof f.push, &f.push);
+    const int cx0 = f.clip.offset.x, cy0 = f.clip.offset.y;
+    const int cx1 = cx0 + static_cast<int>(f.clip.extent.width), cy1 = cy0 + static_cast<int>(f.clip.extent.height);
+    int hx0 = cx1, hy0 = cy1, hx1 = cx1, hy1 = cy1;  // sin agujero
+    if (hole && hole->extent.width && hole->extent.height) {
+        hx0 = std::clamp(hole->offset.x, cx0, cx1);
+        hy0 = std::clamp(hole->offset.y, cy0, cy1);
+        hx1 = std::clamp(hole->offset.x + static_cast<int>(hole->extent.width), cx0, cx1);
+        hy1 = std::clamp(hole->offset.y + static_cast<int>(hole->extent.height), cy0, cy1);
+    }
+    if (hx1 <= hx0 || hy1 <= hy0) {
+        vkCmdSetScissor(cmd, 0, 1, &f.clip);
+        vkCmdDraw(cmd, 3, 1, 0, 0);
+        return true;
+    }
+    // La tijera menos el agujero: arriba y abajo a lo ancho, izquierda y derecha a la altura del agujero.
+    const auto band = [&](int x0, int y0, int x1, int y1) {
+        if (x1 <= x0 || y1 <= y0) return;
+        const VkRect2D r{{x0, y0}, {static_cast<std::uint32_t>(x1 - x0), static_cast<std::uint32_t>(y1 - y0)}};
+        vkCmdSetScissor(cmd, 0, 1, &r);
+        vkCmdDraw(cmd, 3, 1, 0, 0);
+    };
+    band(cx0, cy0, cx1, hy0);
+    band(cx0, hy1, cx1, cy1);
+    band(cx0, hy0, hx0, hy1);
+    band(hx1, hy0, cx1, hy1);
     return true;
 }
 
@@ -476,7 +519,7 @@ VkExtent2D Presenter::layer_extent(VkExtent2D target, std::uint32_t w, std::uint
     return {fit(target.width, sx), fit(target.height, sy)};
 }
 
-bool Presenter::draw_layer(VkCommandBuffer cmd, VkExtent2D target) {
+bool Presenter::draw_layer(VkCommandBuffer cmd, VkExtent2D target, const VkRect2D* box) {
     if (!uploaded_ || !pipeline_ || target.width == 0 || target.height == 0)
         return false;
     PushConstants push{{static_cast<float>(width_) / static_cast<float>(target.width),
@@ -486,7 +529,14 @@ bool Presenter::draw_layer(VkCommandBuffer cmd, VkExtent2D target) {
                        {1.0f, 1.0f},
                        {2.0f, 0.0f}};
     const int x = static_cast<int>(target.width - width_) / 2, y = static_cast<int>(target.height - height_) / 2;
-    const VkRect2D clip{{std::max(0, x), std::max(0, y)}, {std::min(width_, target.width), std::min(height_, target.height)}};
+    VkRect2D clip{{std::max(0, x), std::max(0, y)}, {std::min(width_, target.width), std::min(height_, target.height)}};
+    if (box) {  // 0.9.28: solo la parte de la capa que tiene algo
+        const int x0 = std::max(clip.offset.x, x + box->offset.x), y0 = std::max(clip.offset.y, y + box->offset.y);
+        const int x1 = std::min(clip.offset.x + static_cast<int>(clip.extent.width), x + box->offset.x + static_cast<int>(box->extent.width));
+        const int y1 = std::min(clip.offset.y + static_cast<int>(clip.extent.height), y + box->offset.y + static_cast<int>(box->extent.height));
+        if (x1 <= x0 || y1 <= y0) return true;  // nada que dibujar
+        clip = {{x0, y0}, {static_cast<std::uint32_t>(x1 - x0), static_cast<std::uint32_t>(y1 - y0)}};
+    }
     vkCmdSetScissor(cmd, 0, 1, &clip);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &set_, 0, nullptr);
