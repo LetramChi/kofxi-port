@@ -318,7 +318,9 @@ public:
                         NetCopyCode,       // 0.9.27: sala de espera > COPY CODE AGAIN
                         CtlRemap,          // 0.9.27: CONTROLS > QUICK REMAP (para ctl_player())
                         CtlSwap,           // 0.9.27: CONTROLS > SWAP CONTROLLERS
-                        CtlBindings };     // 0.9.27: CONTROLS > DEAD ZONE / TRIGGER RAMP cambiaron (ctl_deadzone/ramp)   // 0.9.26: NETPLAY > BACK TO SELECT (solo el anfitrion)        // 0.9.20: NETPLAY > SAY / QUICK MESSAGE (el texto: take_chat())
+                        CtlBindings,       // 0.9.27: CONTROLS > DEAD ZONE / TRIGGER RAMP cambiaron (ctl_deadzone/ramp)
+                        ReportIssue,       // 0.9.28: REPORT A PROBLEM > OPEN ISSUE PAGE
+                        ReportFolder };    // 0.9.28: REPORT A PROBLEM > OPEN LOGS FOLDER
     // Pagina REPLAYS (fase 11): una fila por repeticion, de 10 en 10.
     struct ReplayRow {
         std::string label, value, team1, team2;
@@ -467,13 +469,16 @@ public:
     void set_overlay_images(std::vector<std::string> names) { overlay_images_ = std::move(names); }
     // 9.13: el juego en pausa de TRAINING (F10), para la fila PAUSE.
     void set_paused(bool paused) noexcept { paused_ = paused; }
+    // 0.9.28: REPORT A PROBLEM: si el reporte se guardo en logs/report.txt y si se copio (para el panel de pasos).
+    void set_report_state(bool saved, bool copied) noexcept { report_saved_ = saved; report_copied_ = copied; }
 
 private:
     enum Page : int { kHomePage, kSystemPage, kCheatsPage, kNetplayPage, kPadTestPage, kOverlayPage, kReplaysPage,
                       kTrainingPage, kNetInfoPage, kDummyPage, kRecordPage,
                       kVideoPage, kControlsPage,
                       kPracticePage, kPhrasesPage, kBoardPage,
-                      kNetHostPage, kNetJoinPage, kNetWatchPage, kNetAdvPage, kNetChatPage };  // 0.9.27: NETPLAY por rol  // 9.13: PRACTICE (muneco, grabacion y ayudas; propio de este port)  // 9.13: VIDEO y CONTROLS, como en el port PS2
+                      kNetHostPage, kNetJoinPage, kNetWatchPage, kNetAdvPage, kNetChatPage,
+                      kReportPage };  // 0.9.28: SYSTEM > REPORT A PROBLEM  // 0.9.27: NETPLAY por rol  // 9.13: PRACTICE (muneco, grabacion y ayudas; propio de este port)  // 9.13: VIDEO y CONTROLS, como en el port PS2
     static constexpr int kReplaysPerPage = 10;
     int replay_pages() const noexcept {
         return std::max(1, (static_cast<int>(replays_.size()) + kReplaysPerPage - 1) / kReplaysPerPage);
@@ -594,7 +599,9 @@ private:
         kNetBackSelectRow,  // 0.9.26: BACK TO SELECT (en partida)
         // 0.9.27: NETPLAY por rol y CONTROLS como en el port PS2
         kNetCreateRow, kNetJoinRow, kNetWatchRow, kNetAdvRow, kNetChatSetRow, kNetCopyCodeRow,
-        kCtlPlayerRow, kCtlDeviceRow, kCtlRemapRow, kCtlDeadzoneRow, kCtlRampRow, kCtlSwapRow
+        kCtlPlayerRow, kCtlDeviceRow, kCtlRemapRow, kCtlDeadzoneRow, kCtlRampRow, kCtlSwapRow,
+        // 0.9.28: SYSTEM > REPORT A PROBLEM (la pagina con los pasos)
+        kReportIssueRow, kReportFolderRow, kReportCopyRow
     };
     static bool is_net_page(Page p) noexcept {
         return p == kNetplayPage || p == kNetHostPage || p == kNetJoinPage || p == kNetWatchPage || p == kNetAdvPage ||
@@ -625,6 +632,8 @@ private:
     std::string help_of(int id) const;
     std::vector<std::string> overlay_images_;
     bool paused_ = false;
+    // 0.9.28: REPORT A PROBLEM: el reporte quedo en logs/report.txt / en el portapapeles.
+    bool report_saved_ = false, report_copied_ = false;
     mutable std::vector<std::array<int, 5>> hits_;  // x, y, w, h, fila (o -1000 - fila del inicio)
     // 9.13: primera fila visible de la columna derecha cuando la pagina no cabe (scroll, como zn-fighters).
     mutable int scroll_ = 0;

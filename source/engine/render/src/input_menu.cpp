@@ -231,6 +231,8 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
     if (page == kOverlayPage)
         // COMBO DAMAGE no va: en este port es parte del juego y siempre se ve (9.9.3).
         return {kOvlPlayersRow, kOvlP2NameRow, kOvlTeamsRow, kOvlInputsRow, kGapRow, kOvlStatsRow};
+    if (page == kReportPage)  // 0.9.28: SYSTEM > REPORT A PROBLEM (los pasos los dibuja draw bajo las filas)
+        return {kReportIssueRow, kReportFolderRow, kReportCopyRow};
     if (page == kBoardPage)  // 0.9.25: GAME > ARCADE BOARD
         return {kFreePlayRow, kBoardAttractRow, kBoardStereoRow, kBoardCreditsRow, kBoardCoinsRow, kBoardGamesRow};
     if (page == kPhrasesPage)  // 0.9.24: NETPLAY > QUICK CHAT MESSAGES
@@ -301,7 +303,7 @@ std::vector<int> SystemMenu::rows_of(Page page) const {
                 kCheatTimeStop, kCheatSelectTime, kCheatJudge};
     // SYSTEM: lo que no es imagen ni controles (como SYSTEM en el port PS2).
     std::vector<int> rows{kLatencyRow, kRunAheadRow, kPresentRow, kGpuRow, kVolumeRow};
-    // 0.9.19: COPY REPORT, para pegar en un reporte de error (tambien en red).
+    // 0.9.19: COPY REPORT, para pegar en un reporte de error (tambien en red). 0.9.28: REPORT A PROBLEM, con su pagina.
     rows.push_back(kCopyReportRow);
     // 9.9.1: el menu TEST de la placa sin tecla asignada (TEST ya no tiene tecla de fabrica). Sin red.
     if (net_.state == 0 && !launcher_) {
@@ -334,7 +336,7 @@ int SystemMenu::home_row_of(Page page) const {
         case kPracticePage: case kDummyPage: case kRecordPage: return kPracticeRow;
         case kCheatsPage: case kBoardPage: return kCheatsRow;
         case kControlsPage: return kControllersRow;
-        case kSystemPage: return kSystemRow;
+        case kSystemPage: case kReportPage: return kSystemRow;
         case kNetplayPage: case kNetInfoPage: case kPhrasesPage: case kNetHostPage: case kNetJoinPage: case kNetWatchPage:
         case kNetAdvPage: case kNetChatPage: return kNetplayRow;
         case kReplaysPage: return kReplaysRow;
@@ -581,7 +583,10 @@ SystemMenu::Entry SystemMenu::describe(int id) const {
                                  : std::to_string(std::min(settings_.master_volume, 10u) * 10) + "%", "F9");
             break;
         case kBoardTestRow: act(armed_ == kBoardTestRow ? "REALLY OPEN IT?" : "BOARD TEST"); break;
-        case kCopyReportRow: act("COPY REPORT"); break;
+        case kCopyReportRow: act("REPORT A PROBLEM", ">"); break;
+        case kReportIssueRow: act("OPEN ISSUE PAGE"); break;
+        case kReportFolderRow: act("OPEN LOGS FOLDER"); break;
+        case kReportCopyRow: act("COPY REPORT AGAIN"); break;
         // --- NETPLAY ---
         case kNetNameRow:
             act("NAME", name_edit_ && !name_p2_ ? edited(settings_.net_name, name_cursor_, '_')
@@ -797,8 +802,10 @@ std::string SystemMenu::help_of(int id) const {
         case kPresentRow: return "VSYNC: NO TEARING. IMMEDIATE AND MAILBOX: LESS DELAY.";
         case kGpuRow: return "ON PCS WITH TWO: AUTO AND DEDICATED USE THE FAST ONE. USED THE NEXT TIME THE GAME STARTS.";
         case kVolumeRow: return "THE GAME'S VOLUME. F9 MUTES IT.";
-        case kCopyReportRow:
-            return "COPIES A SHORT REPORT (VERSION, SYSTEM, GPU, LAST CRASH, END OF THE LOG) TO PASTE IN A BUG REPORT.";
+        case kCopyReportRow: return "SOMETHING WRONG OR SLOW? MAKES A REPORT FOR THE DEVELOPERS AND SHOWS WHERE TO SEND IT.";
+        case kReportIssueRow: return "OPENS A NEW ISSUE ON GITHUB IN YOUR BROWSER (FREE ACCOUNT NEEDED). PASTE THE REPORT THERE.";
+        case kReportFolderRow: return "OPENS THE FOLDER WITH REPORT.TXT AND THE LOGS, TO ATTACH THEM TO THE ISSUE.";
+        case kReportCopyRow: return "COPIES THE REPORT AGAIN, WITH WHAT HAPPENED SINCE.";
         case kBoardTestRow:
             return armed_ == kBoardTestRow ? "ENTER AGAIN: OPENS THE ATOMISWAVE TEST MENU." : "THE ATOMISWAVE BOARD'S TEST MENU.";
         case kNetNameRow: return "YOUR NAME FOR THE OTHER PLAYER. TYPE IT, OR ENTER FOR THE CONTROLLER.";
@@ -1055,7 +1062,7 @@ SystemMenu::Action SystemMenu::adjust(int delta) {
     }
     if (!describe(id).has_value) {
         if (delta < 0) return back();
-        if (id == kTrainDummyPageRow || id == kTrainRecPageRow || id == kNetOverlayRow || id == kNetPhrasesRow || id == kBoardPageRow ||
+        if (id == kTrainDummyPageRow || id == kTrainRecPageRow || id == kNetOverlayRow || id == kNetPhrasesRow || id == kBoardPageRow || id == kCopyReportRow ||
             id == kNetCreateRow || id == kNetJoinRow || id == kNetWatchRow || id == kNetAdvRow || id == kNetChatSetRow || id == kCtlKeysRow)
             return activate();
         return Action::None;
@@ -1460,7 +1467,14 @@ SystemMenu::Action SystemMenu::activate() {
     if (id == kTakeStopRow) return Action::ReplayStop;
     if (id == kTrainJoinRow) return Action::JoinP2;
     if (id == kTrainPauseRow) return Action::Pause;
-    if (id == kCopyReportRow) return Action::CopyReport;
+    if (id == kCopyReportRow) {  // 0.9.28: guarda y copia el reporte y muestra los pasos
+        page_ = kReportPage;
+        row_ = 0;
+        return Action::CopyReport;
+    }
+    if (id == kReportCopyRow) return Action::CopyReport;
+    if (id == kReportIssueRow) return Action::ReportIssue;
+    if (id == kReportFolderRow) return Action::ReportFolder;
     if (id == kTrainStepRow) return Action::FrameStep;
     if (id == kRecRecordRow) return Action::RecRecord;
     if (id == kRecPlayRow) return Action::RecPlay;
@@ -1651,6 +1665,10 @@ SystemMenu::Action SystemMenu::back() {
     }
     if (page_ == kBoardPage) {  // 0.9.25
         focus(kCheatsPage, kBoardPageRow);
+        return Action::None;
+    }
+    if (page_ == kReportPage) {  // 0.9.28
+        focus(kSystemPage, kCopyReportRow);
         return Action::None;
     }
     if (page_ == kPhrasesPage) {  // 0.9.24 (0.9.27: sin red, desde CHAT SETTINGS)
@@ -2108,6 +2126,7 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
                            : right_page == kNetChatPage  ? "NETPLAY > CHAT"
                            : right_page == kPhrasesPage  ? "NETPLAY > QUICK CHAT"
                            : right_page == kBoardPage    ? "GAME > ARCADE BOARD"
+                           : right_page == kReportPage   ? "SYSTEM > REPORT A PROBLEM"
                            : right_page == kReplaysPage  ? "REPLAYS"
                                                          : "NETPLAY";
         text(u(rx), u(top), 2 * us, name, preview ? kMDim : kMTitle);
@@ -2200,6 +2219,33 @@ void SystemMenu::draw(u32* rgba, unsigned pitch, unsigned width, unsigned height
             if (!net_.lan.empty()) info += "ON YOUR NETWORK: " + net_.lan;
             if (!net_.set_text.empty()) info += (info.empty() ? "" : "    ") + std::string("SET: ") + net_.set_text;
             if (!info.empty()) text(u(rx), u(py), us, fit(info, 60), kMDim);
+        }
+        // 0.9.28: REPORT A PROBLEM: que paso con el reporte y los pasos para mandarlo, bajo las filas.
+        if (right_page == kReportPage) {
+            int py = y + 8;
+            rect(u(rx), u(py), u(rw), line, kMOff);
+            py += 6;
+            const char* head = report_saved_ && report_copied_ ? "REPORT SAVED AND COPIED"
+                               : report_saved_                 ? "REPORT SAVED (COULD NOT COPY IT)"
+                               : report_copied_                ? "REPORT COPIED (COULD NOT SAVE IT)"
+                                                               : "COULD NOT MAKE THE REPORT";
+            text(u(rx), u(py), us, head, kMTitle);
+            py += 13;
+            const char* steps[] = {
+                "1. OPEN ISSUE PAGE: A NEW ISSUE ON GITHUB.",
+                report_copied_ ? "2. PASTE THE REPORT IN IT (CTRL+V) AND SAY WHAT HAPPENED."
+                               : "2. SAY WHAT HAPPENED AND ATTACH REPORT.TXT.",
+                "3. SLOW OR CRASHED? ALSO ATTACH THE TWO .LOG FILES",
+                "   FROM OPEN LOGS FOLDER (STARTUP AND LAST SESSION).",
+            };
+            for (const char* st : steps) {
+                text(u(rx), u(py), us, st, kMText);
+                py += 11;
+            }
+            py += 3;
+            text(u(rx), u(py), us, "NO PERSONAL DATA: YOUR USER NAME IS REMOVED.", kMDim);
+            py += 11;
+            text(u(rx), u(py), us, "NO BROWSER HERE? THE FILE IS LOGS/REPORT.TXT.", kMDim);
         }
         // Flechas de scroll junto al titulo de la pagina (triangulos): hay filas arriba / abajo.
         {

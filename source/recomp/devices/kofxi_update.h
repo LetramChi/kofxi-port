@@ -70,3 +70,10 @@ void kofxi_update_cleanup(const std::filesystem::path& root);
 
 // Abre la pagina del release en el navegador (si la actualizacion automatica no se pudo hacer).
 void kofxi_update_open_page(const std::string& url);
+
+// 0.9.28: REPORT A PROBLEM. El procesador y la RAM (para el reporte y startup.log), abrir un issue nuevo en GitHub con
+// titulo y texto ya puestos, y abrir una carpeta en el explorador de archivos.
+std::string kofxi_cpu_name();
+unsigned kofxi_ram_mb();
+void kofxi_open_issue_page(const std::string& title, const std::string& body);
+void kofxi_open_folder(const std::filesystem::path& folder);

@@ -911,3 +911,25 @@ TEST_CASE("0.9.26: the host gets BACK TO SELECT in NETPLAY; it asks twice") {
     CHECK(menu.current_label() == "SAY");
     draw_ok(menu);
 }
+
+TEST_CASE("SYSTEM > REPORT A PROBLEM makes the report, opens its page with the steps and goes back to its row (0.9.28)") {
+    SystemMenu menu;
+    menu.open(SystemSettings{});
+    REQUIRE(menu.select_label("SYSTEM"));
+    menu.adjust(1);
+    REQUIRE(menu.select_label("REPORT A PROBLEM"));
+    CHECK(menu.activate() == SystemMenu::Action::CopyReport);
+    menu.set_report_state(true, true);
+    CHECK(menu.current_label() == "OPEN ISSUE PAGE");
+    draw_ok(menu);
+    CHECK(menu.activate() == SystemMenu::Action::ReportIssue);
+    REQUIRE(menu.select_label("OPEN LOGS FOLDER"));
+    CHECK(menu.activate() == SystemMenu::Action::ReportFolder);
+    REQUIRE(menu.select_label("COPY REPORT AGAIN"));
+    CHECK(menu.activate() == SystemMenu::Action::CopyReport);
+    menu.back();
+    CHECK(menu.current_label() == "REPORT A PROBLEM");
+    // Flecha derecha sobre la fila tambien la abre (como ARCADE BOARD).
+    CHECK(menu.adjust(1) == SystemMenu::Action::CopyReport);
+    CHECK(menu.current_label() == "OPEN ISSUE PAGE");
+}

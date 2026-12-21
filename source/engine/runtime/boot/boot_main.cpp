@@ -2309,10 +2309,24 @@ struct Live {
         r += is_steam_deck() ? "\nSystem: Linux (Steam Deck)" : "\nSystem: Linux";
         if (std::getenv("APPIMAGE")) r += ", AppImage";
 #endif
+        r += "\nCPU: " + kofxi_cpu_name() + " (" + std::to_string(std::thread::hardware_concurrency()) + " threads)";
+        if (const unsigned mb = kofxi_ram_mb()) {
+            char ram[32];
+            std::snprintf(ram, sizeof ram, "%.1f GB", mb / 1024.0);
+            r += std::string("\nRAM: ") + ram;
+        }
         r += "\nGPU: " + window.context().caps().device_name;
+        // 0.9.28: lo que cuesta dibujar: tamano de la imagen, pantalla completa y los paneles de los costados.
+        const VkExtent2D ext = window.extent();
+        r += "\nScreen: " + std::to_string(ext.width) + "x" + std::to_string(ext.height) +
+#ifdef KOFXI_WINDOWS_UI
+             (window.fullscreen() ? ", full screen" : ", window") +
+#endif
+             ", shape " + (settings.window_wide ? "16:9" : "4:3") + ", side panels " + (panels_active ? "on" : "off") +
+             ", input history " + (settings.input_history ? "on" : "off") + ", show fps " + (settings.show_fps ? "on" : "off");
         static const char* const kPresent[] = {"vsync", "immediate", "mailbox"};
         static const char* const kSocd[] = {"neutral", "up priority", "last input", "off"};
-        r += std::string("\nSettings: input lag ") + (settings.low_latency ? "low" : "classic") + ", run-ahead " +
+        r += std::string("\nSettings: latency mode ") + (settings.low_latency ? "low" : "classic") + ", run-ahead " +
              (settings.run_ahead == 2 ? "auto" : settings.run_ahead ? "1" : "off") + ", present " + kPresent[std::min(settings.present, 2u)] +
              ", opposite directions " + kSocd[std::min(settings.socd, 3u)];
         if (std::ifstream crash{"logs/crash.txt"}) {
@@ -2770,9 +2784,33 @@ struct Live {
                     }
                 }
                 else if (action == dream::render::SystemMenu::Action::CopyReport) {
-                    window.set_clipboard(build_report());  // 0.9.19: SYSTEM > COPY REPORT
-                    show_note("REPORT COPIED: PASTE IT IN YOUR BUG REPORT", 3000);
-                    std::printf("system menu: COPY REPORT\n");
+                    // 0.9.19: COPY REPORT. 0.9.28: REPORT A PROBLEM: tambien en logs/report.txt (en el modo juego de
+                    // Steam Deck el portapapeles no llega al navegador) y la pagina del menu dice como mandarlo.
+                    const std::string report = build_report();
+                    std::error_code ec;
+                    std::filesystem::create_directories("logs", ec);
+                    bool saved = false;
+                    {
+                        std::ofstream out("logs/report.txt", std::ios::binary | std::ios::trunc);
+                        saved = static_cast<bool>(out << report << "\n");
+                    }
+                    window.set_clipboard(report);
+                    system.set_report_state(saved, true);
+                    std::printf("system menu: REPORT A PROBLEM (logs/report.txt %s)\n", saved ? "guardado" : "sin guardar");
+                }
+                else if (action == dream::render::SystemMenu::Action::ReportIssue) {
+                    std::string ver = kofxi::compat_id();
+                    if (const auto plus = ver.find('+'); plus != std::string::npos) ver.resize(plus);
+                    kofxi_open_issue_page("[" + ver + "] ",
+                        "**What happened:**\n\n\n"
+                        "**What you were doing (menu, arcade, netplay, training...):**\n\n\n"
+                        "**Report** (F1 > System > Report a Problem copies it: paste it below with Ctrl+V, "
+                        "or attach logs/report.txt):\n\n");
+                    std::printf("system menu: OPEN ISSUE PAGE\n");
+                }
+                else if (action == dream::render::SystemMenu::Action::ReportFolder) {
+                    kofxi_open_folder("logs");
+                    std::printf("system menu: OPEN LOGS FOLDER\n");
                 }
                 else if (action == dream::render::SystemMenu::Action::BoardTest) {
                     // 9.9.1: TEST de P1 apretado 0,4 s, como un toque de F3 (al salir, la placa reinicia).
@@ -7347,6 +7385,9 @@ static int run_session(int argc, char** argv, SessionKeep& keep) {
 #endif
     // Real-time clock: the host date at start, then one tick per guest second.
     if (!diagnostic_mode) std::puts("launch: original arcade game");
+    // 0.9.28: el procesador y la RAM, para leer el rendimiento de un log ajeno (issue #7).
+    std::printf("sistema: CPU %s, %u nucleos, RAM %.1f GB\n", kofxi_cpu_name().c_str(),
+                std::thread::hardware_concurrency(), kofxi_ram_mb() / 1024.0);
     // AICA control block with the ARM7 that runs the title's sound driver from sound RAM
     // (WP2.5; no sound generation yet).
     dream::aica::Aica aica(sys.sched, sys.holly, sys.memory);

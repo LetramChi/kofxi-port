@@ -46,7 +46,7 @@ The source code is in [`source/`](source/), and each release attaches it as `kof
 
 ## Reporting problems
 
-Open an [issue](https://github.com/LetramChi/kofxi-port/issues) saying what you were doing, with `logs/startup.log` and `logs/last_session.log` from the game folder (and `logs/crash.dmp` if the game closed by itself). For a netplay desync, attach the session files from `logs/red` of both PCs. See [Troubleshooting](docs/MANUAL.md#troubleshooting).
+In the game, **F1 → System → Report a Problem** makes the report and opens the issue page for you. Or open an [issue](https://github.com/LetramChi/kofxi-port/issues) saying what you were doing, with `logs/startup.log` and `logs/last_session.log` from the game folder (and `logs/crash.dmp` if the game closed by itself). For a netplay desync, attach the session files from `logs/red` of both PCs. See [Troubleshooting](docs/MANUAL.md#troubleshooting).
 
 ## Credits
 

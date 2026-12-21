@@ -22,6 +22,9 @@
 #include <sys/types.h>
 #include <unistd.h>
 #endif
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -495,21 +498,95 @@ void kofxi_update_cleanup(const fs::path& root) {
     std::fprintf(stderr, "actualizacion: version anterior guardada en backup (%zu archivos)\n", moved);
 }
 
-void kofxi_update_open_page(const std::string& url) {
-    if (url.rfind(kPagePrefix, 0) != 0) return;
+// Abre una direccion o una carpeta con el programa del sistema (navegador / explorador). Sin shell: va como argumento.
+static void open_external(const std::string& target) {
 #ifdef _WIN32
-    ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    ShellExecuteA(nullptr, "open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 #else
-    // macOS: open; Linux: xdg-open. Sin shell: la direccion va como argumento.
     if (const pid_t pid = fork(); pid == 0) {
 #ifdef __APPLE__
-        execlp("open", "open", url.c_str(), static_cast<char*>(nullptr));
+        execlp("open", "open", target.c_str(), static_cast<char*>(nullptr));
 #else
-        execlp("xdg-open", "xdg-open", url.c_str(), static_cast<char*>(nullptr));
+        execlp("xdg-open", "xdg-open", target.c_str(), static_cast<char*>(nullptr));
 #endif
         _exit(127);
     } else if (pid < 0) {
-        std::fprintf(stderr, "actualizacion: abre %s\n", url.c_str());
+        std::fprintf(stderr, "abrir: %s\n", target.c_str());
     }
 #endif
+}
+
+void kofxi_update_open_page(const std::string& url) {
+    if (url.rfind(kPagePrefix, 0) != 0) return;
+    open_external(url);
+}
+
+std::string kofxi_cpu_name() {
+    std::string name;
+#ifdef _WIN32
+    char buf[256] = {};
+    DWORD size = sizeof(buf);
+    if (RegGetValueA(HKEY_LOCAL_MACHINE, "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "ProcessorNameString",
+                     RRF_RT_REG_SZ, nullptr, buf, &size) == ERROR_SUCCESS)
+        name = buf;
+#elif defined(__APPLE__)
+    char buf[256] = {};
+    std::size_t size = sizeof(buf);
+    if (sysctlbyname("machdep.cpu.brand_string", buf, &size, nullptr, 0) == 0) name = buf;
+#else
+    std::ifstream in("/proc/cpuinfo");
+    for (std::string line; std::getline(in, line);) {
+        if (line.rfind("model name", 0) != 0) continue;
+        if (const auto c = line.find(':'); c != std::string::npos) name = line.substr(c + 1);
+        break;
+    }
+#endif
+    // Sin espacios repetidos ni a los lados ("Intel(R) Celeron(R) N4020 CPU @ 1.10GHz").
+    std::string out;
+    for (char ch : name) {
+        if (ch == ' ' && (out.empty() || out.back() == ' ')) continue;
+        out += ch;
+    }
+    while (!out.empty() && (out.back() == ' ' || out.back() == '\n' || out.back() == '\r')) out.pop_back();
+    return out.empty() ? "unknown" : out;
+}
+
+unsigned kofxi_ram_mb() {
+#ifdef _WIN32
+    MEMORYSTATUSEX st{};
+    st.dwLength = sizeof(st);
+    return GlobalMemoryStatusEx(&st) ? static_cast<unsigned>(st.ullTotalPhys >> 20) : 0;
+#elif defined(__APPLE__)
+    std::uint64_t bytes = 0;
+    std::size_t size = sizeof(bytes);
+    return sysctlbyname("hw.memsize", &bytes, &size, nullptr, 0) == 0 ? static_cast<unsigned>(bytes >> 20) : 0;
+#else
+    const long pages = sysconf(_SC_PHYS_PAGES), page = sysconf(_SC_PAGE_SIZE);
+    return pages > 0 && page > 0 ? static_cast<unsigned>((static_cast<std::uint64_t>(pages) * page) >> 20) : 0;
+#endif
+}
+
+static std::string url_encode(const std::string& text) {
+    static const char* const kHex = "0123456789ABCDEF";
+    std::string out;
+    for (unsigned char ch : text) {
+        if (std::isalnum(ch) || ch == '-' || ch == '_' || ch == '.' || ch == '~') out += static_cast<char>(ch);
+        else {
+            out += '%';
+            out += kHex[ch >> 4];
+            out += kHex[ch & 15];
+        }
+    }
+    return out;
+}
+
+void kofxi_open_issue_page(const std::string& title, const std::string& body) {
+    open_external("https://github.com/LetramChi/kofxi-port/issues/new?title=" + url_encode(title) +
+                  "&body=" + url_encode(body));
+}
+
+void kofxi_open_folder(const std::filesystem::path& folder) {
+    std::error_code ec;
+    const auto full = std::filesystem::absolute(folder, ec);
+    open_external((ec ? folder : full).string());
 }
