@@ -1649,7 +1649,13 @@ bool kofxi_replay_play(const std::string& path, std::string& error) {
     }
     // 0.9.16: se avisa solo si la simulacion de la pelea cambio (o no se sabe), no por cualquier version distinta.
     const std::string version = meta_of(f, "version"), sim = sim_of(f.meta);
-    if (sim != KOFXI_SIM_ID && !version.empty())
+    // 0.9.28: versiones de simulacion que dan la misma pelea que esta. 33e1d20a (0.9.14-0.9.27.1): 0.9.28 solo
+    // agrego caminos directos a la RAM en las lecturas y escrituras de 8/16 bits, con el mismo resultado byte a byte
+    // (recomp/tests/test_sq_mmu.cpp); la huella cambio porque cambio el archivo.
+    static const char* const kSameSim[] = {"33e1d20a"};
+    bool same_sim = sim == KOFXI_SIM_ID;
+    for (const char* other : kSameSim) same_sim = same_sim || sim == other;
+    if (!same_sim && !version.empty())
         say(f.keys.empty() ? "REPLAY FROM V" + version + ": IT MAY NOT MATCH THIS VERSION"
                            : "REPLAY FROM V" + version + ": IT WILL CORRECT ITSELF IF IT DRIFTS");
     P.f = std::move(f);

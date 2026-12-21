@@ -2,6 +2,14 @@
 #include "kofxi_restart.h"
 #include "kofxi_crash.h"
 
+// 0.9.28: en la compilacion de medicion (KOFXI_PGO_GEN) el perfil se escribe antes de relanzar.
+#ifdef KOFXI_PGO_GEN
+extern "C" int __llvm_profile_write_file(void);
+[[maybe_unused]] static void kofxi_pgo_write() { __llvm_profile_write_file(); }
+#else
+[[maybe_unused]] static void kofxi_pgo_write() {}
+#endif
+
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -25,6 +33,7 @@
 #endif
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
+
 #endif
 
 namespace kofxi {
@@ -154,6 +163,7 @@ bool restart_process() {
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
         std::fflush(nullptr);
+        kofxi_pgo_write();
         ExitProcess(0);
     }
     std::fprintf(stderr, "kofxi restart: CreateProcess fallo (%lu); se intenta con _execv\n", GetLastError());
@@ -226,6 +236,7 @@ void hand_over_to_kofxi_exe() {
         CloseHandle(pi.hProcess);
         std::fprintf(stderr, "kofxi: kofxi_boot.exe ya no se usa; se abre KOFXI.exe\n");
         std::fflush(nullptr);
+        kofxi_pgo_write();
         ExitProcess(0);
     }
 #endif

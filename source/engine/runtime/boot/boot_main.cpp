@@ -17,6 +17,18 @@
 #include <exception>
 #include <cstdlib>
 #include <cstring>
+
+// 0.9.28: compilacion de medicion para la optimizacion guiada por perfil (KOFXI_PGO_GEN, solo con
+// -fprofile-instr-generate): el perfil se escribe al empezar a cerrar o relanzar, antes de que un cierre forzado lo
+// pierda.
+#ifdef KOFXI_PGO_GEN
+extern "C" int __llvm_profile_write_file(void);
+void kofxi_pgo_write() {
+    std::fprintf(stderr, "pgo: perfil escrito (%d)\n", __llvm_profile_write_file());
+}
+#else
+void kofxi_pgo_write() {}
+#endif
 #if defined(__APPLE__) || defined(__linux__)
 #include <execinfo.h>
 #endif
@@ -463,12 +475,14 @@ void kofxi_print_thread_stack(HANDLE thread, CONTEXT ctx) {
 // 0.9.14 (issue #5): tope para el cierre. Con la GPU detenida (un cuadro no termino en un segundo) no se
 // espera nada; si no, hay 4 s para liberar todo. Pasado eso, se termina el proceso.
 void kofxi_force_exit(int rc, const char* why) {
+    kofxi_pgo_write();
     std::fprintf(stderr, "salida: %s; cierre forzado para no dejar el juego colgado\n", why);
     std::fflush(stderr);
     std::fflush(stdout);
     ::TerminateProcess(::GetCurrentProcess(), static_cast<UINT>(rc));
 }
 void kofxi_arm_exit_watchdog(int rc) {
+    kofxi_pgo_write();
 #ifdef DREAM_WITH_RENDERER
     if (dream::render::vk::gpu_stalled()) kofxi_force_exit(rc, "la GPU no respondia");
 #endif
@@ -518,12 +532,14 @@ void kofxi_start_hang_watchdog() {
 #else
 // Mac y Linux: el mismo tope para el cierre (issue #5), con _exit en vez de TerminateProcess.
 void kofxi_force_exit(int rc, const char* why) {
+    kofxi_pgo_write();
     std::fprintf(stderr, "salida: %s; cierre forzado para no dejar el juego colgado\n", why);
     std::fflush(stderr);
     std::fflush(stdout);
     std::_Exit(rc);
 }
 void kofxi_arm_exit_watchdog(int rc) {
+    kofxi_pgo_write();
 #ifdef DREAM_WITH_RENDERER
     if (dream::render::vk::gpu_stalled()) kofxi_force_exit(rc, "la GPU no respondia");
 #endif

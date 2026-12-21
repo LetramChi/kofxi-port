@@ -4,6 +4,10 @@ What changed in each version of the KOF XI Atomiswave PC port. Downloads are on 
 
 Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. Version 0.9.13 follows 9.12.1.
 
+## 0.9.28 — unreleased
+
+- **Faster on slow PCs (part 1).** The game's 8- and 16-bit writes and its tagged reads of main memory now take the same direct path its 32-bit writes already took, instead of going through the general memory dispatch. Same result byte for byte (a new test compares both paths); replays from 0.9.14 on still play without a warning.
+
 ## 0.9.27.1 — 2026-12-20
 
 - **Fixed: the CPU's team stayed in the side panel** after you lost against the CPU (continue, GAME OVER, back to the title). Out of a fight the CPU's side now shows **---**; its team shows again when the next fight starts.

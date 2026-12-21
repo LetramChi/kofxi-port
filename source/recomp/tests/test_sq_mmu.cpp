@@ -80,3 +80,34 @@ TEST_CASE("SQ page sizes, ASIDs and second queue") {
         CHECK_THROWS_AS(m.sq_flush(va), std::runtime_error);
     }
 }
+
+// 0.9.28: the direct main-RAM path of the tagged reads and of the 8/16-bit stores gives the same bytes as
+// the virtual path, and an observer turns it off.
+TEST_CASE("0.9.28 fast tagged RAM reads and 8/16-bit stores match the virtual path") {
+    DcMemory slow, fast;
+    fast.enable_fast_writes();
+    dream::Memory& a = slow;
+    dream::Memory& b = fast;
+    const std::uint32_t addrs[] = {0x8C200001u, 0x0C3FFFFEu, 0xAC123456u, 0xCDFFFFF0u, 0x8C000000u};
+    std::uint32_t seed = 0x12345u;
+    for (int round = 0; round < 2000; ++round) {
+        seed = seed * 1103515245u + 12345u;
+        const std::uint32_t addr = addrs[round % 5] + ((seed >> 8) & 0x3Fu);
+        switch (round % 3) {
+            case 0: a.write8_at(1, addr, static_cast<std::uint8_t>(seed)); b.write8_at(1, addr, static_cast<std::uint8_t>(seed)); break;
+            case 1: a.write16_at(1, addr & ~1u, static_cast<std::uint16_t>(seed)); b.write16_at(1, addr & ~1u, static_cast<std::uint16_t>(seed)); break;
+            default: a.write32_at(1, addr & ~3u, seed); b.write32_at(1, addr & ~3u, seed); break;
+        }
+        CHECK(a.read8_at(2, addr) == b.read8_at(2, addr));
+        CHECK(a.read16_at(2, addr & ~1u) == b.read16_at(2, addr & ~1u));
+        CHECK(a.read32_at(2, addr & ~3u) == b.read32_at(2, addr & ~3u));
+    }
+    // An observer turns the direct path off: the reads are seen again with their PC.
+    unsigned seen = 0;
+    std::uint32_t pc = 0;
+    fast.on_ram_read = [&](std::uint32_t, std::uint64_t, unsigned) { ++seen; pc = fast.read_instruction_pc; };
+    fast.enable_fast_writes();
+    (void)b.read16_at(0x8C0A0000u, 0x8C200000u);
+    CHECK(seen == 1);
+    CHECK(pc == 0x8C0A0000u);
+}

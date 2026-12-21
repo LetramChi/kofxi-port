@@ -25,13 +25,29 @@ public:
         }
         ~ReadPcScope() { memory.read_instruction_pc = previous; }
     };
+    // 0.9.28: the tagged reads and the 8/16-bit stores take the same direct main-RAM path as
+    // write32_at while fast_write_ram_ is armed (no read or store observer, journal, hash or
+    // watch: DcMemory::enable_fast_writes()). Then the PC tag has no reader and a RAM access has
+    // no side effect, so the result is byte for byte the one of the virtual path. Everything
+    // else (devices, store queue, registers, observed runs) keeps the original path.
     std::uint8_t read8_at(std::uint32_t pc, std::uint32_t addr) {
+        if (fast_write_ram_ && is_main_ram(addr)) return fast_write_ram_[addr & 0x00FFFFFFu];
         ReadPcScope scope(*this,pc); return read8(addr);
     }
     std::uint16_t read16_at(std::uint32_t pc, std::uint32_t addr) {
+        if (fast_write_ram_ && is_main_ram(addr)) {
+            std::uint16_t value;
+            std::memcpy(&value, fast_write_ram_ + (addr & 0x00FFFFFFu), sizeof value);
+            return value;
+        }
         ReadPcScope scope(*this,pc); return read16(addr);
     }
     std::uint32_t read32_at(std::uint32_t pc, std::uint32_t addr) {
+        if (fast_write_ram_ && is_main_ram(addr)) {
+            std::uint32_t value;
+            std::memcpy(&value, fast_write_ram_ + (addr & 0x00FFFFFFu), sizeof value);
+            return value;
+        }
         ReadPcScope scope(*this,pc); return read32(addr);
     }
     std::uint64_t read64_at(std::uint32_t pc, std::uint32_t addr) {
@@ -45,9 +61,17 @@ public:
         ~WritePcScope() { memory.write_instruction_pc = previous; }
     };
     void write8_at(std::uint32_t pc, std::uint32_t addr, std::uint8_t value) {
+        if (fast_write_ram_ && is_main_ram(addr)) {  // 0.9.28, as write32_at
+            fast_write_ram_[addr & 0x00FFFFFFu] = value;
+            return;
+        }
         WritePcScope scope(*this, pc); write8(addr, value);
     }
     void write16_at(std::uint32_t pc, std::uint32_t addr, std::uint16_t value) {
+        if (fast_write_ram_ && is_main_ram(addr)) {  // 0.9.28, as write32_at
+            std::memcpy(fast_write_ram_ + (addr & 0x00FFFFFFu), &value, sizeof value);
+            return;
+        }
         WritePcScope scope(*this, pc); write16(addr, value);
     }
     void write32_at(std::uint32_t pc, std::uint32_t addr, std::uint32_t value) {

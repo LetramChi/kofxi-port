@@ -147,7 +147,8 @@ DcMemory::DcMemory()
 }
 
 void DcMemory::enable_fast_writes() noexcept {
-    set_fast_write_ram((!on_ram_write && !journaling && !tracing_writes()) ? ram_.get()
+    // 0.9.28: also no read observer, since read*_at take this pointer too.
+    set_fast_write_ram((!on_ram_write && !on_ram_read && !journaling && !tracing_writes()) ? ram_.get()
                                                                           : nullptr);
 }
 
