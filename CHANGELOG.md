@@ -7,6 +7,8 @@ Since 0.9.13 versions are numbered 0.9.x until the first stable release, 1.0.0. 
 ## 0.9.28 — unreleased
 
 - **Faster on slow PCs (part 1).** The game's 8- and 16-bit writes and its tagged reads of main memory now take the same direct path its 32-bit writes already took, instead of going through the general memory dispatch. Same result byte for byte (a new test compares both paths); replays from 0.9.14 on still play without a warning.
+- **Side panels drawn about 4 times faster.** The measuring build showed that the most repeated work of the whole program was mixing the side panels' half-transparent backgrounds pixel by pixel, redone every frame because the input history changes every frame. The mixing now does 4 pixels at a time without divisions, with the same colours. On a slow PC with a large window this was several milliseconds per frame.
+- **Windows build optimized with a play profile (PGO):** the compiler arranges the code after a real play session, so what runs the most runs faster.
 
 ## 0.9.27.1 — 2026-12-20
 

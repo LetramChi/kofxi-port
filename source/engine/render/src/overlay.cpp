@@ -1,6 +1,9 @@
 #include "dream/render/overlay.h"
 
 #include <algorithm>
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 #include <array>
 #include <cctype>
 #include <cmath>
@@ -123,6 +126,19 @@ const Glyph* find_glyph(char c) {
     return nullptr;
 }
 
+// v / 255 redondeado hacia abajo, exacto para v <= 255 * 255 + 127 (todos los casos de aqui): sin division (0.9.28).
+inline u32 div255(u32 v) { return (v + 1u + (v >> 8)) >> 8; }
+// RGBA de 8 bits por canal a 16 bits por canal (y de vuelta), para mezclar los 4 a la vez.
+inline std::uint64_t spread(u32 c) {
+    std::uint64_t x = c;
+    x = (x | (x << 16)) & 0x0000FFFF0000FFFFull;
+    return (x | (x << 8)) & 0x00FF00FF00FF00FFull;
+}
+inline u32 pack(std::uint64_t x) {
+    x = (x | (x >> 8)) & 0x0000FFFF0000FFFFull;
+    return static_cast<u32>(x | (x >> 16));
+}
+
 // src over dst, both RGBA with red in the low byte. The background is drawn at less than full
 // alpha so the picture underneath still shows; the glyphs themselves are opaque.
 u32 blend(u32 dst, u32 src) {
@@ -136,7 +152,7 @@ u32 blend(u32 dst, u32 src) {
         const u32 s = (src >> (8 * i)) & 0xFFu, d = (dst >> (8 * i)) & 0xFFu;
         // Rounded rather than truncated, so a 50% grey over black is 128 and not 127: the tests
         // compare exact values and a half-pixel bias is the kind of thing that drifts unnoticed.
-        const u32 v = (s * a + d * (255u - a) + 127u) / 255u;
+        const u32 v = div255(s * a + d * (255u - a) + 127u);  // 0.9.28: sin division, mismo valor
         out |= v << (8 * i);
     }
     return out;
@@ -165,27 +181,56 @@ int to_x(int v) { return g_layer.ox + static_cast<int>(std::lround(static_cast<f
 int to_y(int v) { return g_layer.oy + static_cast<int>(std::lround(static_cast<float>(v) * g_layer.fy)); }
 
 // Rectangulo en coordenadas de la capa: colour (alfa normal) sobre la capa (premultiplicada).
+// 0.9.28: era lo que mas tiempo llevaba de todo el juego en el perfil (issue #7): el fondo de los paneles y
+// de las celdas se mezcla pixel a pixel cada vez que cambia algo del panel (el historial de controles cambia
+// cada cuadro). Mismo resultado byte a byte: sin divisiones, sin la rama por pixel, y una capa vacia (0, lo
+// normal bajo un fondo) da el color directamente.
 void layer_rect(int x, int y, int w, int h, u32 colour) {
     const u32 a = (colour >> 24) & 0xFFu;
     if (!g_layer.buf || w <= 0 || h <= 0 || a == 0) return;
     const int x0 = std::max(0, x), y0 = std::max(0, y);
     const int x1 = std::min(g_layer.w, x + w), y1 = std::min(g_layer.h, y + h);
+    if (x0 >= x1 || y0 >= y1) return;
     u32 sp = a << 24;
-    for (unsigned i = 0; i < 3; ++i) sp |= ((((colour >> (8 * i)) & 0xFFu) * a + 127u) / 255u) << (8 * i);
+    for (unsigned i = 0; i < 3; ++i) sp |= div255(((colour >> (8 * i)) & 0xFFu) * a + 127u) << (8 * i);
+    const u32 keep = 255u - a;
     for (int py = y0; py < y1; ++py) {
         u32* row = g_layer.buf + static_cast<std::size_t>(py) * static_cast<std::size_t>(g_layer.w);
-        for (int px = x0; px < x1; ++px) {
-            if (a == 0xFFu) {
+        if (a == 0xFFu) {
+            std::fill(row + x0, row + x1, sp);
+            continue;
+        }
+        // Los 4 canales a la vez, uno por cada 16 bits de un entero de 64: dc * keep + 127 cabe en 16 bits y
+        // div255 tambien (<= 65407). Como sp esta premultiplicado, sc <= a y div255(dc * keep + 127) <= keep, asi
+        // que la suma nunca pasa de 255 (el min de antes no cortaba nunca).
+        const std::uint64_t sp4 = spread(sp), k4 = 0x007F007F007F007Full, one4 = 0x0001000100010001ull,
+                            low8 = 0x00FF00FF00FF00FFull;
+        int px = x0;
+#if defined(__SSE2__)
+        // 4 pixeles por vuelta con SSE2 (todo x86-64): la misma cuenta en enteros de 16 bits.
+        {
+            const __m128i zero = _mm_setzero_si128(), kk = _mm_set1_epi16(static_cast<short>(keep)),
+                          c127 = _mm_set1_epi16(127), c1 = _mm_set1_epi16(1),
+                          s16 = _mm_unpacklo_epi8(_mm_set1_epi32(static_cast<int>(sp)), zero);
+            for (; px + 4 <= x1; px += 4) {
+                const __m128i d = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + px));
+                __m128i lo = _mm_add_epi16(_mm_mullo_epi16(_mm_unpacklo_epi8(d, zero), kk), c127);
+                __m128i hi = _mm_add_epi16(_mm_mullo_epi16(_mm_unpackhi_epi8(d, zero), kk), c127);
+                lo = _mm_srli_epi16(_mm_add_epi16(_mm_add_epi16(lo, c1), _mm_srli_epi16(lo, 8)), 8);
+                hi = _mm_srli_epi16(_mm_add_epi16(_mm_add_epi16(hi, c1), _mm_srli_epi16(hi, 8)), 8);
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(row + px),
+                                 _mm_packus_epi16(_mm_add_epi16(lo, s16), _mm_add_epi16(hi, s16)));
+            }
+        }
+#endif
+        for (; px < x1; ++px) {
+            const u32 d = row[px];
+            if (d == 0) {
                 row[px] = sp;
                 continue;
             }
-            const u32 d = row[px];
-            u32 out = 0;
-            for (unsigned i = 0; i < 4; ++i) {
-                const u32 dc = (d >> (8 * i)) & 0xFFu, sc = (sp >> (8 * i)) & 0xFFu;
-                out |= std::min(255u, sc + (dc * (255u - a) + 127u) / 255u) << (8 * i);
-            }
-            row[px] = out;
+            const std::uint64_t v = spread(d) * keep + k4;
+            row[px] = pack(sp4 + (((v + one4 + ((v >> 8) & low8)) >> 8) & low8));
         }
     }
 }
